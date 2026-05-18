@@ -9,6 +9,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { app, ipcMain } = require('electron');
+const { compressMessages } = require('./tokenjuice.js');
 
 const PROVIDERS = {
   groq: {
@@ -94,7 +95,18 @@ const PROVIDERS = {
     models: ['local-model'],
     vision: false,
     local: true,
+    tools: true,
     desc: 'Локальный сервер LM Studio. Включите Local Server (по умолчанию http://localhost:1234). API key не требуется.',
+    baseUrl: 'http://localhost:1234/v1',
+  },
+  lmstudio_tools: {
+    label: 'LM Studio + Tools 🛠️',
+    defaultModel: 'local-model',
+    models: ['local-model'],
+    vision: false,
+    local: true,
+    tools: true,
+    desc: 'LM Studio с поддержкой tool calling (Qwen2.5, Llama 3.1+). Включите Local Server.',
     baseUrl: 'http://localhost:1234/v1',
   },
 };
@@ -109,6 +121,7 @@ function init() {
     const loaded = JSON.parse(raw);
     if (loaded && typeof loaded === 'object') config = { ...config, ...loaded };
   } catch {}
+  loadRoutingConfig();
 }
 
 function save() {
@@ -135,16 +148,198 @@ function setConfig(patch) {
   return getConfig();
 }
 
+// ---------------------- Tool Registry ----------------------
+
+/**
+ * Typed Tool Registry — централизованное определение тулов
+ */
+class ToolRegistry {
+  constructor() { this.tools = new Map(); }
+  register(name, definition) { this.tools.set(name, definition); return this; }
+  get(name) { return this.tools.get(name); }
+  getAll() { return Array.from(this.tools.values()); }
+  has(name) { return this.tools.has(name); }
+}
+
+const toolRegistry = new ToolRegistry();
+
+// Регистрация стандартных тулов
+toolRegistry
+  .register('take_screenshot', {
+    type: 'function',
+    function: {
+      name: 'take_screenshot',
+      description: 'Сделать скриншот экрана пользователя и получить base64 изображение. Используй когда нужно понять что видит пользователь на экране.',
+      parameters: { type: 'object', properties: {} }
+    }
+  })
+  .register('web_search', {
+    type: 'function',
+    function: {
+      name: 'web_search',
+      description: 'Поиск информации в интернете по запросу пользователя.',
+      parameters: { type: 'object', properties: { query: { type: 'string', description: 'Поисковый запрос на русском языке' } }, required: ['query'] }
+    }
+  })
+  .register('control_mouse', {
+    type: 'function',
+    function: {
+      name: 'control_mouse',
+      description: 'Управление мышью на экране компьютера пользователя.',
+      parameters: { type: 'object', properties: { action: { type: 'string', enum: ['click', 'doubleClick', 'move', 'scroll_up', 'scroll_down'], description: 'Действие мыши' }, x: { type: 'number', description: 'Координата X' }, y: { type: 'number', description: 'Координата Y' } }, required: ['action'] }
+    }
+  })
+  .register('type_text', {
+    type: 'function',
+    function: {
+      name: 'type_text',
+      description: 'Напечатать текст с клавиатуры.',
+      parameters: { type: 'object', properties: { text: { type: 'string', description: 'Текст для печати' } }, required: ['text'] }
+    }
+  })
+  .register('press_key', {
+    type: 'function',
+    function: {
+      name: 'press_key',
+      description: 'Нажать клавишу или комбинацию клавиш.',
+      parameters: { type: 'object', properties: { key: { type: 'string', description: 'Клавиша (enter, escape, tab, arrowup, ctrl+c, etc.)' } }, required: ['key'] }
+    }
+  })
+  .register('get_clipboard', {
+    type: 'function',
+    function: {
+      name: 'get_clipboard',
+      description: 'Получить содержимое буфера обмена.',
+      parameters: { type: 'object', properties: {} }
+    }
+  })
+  .register('get_screen_info', {
+    type: 'function',
+    function: {
+      name: 'get_screen_info',
+      description: 'Получить информацию о экране (размеры, масштаб).',
+      parameters: { type: 'object', properties: {} }
+    }
+  });
+
+/**
+ * Build tool definitions for AI function calling.
+ * Backward-compatible — uses the registry.
+ */
+function buildTools() {
+  return toolRegistry.getAll();
+}
+
+// ---------------------- Model Routing ----------------------
+
+let routingConfigPath;
+const ROUTING_CONFIG = {
+  enabled: false,
+  rules: {
+    vision: { provider: null, model: null, apiKey: '' },
+    reasoning: { provider: null, model: null, apiKey: '' },
+    simple: { provider: null, model: null, apiKey: '' },
+  }
+};
+
+function loadRoutingConfig() {
+  if (!routingConfigPath) routingConfigPath = path.join(app.getPath('userData'), 'ai-routing-config.json');
+  try {
+    const raw = fs.readFileSync(routingConfigPath, 'utf8');
+    const loaded = JSON.parse(raw);
+    if (loaded && typeof loaded === 'object') {
+      Object.assign(ROUTING_CONFIG, loaded);
+    }
+  } catch {}
+}
+
+function saveRoutingConfig() {
+  try {
+    fs.mkdirSync(path.dirname(routingConfigPath), { recursive: true });
+    fs.writeFileSync(routingConfigPath, JSON.stringify(ROUTING_CONFIG, null, 2), 'utf8');
+  } catch (e) {
+    console.error('[ai] save routing config failed:', e?.message);
+  }
+}
+
+function getRoutingConfig() {
+  const safe = JSON.parse(JSON.stringify(ROUTING_CONFIG));
+  // Mask keys for non-privileged callers
+  for (const rule of Object.values(safe.rules)) {
+    if (rule.apiKey) rule.hasKey = true;
+    delete rule.apiKey;
+  }
+  return safe;
+}
+
+function getFullRoutingConfig() {
+  return JSON.parse(JSON.stringify(ROUTING_CONFIG));
+}
+
+function setRoutingConfig(patch) {
+  if (patch.enabled !== undefined) ROUTING_CONFIG.enabled = !!patch.enabled;
+  if (patch.rules) {
+    for (const [type, rule] of Object.entries(patch.rules)) {
+      if (ROUTING_CONFIG.rules[type]) {
+        Object.assign(ROUTING_CONFIG.rules[type], rule);
+      }
+    }
+  }
+  saveRoutingConfig();
+  return getRoutingConfig();
+}
+
+/** Классифицировать задачу по последнему сообщению */
+function classifyTask(messages) {
+  if (!Array.isArray(messages)) return 'simple';
+  // Проверка на изображения
+  for (const msg of messages) {
+    if (Array.isArray(msg.content)) {
+      for (const part of msg.content) {
+        if (part.type === 'image_url') return 'vision';
+      }
+    }
+  }
+  // Проверка на сложные запросы
+  const lastMsg = messages[messages.length - 1]?.content || '';
+  const reasoningPatterns = [
+    /почему/i, /объясни/i, /анализируй/i, /сравни/i, /расскажи подробно/i,
+    /explain/i, /why/i, /analyze/i, /compare/i, /detail/i, /elaborate/i,
+    /напиши код/i, /напиши программу/i, /write code/i, /debug/i, /исправь/i,
+  ];
+  if (reasoningPatterns.some(p => p.test(lastMsg))) return 'reasoning';
+  return 'simple';
+}
+
+/** Получить конфиг модели для задачи */
+function getRouteForTask(taskType) {
+  if (!ROUTING_CONFIG.enabled) return { provider: null, model: null, apiKey: '' };
+  return ROUTING_CONFIG.rules[taskType] || { provider: null, model: null, apiKey: '' };
+}
+
 // ---------------------- chat ----------------------
 
-async function chat({ messages, provider, apiKey, model }) {
-  const p = provider || config.provider;
-  const key = apiKey || config.apiKey;
-  const m = model || config.model || PROVIDERS[p]?.defaultModel;
+async function chat({ messages, provider, apiKey, model, skipCompression }, options = {}) {
+  // TokenJuice compression
+  if (!skipCompression && messages) messages = compressMessages(messages);
+
+  // Model Routing: определяем тип задачи и выбираем модель/провайдер/key
+  const taskType = classifyTask(messages);
+  const route = getRouteForTask(taskType);
+  const p = route.provider || provider || config.provider;
+  const routeKey = route.apiKey || '';
+  const key = apiKey || routeKey || config.apiKey;
+  const m = route.model || model || config.model || PROVIDERS[p]?.defaultModel;
+
   if (!PROVIDERS[p]) throw new Error('Unknown AI provider: ' + p);
   if (!key && !PROVIDERS[p].local) throw new Error('AI API key not set. Open Settings → AI.');
-  if (p === 'gemini') return chatGemini({ messages, key, model: m });
-  return chatOpenAICompatible({ messages, key: key || 'local', model: m, provider: p });
+  if (p === 'gemini') return chatGemini({ messages, key, model: m, options });
+  return chatOpenAICompatible({ messages, key: key || 'local', model: m, provider: p, options });
+}
+
+/** Вернуть сконфигурированного провайдера (для внешних вызовов) */
+function getProviderConfig() {
+  return { ...config };
 }
 
 function normalizeOpenAIMessages(messages) {
@@ -165,7 +360,7 @@ function normalizeOpenAIMessages(messages) {
   });
 }
 
-async function chatOpenAICompatible({ messages, key, model, provider }) {
+async function chatOpenAICompatible({ messages, key, model, provider, options = {} }) {
   const prov = PROVIDERS[provider] || {};
   const url = prov.baseUrl
     ? `${prov.baseUrl}/chat/completions`
@@ -173,18 +368,42 @@ async function chatOpenAICompatible({ messages, key, model, provider }) {
         ? 'https://api.openai.com/v1/chat/completions'
         : 'https://api.groq.com/openai/v1/chat/completions');
   const normalized = normalizeOpenAIMessages(messages);
+  
+  // Build request body with optional parameters
+  const body = {
+    model,
+    messages: normalized,
+    temperature: options.temperature ?? 0.7,
+    max_tokens: options.max_tokens ?? 150,
+  };
+  
+  // Only add stop if provided
+  if (options.stop) {
+    body.stop = options.stop;
+  }
+  
+  // Add tools if provider supports them and tools are enabled
+  if (options.tools || (prov.tools && options.enableTools)) {
+    body.tools = buildTools();
+    body.tool_choice = options.toolChoice || 'auto';
+  }
+  
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model, messages: normalized, temperature: 0.4 }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const t = await res.text().catch(() => '');
     throw new Error(`${provider} ${res.status}: ${t.slice(0, 300)}`);
   }
   const data = await res.json();
-  const reply = data?.choices?.[0]?.message?.content?.trim?.() || '';
-  return { reply, model };
+  const message = data?.choices?.[0]?.message;
+  const reply = message?.content?.trim?.() || '';
+  
+  // Return tool_calls if present
+  const toolCalls = message?.tool_calls || null;
+  return { reply, model, toolCalls };
 }
 
 function toGeminiParts(content) {
@@ -238,10 +457,15 @@ async function chatGemini({ messages, key, model }) {
 
 // Streaming chat. Sends incremental tokens to the renderer via ai:stream-chunk
 // (channel keyed by request id) and a final ai:stream-done.
-async function chatStream({ requestId, messages, provider, apiKey, model }, sender) {
-  const p = provider || config.provider;
+async function chatStream({ requestId, messages, provider, apiKey, model, skipCompression }, sender) {
+  // TokenJuice compression
+  if (!skipCompression && messages) messages = compressMessages(messages);
+
+  const taskType = classifyTask(messages);
+  const route = getRouteForTask(taskType);
+  const p = route.provider || provider || config.provider;
   const key = apiKey || config.apiKey;
-  const m = model || config.model || PROVIDERS[p]?.defaultModel;
+  const m = route.model || model || config.model || PROVIDERS[p]?.defaultModel;
   const send = (channel, payload) => {
     try { sender.send(channel, { requestId, ...payload }); } catch {}
   };
@@ -373,6 +597,9 @@ function register() {
   ipcMain.handle('ai:list-local-models', (_e, provider) => listLocalModels(provider));
   ipcMain.handle('ai:chat',         (_e, args) => chat(args || {}));
   ipcMain.on('ai:chat-stream', (e, args) => chatStream(args || {}, e.sender));
+  ipcMain.handle('ai:get-routing',  ()      => getRoutingConfig());
+  ipcMain.handle('ai:get-routing-full', ()  => getFullRoutingConfig());
+  ipcMain.handle('ai:set-routing',  (_e, p) => setRoutingConfig(p));
 }
 
-module.exports = { init, register };
+module.exports = { init, register, buildTools, chat, chatStream, toolRegistry, classifyTask, getProviderConfig, ROUTING_CONFIG, getRoutingConfig, getFullRoutingConfig, setRoutingConfig };

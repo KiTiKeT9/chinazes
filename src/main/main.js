@@ -31,6 +31,8 @@ const netMonitor = require('./net-monitor');
 const { getOrchestrator } = require('./airi-orchestrator');
 const { getTelegramBridge } = require('./telegram-bridge');
 const { getWebSearch } = require('./web-search');
+const { getMemoryTree } = require('./memory-tree');
+const { getAutoFetch } = require('./auto-fetch');
 
 let mainWindow;
 let youtubeMiniPlayer; // YouTube mini player window (picture-in-picture style)
@@ -348,6 +350,20 @@ app.whenReady().then(async () => {
     // Forward to orchestrator
     orchestrator.processMessage(data);
   });
+  
+  // Initialize Memory Tree (extends UserMemory)
+  const memoryTree = getMemoryTree();
+  memoryTree.setAIProvider(aiProvider);
+  
+  // Initialize Auto-Fetch (cron-based context sync)
+  const autoFetch = getAutoFetch();
+  autoFetch.setTelegramBridge(telegramBridge);
+  // Add GitHub fetch handler example (can be extended)
+  autoFetch.addHandler('github', async () => {
+    try { return 'GitHub: auto-fetch placeholder — configure token in settings.'; }
+    catch { return null; }
+  });
+  autoFetch.start();
   
   // Register AIRI IPC handlers
   registerAIRIHandlers(orchestrator, telegramBridge);

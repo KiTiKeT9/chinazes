@@ -14,6 +14,7 @@ import CoBrowse from './components/CoBrowse.jsx';
 import AIriIntegration from './components/AIriIntegration.jsx';
 import ZapretPanel from './components/ZapretPanel.jsx';
 import OrganizerPanel from './components/OrganizerPanel.jsx';
+import LaunchScreen from './components/LaunchScreen.jsx';
 import { applyTheme, getStoredTheme } from './themes.js';
 import { applyUIPrefs, loadUIPrefs, onUIPrefsChange } from './ui-prefs.js';
 import { UA_PRESETS, getStoredUA } from './user-agents.js';
@@ -76,8 +77,15 @@ export default function App() {
     [allServices, hiddenIds]
   );
 
+  const [launchScreenEnabled, setLaunchScreenEnabled] = useState(() => localStorage.getItem('chinazes:launch-screen') !== '0');
   const [order, setOrder] = useState(() => loadOrder(allServices));
-  const [active, setActive] = useState(() => loadOrder(allServices)[0]);
+  const [active, setActive] = useState(() => {
+    if (localStorage.getItem('chinazes:launch-screen') === '0') {
+      return loadOrder(allServices)[0] || null;
+    }
+    return null;
+  });
+  const [activated, setActivated] = useState(() => new Set(active ? [active] : []));
   const [secondary, setSecondary] = useState(null); // service id for split-screen right pane
   const [splitRatio, setSplitRatio] = useState(loadSplitRatio);
   const [resizing, setResizing] = useState(false);
@@ -97,6 +105,23 @@ export default function App() {
   const [mediaPlaying, setMediaPlaying] = useState(false);
   const [mediaAccent, setMediaAccent] = useState('#5865f2');
   const [mediaVolume, setMediaVolume] = useState(0);
+
+  // Listen for LaunchScreen setting changes from SettingsModal
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key === 'chinazes:launch-screen') {
+        const enabled = e.newValue !== '0';
+        setLaunchScreenEnabled(enabled);
+        if (!enabled && !active) {
+          const def = loadOrder(allServices)[0] || null;
+          setActive(def);
+          if (def) setActivated((prev) => new Set(prev).add(def));
+        }
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [active, allServices]);
 
   const webviewRefs = useRef({});
   const dragRef = useRef(null);
@@ -181,7 +206,7 @@ export default function App() {
     [order, sidebarServices]
   );
   const activeSvc = useMemo(
-    () => allServices.find((s) => s.id === active) || orderedServices[0] || allServices[0],
+    () => active ? (allServices.find((s) => s.id === active) || orderedServices[0] || allServices[0]) : null,
     [active, allServices, orderedServices]
   );
   const secondarySvc = useMemo(
@@ -192,7 +217,7 @@ export default function App() {
   // If the active service got hidden / removed, fall back to first visible.
   useEffect(() => {
     if (!sidebarServices.length) return;
-    if (!sidebarServices.find((s) => s.id === active)) {
+    if (active && !sidebarServices.find((s) => s.id === active)) {
       setActive(sidebarServices[0].id);
     }
     if (secondary && !sidebarServices.find((s) => s.id === secondary)) {
@@ -300,6 +325,7 @@ export default function App() {
   }, [active]);
 
   const onSelectService = useCallback((id, opts = {}) => {
+    setActivated((prev) => prev.has(id) ? prev : new Set(prev).add(id));
     if (opts.split) {
       // Toggle as secondary. Allow same id as the primary — two independent
       // panes of the same service (different webview ref keys, shared
@@ -343,14 +369,19 @@ export default function App() {
     window.addEventListener('mouseup', onUp);
   }, [splitRatio]);
 
+  const launchServices = useMemo(
+    () => allServices.filter((s) => !s.virtual),
+    [allServices]
+  );
+
   return (
     <div
       className="app"
-      style={{ '--accent': activeSvc.accent, '--accent-gradient': activeSvc.gradient, '--media-accent': mediaPlaying ? mediaAccent : activeSvc.accent }}
+      style={{ '--accent': activeSvc?.accent || '#5865f2', '--accent-gradient': activeSvc?.gradient || 'linear-gradient(135deg, #7289da 0%, #5865f2 100%)', '--media-accent': mediaPlaying ? mediaAccent : (activeSvc?.accent || '#5865f2') }}
     >
       <div className="app__glow" />
       <TitleBar
-        title={secondarySvc ? `${activeSvc.name} ⏐ ${secondarySvc.name}` : activeSvc.name}
+        title={activeSvc ? (secondarySvc ? `${activeSvc.name} ⏐ ${secondarySvc.name}` : activeSvc.name) : 'Chinazes'}
         proxyStatus={mergedProxyState.status}
         serverName={mergedProxyState.server?.name}
         onReload={reloadActive}
@@ -377,6 +408,7 @@ export default function App() {
         />
         <main className={`app__content ${secondarySvc ? 'app__content--split' : ''} ${resizing ? 'app__content--resizing' : ''}`} ref={dragRef}>
           {resizing && <div className="resize-overlay" />}
+          {active && (
           <div
             className="pane pane--primary"
             style={secondarySvc ? { flex: `0 0 calc(${splitRatio * 100}% - 4px)` } : undefined}
@@ -388,6 +420,7 @@ export default function App() {
               if (svc.virtual === 'organizer') {
                 return <OrganizerPanel key={svc.id} visible={svc.id === active} />;
               }
+              if (!activated.has(svc.id)) return null;
               const View = svc.tabbed ? TabbedServiceView : ServiceView;
               return (
                 <View
@@ -399,6 +432,7 @@ export default function App() {
               );
             })}
           </div>
+          )}
           {secondarySvc && (
             <>
               <div
@@ -432,6 +466,17 @@ export default function App() {
           )}
         </main>
       </div>
+      {launchScreenEnabled && !active && (
+        <LaunchScreen
+          services={launchServices}
+          hiddenIds={hiddenIds}
+          onSelect={(id) => {
+            setActivated((prev) => prev.has(id) ? prev : new Set(prev).add(id));
+            setActive(id);
+            if (secondary === id) setSecondary(null);
+          }}
+        />
+      )}
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}

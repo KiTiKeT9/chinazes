@@ -44,7 +44,7 @@ export const SERVICES = [
   {
     id: 'tiktok',
     name: 'TikTok',
-    url: 'https://www.tiktok.com/',
+    url: 'https://m.tiktok.com/',
     partition: 'persist:tiktok',
     accent: '#FF0050',
     gradient: 'linear-gradient(135deg, #25F4EE 0%, #FF0050 100%)',
@@ -96,6 +96,15 @@ export const SERVICES = [
     accent: '#E4405F',
     gradient: 'linear-gradient(135deg, #FED576 0%, #E4405F 50%, #833AB4 100%)',
     icon: 'instagram',
+  },
+  {
+    id: 'pinterest',
+    name: 'Pinterest',
+    url: 'https://www.pinterest.com/',
+    partition: 'persist:pinterest',
+    accent: '#E60023',
+    gradient: 'linear-gradient(135deg, #E60023 0%, #BD081C 100%)',
+    icon: 'pinterest',
   },
   {
     id: 'x',

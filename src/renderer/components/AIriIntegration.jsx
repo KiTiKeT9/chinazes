@@ -1,11 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { SparklesIcon, XIcon, PlayIcon, PauseIcon, ReloadIcon, MaximizeIcon, MinimizeIcon } from './Icons.jsx';
+import { 
+  SparklesIcon, XIcon, PlayIcon, PauseIcon, ReloadIcon, 
+  MaximizeIcon, MinimizeIcon, MicIcon, MessageIcon, SendIcon,
+  DiscordIcon, TelegramIcon, SearchIcon, MusicIcon
+} from './Icons.jsx';
 
-// AIri Integration - Opens web version (no local download required)
-// Uses https://airi.moeru.ai - no additional setup needed for users
-// All AI processing happens in the cloud, no local models to download
-export default function AIriIntegration({ enabled }) {
+// AIri Integration - Full Chinazes Control
+export default function AIriIntegration({ enabled, aiChatPanelRef }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [compactMode, setCompactMode] = useState(false);
@@ -15,7 +17,15 @@ export default function AIriIntegration({ enabled }) {
   const panelRef = useRef(null);
   const airiUrl = 'https://airi.moeru.ai';
   const webviewRef = useRef(null);
-
+  
+  // Command mode states
+  const [commandMode, setCommandMode] = useState(false);
+  const [commandInput, setCommandInput] = useState('');
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [discordStatus, setDiscordStatus] = useState({ connected: false });
+  const [lastCommand, setLastCommand] = useState(null);
+  const [activeService, setActiveService] = useState(null);
+  
   const launchAIri = () => setIsRunning(true);
   const stopAIri = () => setIsRunning(false);
   
@@ -24,6 +34,127 @@ export default function AIriIntegration({ enabled }) {
       webviewRef.current.reload();
     }
   };
+
+  // Command handling
+  const handleCommandSubmit = async (e) => {
+    e.preventDefault();
+    if (!commandInput.trim() || isProcessing) return;
+    
+    setIsProcessing(true);
+    setLastCommand({ type: 'user', text: commandInput });
+    
+    try {
+      // Process through AIRI orchestrator
+      const response = await window.chinazes.airi.processMessage({
+        type: 'direct_command',
+        platform: 'local',
+        userId: 'local_user',
+        username: 'User',
+        message: commandInput,
+        chatId: 'local_chat',
+      });
+      
+      setLastCommand({ type: 'airi', text: response });
+      setCommandInput('');
+    } catch (error) {
+      console.error('Command error:', error);
+      setLastCommand({ type: 'error', text: 'Error processing command' });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleVoiceCommand = async (transcript) => {
+    if (!transcript.trim()) return;
+    
+    setCommandInput(transcript);
+    
+    // Check for specific command patterns
+    const lowerTranscript = transcript.toLowerCase();
+    
+    // Media commands
+    if (lowerTranscript.includes('включи') || lowerTranscript.includes('play')) {
+      const service = lowerTranscript.includes('spotify') ? 'spotify' : 
+                     lowerTranscript.includes('youtube') ? 'youtube' : 'current';
+      window.chinazes.airi.mediaControl(service, 'play');
+    }
+    else if (lowerTranscript.includes('пауза') || lowerTranscript.includes('pause')) {
+      window.chinazes.airi.mediaControl('current', 'pause');
+    }
+    else if (lowerTranscript.includes('следующий') || lowerTranscript.includes('next')) {
+      window.chinazes.airi.mediaControl('current', 'next');
+    }
+    else if (lowerTranscript.includes('громкость')) {
+      const match = lowerTranscript.match(/(\d+)/);
+      if (match) {
+        const level = parseInt(match[1]) / 100;
+        window.chinazes.airi.mediaControl('current', 'volume', { level });
+      }
+    }
+    // Web search
+    else if (lowerTranscript.includes('найди') || lowerTranscript.includes('search')) {
+      const query = transcript.replace(/найди|search|в интернете/gi, '').trim();
+      const openWindow = lowerTranscript.includes('открой') || lowerTranscript.includes('open');
+      await window.chinazes.airi.webSearch(query, openWindow);
+    }
+    // Discord
+    else if (lowerTranscript.includes('дискорд') || lowerTranscript.includes('discord')) {
+      // Extract message after "say" or "скажи"
+      const messageMatch = transcript.match(/(?:say|скажи|напиши)\s+(.+)/i);
+      if (messageMatch) {
+        // This would need channel ID - could open UI for user to select
+        setCommandMode(true);
+        setCommandInput(`discord:send "${messageMatch[1]}"`);
+      }
+    }
+    else {
+      // Process as general query
+      handleCommandSubmit({ preventDefault: () => {} });
+    }
+  };
+
+  // Quick action handlers
+  const quickActions = [
+    { icon: MusicIcon, label: 'Play/Pause', action: () => window.chinazes.airi.mediaControl('current', 'toggle') },
+    { icon: SearchIcon, label: 'Search', action: () => { setCommandMode(true); setCommandInput('search '); } },
+    { icon: DiscordIcon, label: 'Discord', action: () => { setCommandMode(true); setCommandInput('discord:send '); } },
+    { icon: TelegramIcon, label: 'Telegram', action: () => { setCommandMode(true); setCommandInput('telegram:send '); } },
+  ];
+
+  // Effect to check Discord status
+  useEffect(() => {
+    if (!isOpen) return;
+    
+    const checkDiscordStatus = async () => {
+      try {
+        const status = await window.chinazes.airi.getDiscordStatus();
+        setDiscordStatus(status);
+      } catch (e) {
+        // Discord not available
+      }
+    };
+    
+    checkDiscordStatus();
+    const interval = setInterval(checkDiscordStatus, 30000); // Check every 30s
+    return () => clearInterval(interval);
+  }, [isOpen]);
+
+  // Effect to listen for AIRI commands
+  useEffect(() => {
+    const cleanup = window.chinazes.airi.onCommand((cmd) => {
+      console.log('[AIRI] Command received:', cmd);
+      setLastCommand({ type: 'command', cmd });
+    });
+    
+    return cleanup;
+  }, []);
+
+  // Listen for voice commands from AIChatPanel
+  useEffect(() => {
+    if (aiChatPanelRef?.current) {
+      aiChatPanelRef.current.onVoiceResult = handleVoiceCommand;
+    }
+  }, [aiChatPanelRef]);
 
   // Drag handlers
   const handleMouseDown = (e) => {
@@ -103,6 +234,13 @@ export default function AIriIntegration({ enabled }) {
                     </button>
                   ) : (
                     <>
+                      <button 
+                        className={`airi-action-btn ${commandMode ? 'active' : ''}`}
+                        onClick={() => setCommandMode(!commandMode)}
+                        title="Command Mode"
+                      >
+                        <MessageIcon width={16} height={16} />
+                      </button>
                       <button className="airi-action-btn" onClick={refreshWebview} title="Refresh">
                         <ReloadIcon width={16} height={16} />
                       </button>
@@ -138,6 +276,70 @@ export default function AIriIntegration({ enabled }) {
                   </div>
                 )}
               </div>
+              
+              {/* Command Mode Panel */}
+              {commandMode && (
+                <div className="airi-command-panel">
+                  <div className="airi-status-bar">
+                    {discordStatus.connected && (
+                      <span className="airi-status-item airi-status-online">
+                        Discord: {discordStatus.tag} ({discordStatus.autoReplyChannels} channels)
+                      </span>
+                    )}
+                    {lastCommand && (
+                      <span className="airi-status-item">
+                        Last: {lastCommand.type === 'airi' ? 'AI' : lastCommand.type === 'error' ? 'Error' : 'You'}
+                      </span>
+                    )}
+                  </div>
+                  
+                  {/* Quick Actions */}
+                  <div className="airi-quick-actions">
+                    {quickActions.map((action, idx) => (
+                      <button 
+                        key={idx} 
+                        className="airi-quick-btn"
+                        onClick={action.action}
+                        title={action.label}
+                      >
+                        <action.icon width={16} height={16} />
+                        <span>{action.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  
+                  {/* Command Input */}
+                  <form className="airi-command-form" onSubmit={handleCommandSubmit}>
+                    <input
+                      type="text"
+                      value={commandInput}
+                      onChange={(e) => setCommandInput(e.target.value)}
+                      placeholder="Ask AIRI... (e.g., play music, search, send message)"
+                      className="airi-command-input"
+                      disabled={isProcessing}
+                    />
+                    <button 
+                      type="submit" 
+                      className="airi-command-submit"
+                      disabled={isProcessing || !commandInput.trim()}
+                    >
+                      {isProcessing ? (
+                        <span className="airi-spinner">⟳</span>
+                      ) : (
+                        <SendIcon width={16} height={16} />
+                      )}
+                    </button>
+                  </form>
+                  
+                  {/* Last command display */}
+                  {lastCommand && (
+                    <div className={`airi-last-command airi-last-${lastCommand.type}`}>
+                      <strong>{lastCommand.type === 'user' ? 'You:' : 'AIRI:'}</strong>
+                      <span>{lastCommand.text || JSON.stringify(lastCommand.cmd)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </motion.div>
         )}
       </AnimatePresence>

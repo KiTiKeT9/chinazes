@@ -1,3 +1,4 @@
+
 // Co-browsing engine — pairs a "host" Chinazes session with one or more
 // "guests" via WebRTC datachannels (signalled by PeerJS public broker).
 //

@@ -70,6 +70,9 @@ contextBridge.exposeInMainWorld('chinazes', {
     providers:  ()      => ipcRenderer.invoke('ai:providers'),
     listLocalModels: (provider) => ipcRenderer.invoke('ai:list-local-models', provider),
     chat:       (args)  => ipcRenderer.invoke('ai:chat', args),
+    getRouting: ()      => ipcRenderer.invoke('ai:get-routing'),
+    getRoutingFull: ()  => ipcRenderer.invoke('ai:get-routing-full'),
+    setRouting: (patch) => ipcRenderer.invoke('ai:set-routing', patch),
     // Streaming: returns a function `cancel`. onChunk(delta), onDone({error?})
     chatStream: (args, onChunk, onDone) => {
       const requestId = `s_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -116,7 +119,9 @@ contextBridge.exposeInMainWorld('chinazes', {
   updater: {
     check:   () => ipcRenderer.invoke('updater:check'),
     install: () => ipcRenderer.invoke('updater:install'),
-    state:   () => ipcRenderer.invoke('updater:state'),
+    state:      () => ipcRenderer.invoke('updater:state'),
+    getAutoUpdate: () => ipcRenderer.invoke('updater:get-auto-update'),
+    setAutoUpdate: (val) => ipcRenderer.invoke('updater:set-auto-update', val),
     on: (callback) => {
       const events = ['available', 'none', 'progress', 'downloaded', 'error'];
       const listeners = events.map((ev) => {
@@ -163,6 +168,14 @@ contextBridge.exposeInMainWorld('chinazes', {
     switchService: (serviceId) => ipcRenderer.send('service:switch', serviceId),
     // Open URL in service
     openUrl: (url) => ipcRenderer.send('service:open-url', url),
+    // Approval Gates: слушаем запросы на подтверждение опасных тулов
+    onConfirmTool: (callback) => {
+      const fn = (_e, payload) => callback(payload);
+      ipcRenderer.on('airi:confirm-tool', fn);
+      return () => ipcRenderer.removeListener('airi:confirm-tool', fn);
+    },
+    // Ответить на запрос подтверждения тула
+    confirmToolResponse: (requestId, approved) => ipcRenderer.invoke('airi:confirm-tool-response', { requestId, approved }),
   },
   // Media control for ServiceView
   onMediaControl: (callback) => {

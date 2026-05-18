@@ -1,9 +1,12 @@
 
 const { autoUpdater } = require('electron-updater');
-const { ipcMain } = require('electron');
+const { app, ipcMain } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
 
 let mainWindow = null;
 let lastInfo = null;
+let settingsPath;
 
 autoUpdater.autoDownload = true;
 autoUpdater.autoInstallOnAppQuit = true;
@@ -22,9 +25,42 @@ function attachLogging(logger) {
   autoUpdater.on('update-downloaded',  (i) => { lastInfo = i; logger.log('[updater] downloaded', i?.version); send('updater:downloaded', i); });
 }
 
+function loadSettings() {
+  try {
+    const raw = fs.readFileSync(settingsPath, 'utf8');
+    return JSON.parse(raw);
+  } catch { return {}; }
+}
+
+function saveSettings(s) {
+  try {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+    fs.writeFileSync(settingsPath, JSON.stringify(s, null, 2), 'utf8');
+  } catch {}
+}
+
+function getAutoUpdateEnabled() {
+  const s = loadSettings();
+  return s.autoUpdate !== false;
+}
+
+function setAutoUpdateEnabled(val) {
+  const s = loadSettings();
+  s.autoUpdate = !!val;
+  saveSettings(s);
+  autoUpdater.autoDownload = !!val;
+  autoUpdater.autoInstallOnAppQuit = !!val;
+}
+
 function init({ window, logger = console }) {
   mainWindow = window;
+  settingsPath = path.join(app.getPath('userData'), 'app-settings.json');
   attachLogging(logger);
+
+  // Apply persisted auto-update preference
+  const autoUpdate = getAutoUpdateEnabled();
+  autoUpdater.autoDownload = autoUpdate;
+  autoUpdater.autoInstallOnAppQuit = autoUpdate;
 
   // Skip in dev (electron-updater needs a packaged build with metadata)
   if (process.env.NODE_ENV === 'development') {
@@ -40,13 +76,17 @@ function init({ window, logger = console }) {
     autoUpdater.quitAndInstall(false, true);
   });
   ipcMain.handle('updater:state', () => lastInfo);
+  ipcMain.handle('updater:get-auto-update', () => getAutoUpdateEnabled());
+  ipcMain.handle('updater:set-auto-update', (_e, val) => { setAutoUpdateEnabled(val); return val; });
 
-  // Run a check ~3s after launch to avoid slowing startup.
-  setTimeout(() => {
-    autoUpdater.checkForUpdatesAndNotify().catch((e) =>
-      logger.error('[updater] check failed', e?.message)
-    );
-  }, 3000);
+  // Only check on launch if auto-update is enabled
+  if (autoUpdate) {
+    setTimeout(() => {
+      autoUpdater.checkForUpdatesAndNotify().catch((e) =>
+        logger.error('[updater] check failed', e?.message)
+      );
+    }, 3000);
+  }
 }
 
 module.exports = { init };

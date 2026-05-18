@@ -36,6 +36,19 @@ export default function SettingsModal({
   const [aiTestStatus, setAiTestStatus] = useState(''); // '' | 'busy' | 'ok' | 'err'
   const [aiTestMsg, setAiTestMsg] = useState('');
   const [localStatus, setLocalStatus] = useState({ state: 'idle', models: [], error: '' });
+  const [routingCfg, setRoutingCfg] = useState({ enabled: false, rules: {} });
+  const [routingModels, setRoutingModels] = useState({});
+  const fetchRoutingModels = async (provider) => {
+    if (!provider || !aiProviders[provider]?.local) return;
+    setRoutingModels(prev => ({ ...prev, [provider]: { state: 'busy', models: [], error: '' } }));
+    try {
+      const res = await window.chinazes?.ai?.listLocalModels?.(provider);
+      if (res?.ok) setRoutingModels(prev => ({ ...prev, [provider]: { state: 'ok', models: res.models || [], error: '' } }));
+      else setRoutingModels(prev => ({ ...prev, [provider]: { state: 'err', models: [], error: res?.error || 'no response' } }));
+    } catch (e) {
+      setRoutingModels(prev => ({ ...prev, [provider]: { state: 'err', models: [], error: e?.message || String(e) } }));
+    }
+  };
   const refreshLocalModels = async () => {
     if (!aiProviders[aiCfg.provider]?.local) return;
     setLocalStatus({ state: 'busy', models: [], error: '' });
@@ -69,6 +82,9 @@ export default function SettingsModal({
           apiKey: savedKeys[full.provider || 'groq'] || full.apiKey || '',
           model: full.model || ''
         });
+        // Load routing config
+        const routing = await window.chinazes.ai.getRouting();
+        setRoutingCfg(routing);
       } catch (e) { console.error(e); }
     })();
   }, [open]);
@@ -100,6 +116,21 @@ export default function SettingsModal({
     } catch (e) {
       setAiTestStatus('err');
       setAiTestMsg(e.message || String(e));
+    }
+  }
+  async function persistRouting(patch) {
+    const next = { ...routingCfg, ...patch };
+    setRoutingCfg(next);
+    await window.chinazes.ai.setRouting(next);
+  }
+  function updateRoutingRule(type, patch) {
+    const rules = { ...routingCfg.rules };
+    rules[type] = { ...(rules[type] || {}), ...patch };
+    persistRouting({ rules });
+    // Auto-fetch live models if the selected provider is local
+    const newProvider = patch.provider || rules[type].provider;
+    if (newProvider && aiProviders[newProvider]?.local) {
+      fetchRoutingModels(newProvider);
     }
   }
   const [newSvcName, setNewSvcName] = useState('');
@@ -219,6 +250,16 @@ export default function SettingsModal({
     return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 50;
   });
   const [notifSoundBump, setNotifSoundBump] = useState(0);
+  const [autoUpdate, setAutoUpdate] = useState(true);
+  useEffect(() => {
+    if (!open) return;
+    (async () => {
+      try {
+        const val = await window.chinazes?.updater?.getAutoUpdate?.();
+        if (val !== undefined) setAutoUpdate(!!val);
+      } catch {}
+    })();
+  }, [open]);
 
   function tryAddCustom() {
     const raw = newSvcUrl.trim();
@@ -580,6 +621,76 @@ export default function SettingsModal({
                     <span className={`ai-test-msg ai-test-msg--${aiTestStatus}`}>{aiTestMsg}</span>
                   )}
                 </div>
+
+                <hr className="modal__divider" />
+                <h4 className="modal__subtitle">Model Routing 🧠</h4>
+                <p className="modal__hint">
+                  Автоматически выбирать провайдера и модель под тип задачи. 
+                  Повседневные вопросы → лёгкая модель, код/анализ → мощная, изображения → Vision.
+                </p>
+
+                <div className="ai-routing-header">
+                  <label className="switch">
+                    <input type="checkbox" checked={!!routingCfg.enabled}
+                      onChange={(e) => persistRouting({ enabled: e.target.checked, rules: routingCfg.rules || {} })} />
+                    <span className="switch__slider" />
+                  </label>
+                  <span className="ai-routing-header__label">{routingCfg.enabled ? 'Routing включён' : 'Routing выключен'}</span>
+                </div>
+
+                {routingCfg.enabled && ['simple', 'reasoning', 'vision'].map(type => {
+                  const rule = routingCfg.rules?.[type] || {};
+                  const chosenProvider = rule.provider;
+                  const provInfo = aiProviders[chosenProvider] || {};
+                  return (
+                    <div key={type} className="ai-routing-rule">
+                      <h5 className="modal__subtitle ai-routing-rule__title">
+                        {type === 'simple' ? '💬 Повседневные' : type === 'reasoning' ? '🧠 Код / Анализ' : '👁 Vision'}
+                      </h5>
+
+                      <div className="ai-providers ai-providers--compact">
+                        {Object.entries(aiProviders).map(([id, info]) => (
+                          <button key={id}
+                            className={`ai-provider ai-provider--tiny ${chosenProvider === id ? 'ai-provider--active' : ''}`}
+                            onClick={() => updateRoutingRule(type, { provider: id, model: info.defaultModel, apiKey: '' })}
+                            title={info.desc || ''}
+                          >
+                            <span className="ai-provider__name">{info.label}</span>
+                          </button>
+                        ))}
+                      </div>
+
+                      {chosenProvider && (
+                        <>
+                          <select className="input"
+                            value={rule.model || provInfo.defaultModel || ''}
+                            onChange={(e) => updateRoutingRule(type, { model: e.target.value })}
+                          >
+                            {(() => {
+                              const builtIn = provInfo.models || [];
+                              const live = provInfo.local && routingModels[chosenProvider]?.state === 'ok'
+                                ? routingModels[chosenProvider].models : [];
+                              const seen = new Set();
+                              const merged = [...live, ...builtIn].filter(m => {
+                                if (!m || seen.has(m)) return false;
+                                seen.add(m); return true;
+                              });
+                              return merged.map(m => <option key={m} value={m}>{m}</option>);
+                            })()}
+                          </select>
+
+                          {!provInfo.local && (
+                            <input type="password" className="input input--dark"
+                              placeholder={`API key для ${provInfo.label || chosenProvider}`}
+                              value={rule.apiKey || ''}
+                              onChange={(e) => updateRoutingRule(type, { apiKey: e.target.value })}
+                            />
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
               </section>
             )}
 
@@ -990,6 +1101,56 @@ export default function SettingsModal({
                       </button>
                     )}
                   </div>
+                </div>
+
+                <div className="settings-section">
+                  <h4 className="settings-section__title">Автообновление</h4>
+                  <p className="modal__hint muted">
+                    Автоматически проверять и скачивать обновления Chinazes при запуске.
+                  </p>
+                  <label className="feature-toggle">
+                    <span className="feature-toggle__meta">
+                      <span className="feature-toggle__name">Автообновление</span>
+                      <span className="feature-toggle__desc">Проверять обновления в фоне</span>
+                    </span>
+                    <span className="switch">
+                      <input
+                        type="checkbox"
+                        checked={autoUpdate}
+                        onChange={async (e) => {
+                          const val = e.target.checked;
+                          setAutoUpdate(val);
+                          try { await window.chinazes?.updater?.setAutoUpdate?.(val); } catch {}
+                        }}
+                      />
+                      <span className="switch__slider" />
+                    </span>
+                  </label>
+                </div>
+
+                <div className="settings-section">
+                  <h4 className="settings-section__title">Меню выбора приложений</h4>
+                  <p className="modal__hint muted">
+                    При запуске показывать окно выбора приложения вместо открытия Telegram по умолчанию.
+                  </p>
+                  <label className="feature-toggle">
+                    <span className="feature-toggle__meta">
+                      <span className="feature-toggle__name">Launch Screen</span>
+                      <span className="feature-toggle__desc">Выбирать приложение при старте</span>
+                    </span>
+                    <span className="switch">
+                      <input
+                        type="checkbox"
+                        checked={localStorage.getItem('chinazes:launch-screen') !== '0'}
+                        onChange={(e) => {
+                          const val = e.target.checked;
+                          try { localStorage.setItem('chinazes:launch-screen', val ? '1' : '0'); } catch {}
+                          try { window.dispatchEvent(new StorageEvent('storage', { key: 'chinazes:launch-screen', newValue: val ? '1' : '0' })); } catch {}
+                        }}
+                      />
+                      <span className="switch__slider" />
+                    </span>
+                  </label>
                 </div>
 
                 <div className="settings-section">

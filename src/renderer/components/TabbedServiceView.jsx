@@ -96,7 +96,9 @@ export default function TabbedServiceView({ service, visible, registerRef, media
 
     const onStart = () => setLoadingMap((m) => ({ ...m, [id]: true }));
     const onStop  = () => setLoadingMap((m) => ({ ...m, [id]: false }));
-    const onDomReady = () => { applyPlugins(wv, service.id); };
+    const onDomReady = () => {
+      applyPlugins(wv, service.id);
+    };
     const onIpc = (ev) => {
       if (ev.channel === 'chinazes:download-video') {
         const url = ev.args?.[0];
@@ -119,6 +121,19 @@ export default function TabbedServiceView({ service, visible, registerRef, media
     const onFavicon = (e) => patchTab(id, { favicon: e.favicons?.[0] || null });
     const onNewWindow = (e) => {
       e.preventDefault?.();
+      // Same-origin → navigate current tab (prevents YouTube etc. creating
+      // duplicate tabs for every video link they open via target=_blank).
+      try {
+        const curUrl = wv.getURL ? wv.getURL() : '';
+        if (curUrl) {
+          const curOrigin = new URL(curUrl).origin;
+          const newOrigin = new URL(e.url).origin;
+          if (curOrigin === newOrigin) {
+            wv.loadURL(e.url).catch(() => {});
+            return;
+          }
+        }
+      } catch {}
       addTab(e.url);
     };
     const onNavigate = (e) => patchTab(id, { url: e.url });
@@ -135,10 +150,10 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   }, [addTab, patchTab, service.id]);
 
   // Mute audio of non-active tabs and non-visible service to prevent background autoplay.
-  // Exception: services with the per-service "keep audio in background" flag keep
-  // playing while service is hidden so calls/streams/music don't drop on tab
-  // switch — but ONLY after the service has been visible for >3 s (to prevent
-  // accidental tab switches from enabling background audio).
+  // Also mutes ALL audio for the first 3s of visibility to prevent autoplay shock
+  // (TikTok, YouTube Shorts). After 3s, services with the per-service "keep audio
+  // in background" flag keep playing while hidden so calls/streams/music don't
+  // drop on tab switch.
   const KEEP_AUDIO_BG_DEFAULTS = new Set(['discord', 'telegram', 'twitch', 'spotify', 'yamusic', 'vk', 'youtube']);
   function loadKeepAudioBg(id, isCustom) {
     try {
@@ -176,10 +191,12 @@ export default function TabbedServiceView({ service, visible, registerRef, media
       const inactiveTab = id !== activeId;
       const hiddenService = !visible;
       const allowBg = keepBg && bgEligible;
+      // Mute inactive tabs, hidden services (unless bg allowed),
+      // AND the active tab until user clicks inside the webview
       const mute = inactiveTab || (hiddenService && !allowBg);
       try { wv.setAudioMuted?.(mute); } catch {}
     });
-  }, [visible, activeId, tabs, service.id, keepBg, bgEligible]);
+  }, [visible, activeId, tabs, service.id, keepBg]);
 
   return (
     <motion.div

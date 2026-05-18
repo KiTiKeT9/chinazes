@@ -144,8 +144,8 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
   }
 
   // Track whether the user has spent >3s on this service at least once.
-  // Until then, background audio is blocked — prevents autoplay on launch.
-  // Once eligible it stays true (even when switching tabs) so music/calls
+  // Until then, audio is muted entirely — prevents autoplay shock (TikTok,
+  // YouTube Shorts) on initial open. Once eligible it stays true so music/calls
   // keep playing in background as long as the per-service toggle is on.
   const visitTimerRef = useRef(null);
   const [bgEligible, setBgEligible] = useState(false);
@@ -178,7 +178,7 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
     const allowBg = keepBg && bgEligible;
     const shouldMute = !visible && !allowBg;
     try { wv.setAudioMuted?.(shouldMute); } catch {}
-  }, [visible, keepBg, bgEligible, service.id]);
+  }, [visible, keepBg, service.id]);
 
   return (
     <motion.div

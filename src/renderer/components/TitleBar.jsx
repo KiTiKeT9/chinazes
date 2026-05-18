@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { ReloadIcon } from './Icons.jsx';
 import MusicBar from './MusicBar.jsx';
 import NotificationsBell from './NotificationsBell.jsx';
+import ChangelogPopup from './ChangelogPopup.jsx';
 import EqualizerCanvas from './EqualizerCanvas.jsx';
 
 function fmtBps(bps) {
@@ -42,7 +43,12 @@ export default function TitleBar({ title, proxyStatus, serverName, onReload, onO
   return (
     <div className="titlebar">
       <EqualizerCanvas playing={mediaPlaying} volume={mediaVolume} />
-      <img className="titlebar__watermark" src="previev.png" alt="" draggable={false} />
+      <motion.span
+        className="titlebar__brand"
+        initial={{ opacity: 0.7 }}
+        animate={{ opacity: [0.7, 1, 0.7] }}
+        transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+      >CHINAZES</motion.span>
       <div className="titlebar__drag">
         <span className="titlebar__title">
           {title}
@@ -55,6 +61,7 @@ export default function TitleBar({ title, proxyStatus, serverName, onReload, onO
         </span>
       </div>
       <NotificationsBell />
+      <ChangelogPopup />
       <MusicBar activeServiceId={activeServiceId} />
       <div className="titlebar__netstats" title="Системный сетевой трафик">
         <span className="netstats__line">

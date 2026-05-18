@@ -6,10 +6,10 @@ function drawBlob(ctx, cx, cy, radius, alpha, soft, s) {
   const innerR = radius * (0.1 + soft * 0.15);
   const midR   = radius * (0.4 + soft * 0.2);
   const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-  grad.addColorStop(0, `rgba(255,0,51,${Math.min(1, alpha * (2.0 + s * 0.6))})`);
-  grad.addColorStop(innerR / radius, `rgba(255,0,51,${alpha * (1.2 - soft * 0.3)})`);
-  grad.addColorStop(midR / radius,   `rgba(255,0,51,${alpha * 0.3})`);
-  grad.addColorStop(0.8, `rgba(255,0,51,${alpha * 0.08})`);
+  grad.addColorStop(0, `rgba(255,0,51,${Math.min(1, alpha * (2.6 + s * 0.6))})`);
+  grad.addColorStop(innerR / radius, `rgba(255,0,51,${alpha * (1.6 - soft * 0.3)})`);
+  grad.addColorStop(midR / radius,   `rgba(255,0,51,${alpha * 0.5})`);
+  grad.addColorStop(0.8, `rgba(255,0,51,${alpha * 0.15})`);
   grad.addColorStop(1, 'rgba(255,0,51,0)');
   ctx.fillStyle = grad;
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
@@ -78,7 +78,7 @@ export default function EqualizerCanvas({ playing, vertical, volume }) {
         driftAmp: (0.3 + Math.random() * 0.5) * [0.4, 0.6, 0.8, 1.0][layer],
         driftPhase: Math.random() * Math.PI * 2,
         wobblePhase: Math.random() * Math.PI * 2,
-        baseAlpha: 0.18 + Math.random() * 0.14,
+        baseAlpha: 0.22 + Math.random() * 0.14,
         lifePhase: Math.random() * Math.PI * 2,
       };
     }
@@ -124,8 +124,8 @@ export default function EqualizerCanvas({ playing, vertical, volume }) {
       const isPlaying = playingRef.current;
       const mediaVol = volumeRef.current;
 
-      // Drive intensity from media volume + playing state (no microphone)
-      const target = isPlaying ? Math.min(1, mediaVol * 1.5 + 0.1) : 0;
+      // Drive intensity from media volume (capped lower so fog doesn't turn into a red column)
+      const target = isPlaying ? Math.min(0.5, mediaVol * 0.7 + 0.05) : 0;
       intensity += (target - intensity) * 0.05;
 
       frameCount++;
@@ -139,14 +139,14 @@ export default function EqualizerCanvas({ playing, vertical, volume }) {
 
         for (const p of particles) {
           if (vertical) {
-            const riseSpeed = p.speed * dpr * (0.6 + s * 1.2);
+            const riseSpeed = p.speed * dpr * (0.4 + s * 0.5);
             p.y -= riseSpeed;
 
-            const drift = Math.sin(t * 0.4 * (0.5 + s * 0.8) + p.driftPhase)
-              * p.driftAmp * dpr * (0.5 + s * 1.5);
+            const drift = Math.sin(t * 0.4 * (0.5 + s * 0.3) + p.driftPhase)
+              * p.driftAmp * dpr * (0.3 + s * 0.5);
             p.x += drift * 0.3;
 
-            const wobble = Math.sin(t * 0.7 + p.wobblePhase) * dpr * (0.3 + s * 0.6);
+            const wobble = Math.sin(t * 0.7 + p.wobblePhase) * dpr * (0.2 + s * 0.3);
 
             if (p.y < -p.baseR * dpr * 2) {
               const n = spawn(cw, ch, ch + Math.random() * 20);
@@ -162,22 +162,22 @@ export default function EqualizerCanvas({ playing, vertical, volume }) {
             const fadeIn = Math.min(1, Math.max(0, (normY - 0.75) / 0.15));
             const fadeOut = Math.min(1, Math.max(0, (0.3 - normY) / 0.15));
             const verticalFade = normY < 0.5 ? 1 - fadeOut : 1 - fadeIn;
-            const pulse = 1 + 0.12 * Math.sin(t * 0.5 + p.lifePhase);
-            const soundBlow = 1 + s * 1.8;
+            const pulse = 1 + 0.08 * Math.sin(t * 0.5 + p.lifePhase);
+            const soundBlow = 1 + s * 0.7;
             const radius = p.baseR * dpr * pulse * soundBlow;
             const breathe = 0.8 + 0.2 * Math.sin(t * 0.3 + p.lifePhase * 1.5);
-            const soundBoost = s * 0.3;
-            const alpha = p.baseAlpha * breathe * verticalFade * (1.0 + soundBoost) * (0.6 + volumeRef.current * 0.4);
+            const soundBoost = s * 0.15;
+            const alpha = p.baseAlpha * breathe * verticalFade * (1.0 + soundBoost) * (0.6 + volumeRef.current * 0.3);
             if (alpha < 0.005) continue;
 
             drawBlob(ctx, p.x + wobble, p.y, radius, alpha, [0.6, 0.4, 0.2, 0.0][p.layer], s);
 
           } else {
-            const flowSpeed = p.speed * dpr * (0.6 + s * 1.2);
+            const flowSpeed = p.speed * dpr * (0.4 + s * 0.5);
             p.x -= flowSpeed;
 
-            const drift = Math.sin(t * 0.5 * (0.5 + s * 0.8) + p.driftPhase)
-              * p.driftAmp * dpr * (0.5 + s * 1.5);
+            const drift = Math.sin(t * 0.5 * (0.5 + s * 0.3) + p.driftPhase)
+              * p.driftAmp * dpr * (0.3 + s * 0.5);
             p.y += drift * 0.3;
 
             const wobble = Math.sin(t * 0.7 + p.wobblePhase) * dpr * (0.3 + s * 0.6);
@@ -197,12 +197,12 @@ export default function EqualizerCanvas({ playing, vertical, volume }) {
             const fadeIn = Math.min(1, Math.max(0, (0.15 - normX) / 0.1));
             const fadeOut = Math.min(1, Math.max(0, (normX - 0.85) / 0.1));
             const horizFade = normX < 0.5 ? 1 - fadeOut : 1 - fadeIn;
-            const pulse = 1 + 0.12 * Math.sin(t * 0.5 + p.lifePhase);
-            const soundBlow = 1 + s * 1.8;
+            const pulse = 1 + 0.08 * Math.sin(t * 0.5 + p.lifePhase);
+            const soundBlow = 1 + s * 0.7;
             const radius = p.baseR * dpr * pulse * soundBlow;
             const breathe = 0.8 + 0.2 * Math.sin(t * 0.3 + p.lifePhase * 1.5);
-            const soundBoost = s * 0.3;
-            const alpha = p.baseAlpha * breathe * horizFade * (1.0 + soundBoost) * (0.6 + volumeRef.current * 0.4);
+            const soundBoost = s * 0.15;
+            const alpha = p.baseAlpha * breathe * horizFade * (1.0 + soundBoost) * (0.6 + volumeRef.current * 0.3);
             if (alpha < 0.005) continue;
 
             drawBlob(ctx, p.x + wobble, p.y, radius, alpha, [0.6, 0.4, 0.2, 0.0][p.layer], s);

@@ -39,8 +39,12 @@ export default function NotificationsBell() {
   const audioRef = useRef(null);
   useEffect(() => {
     if (typeof Audio === 'undefined') return;
+    const vol = (() => {
+      const v = parseInt(localStorage.getItem('chinazes:notif-sound-volume') || '50', 10);
+      return Number.isFinite(v) ? Math.max(0, Math.min(1, v / 100)) : 0.5;
+    })();
     const a = new Audio('notif.mp3');
-    a.volume = 0.5;
+    a.volume = vol;
     audioRef.current = a;
     return () => { a.pause(); a.src = ''; };
   }, []);
@@ -81,12 +85,16 @@ export default function NotificationsBell() {
         try {
           const a = audioRef.current;
           if (a) {
-            a.volume = readVol();
+            const vol = readVol();
+            a.volume = vol;
             const url = readUrl();
             if (a.src !== url && a.src !== window.location.origin + '/' + url) {
               a.src = url;
             }
-            a.cloneNode(true).play?.();
+            // Create fresh Audio each time so volume property is respected (cloneNode doesn't copy JS-set properties)
+            const playable = new Audio(a.src);
+            playable.volume = vol;
+            playable.play().catch(() => {});
           }
         } catch {}
       }
