@@ -84,7 +84,7 @@ function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDraggin
       transition={{ type: 'spring', stiffness: 500, damping: 36 }}
     >
       <button
-        className={`tab ${isActive ? 'tab--active' : ''} ${isSecondary ? 'tab--secondary' : ''} ${dragging ? 'tab--dragging' : ''}`}
+        className={`tab ${isActive ? 'tab--active tab--glass' : ''} ${isSecondary ? 'tab--secondary' : ''} ${dragging ? 'tab--dragging' : ''}`}
         onPointerDown={() => { downAt.current = Date.now(); moved.current = false; }}
         onClick={(e) => {
           if (moved.current && Date.now() - downAt.current > 120) return;

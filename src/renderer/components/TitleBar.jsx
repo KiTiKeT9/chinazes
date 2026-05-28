@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
+import logo from '../chinazes.png';
 import { ReloadIcon } from './Icons.jsx';
 import MusicBar from './MusicBar.jsx';
 import NotificationsBell from './NotificationsBell.jsx';
@@ -43,12 +44,10 @@ export default function TitleBar({ title, proxyStatus, serverName, onReload, onO
   return (
     <div className="titlebar">
       <EqualizerCanvas playing={mediaPlaying} volume={mediaVolume} />
-      <motion.span
-        className="titlebar__brand"
-        initial={{ opacity: 0.7 }}
-        animate={{ opacity: [0.7, 1, 0.7] }}
-        transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-      >CHINAZES</motion.span>
+      <div className="titlebar__brand">
+        <img src={logo} alt="" className="titlebar__brand-icon" draggable={false} />
+        <span className="titlebar__brand-text">CHINAZES</span>
+      </div>
       <div className="titlebar__drag">
         <span className="titlebar__title">
           {title}

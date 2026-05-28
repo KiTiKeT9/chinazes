@@ -3,6 +3,33 @@ import React from 'react';
 // Minimal monochrome brand marks. We paint them with `currentColor` so the
 // sidebar can color them per-service.
 
+export function GlassIcon({ children, accent, size = 58, borderRadius, className = '' }) {
+  return (
+    <div
+      className={`glass-icon ${className}`}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: borderRadius ?? Math.round(size * 0.28),
+        '--glass-tint': accent || '#5865f2',
+      }}
+    >
+      <div className="glass-icon__tint" />
+      <div className="glass-icon__content">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function ServiceIcon({ id, accent, size = 58, ...props }) {
+  return (
+    <GlassIcon accent={accent} size={size}>
+      <BrandIcon id={id} width="100%" height="100%" {...props} />
+    </GlassIcon>
+  );
+}
+
 export function TelegramIcon(props) {
   return (
     <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" {...props}>

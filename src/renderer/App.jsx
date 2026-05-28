@@ -15,6 +15,7 @@ import AIriIntegration from './components/AIriIntegration.jsx';
 import ZapretPanel from './components/ZapretPanel.jsx';
 import OrganizerPanel from './components/OrganizerPanel.jsx';
 import LaunchScreen from './components/LaunchScreen.jsx';
+import SplashScreen from './components/SplashScreen.jsx';
 import { applyTheme, getStoredTheme } from './themes.js';
 import { applyUIPrefs, loadUIPrefs, onUIPrefsChange } from './ui-prefs.js';
 import { UA_PRESETS, getStoredUA } from './user-agents.js';
@@ -77,6 +78,7 @@ export default function App() {
     [allServices, hiddenIds]
   );
 
+  const [splashDone, setSplashDone] = useState(false);
   const [launchScreenEnabled, setLaunchScreenEnabled] = useState(() => localStorage.getItem('chinazes:launch-screen') !== '0');
   const [order, setOrder] = useState(() => loadOrder(allServices));
   const [active, setActive] = useState(() => {
@@ -466,7 +468,12 @@ export default function App() {
           )}
         </main>
       </div>
-      {launchScreenEnabled && !active && (
+      {!splashDone && (
+        <SplashScreen onFinish={() => {
+          setSplashDone(true);
+        }} />
+      )}
+      {splashDone && launchScreenEnabled && !active && (
         <LaunchScreen
           services={launchServices}
           hiddenIds={hiddenIds}
