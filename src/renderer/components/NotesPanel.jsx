@@ -32,6 +32,7 @@ export default function NotesPanel({ open, onClose }) {
   const scrollTop = useRef(0);
 
   const reload = useCallback(async () => {
+    if (!window.chinazes?.notes) return;
     try {
       const list = await window.chinazes.notes.list();
       setNotes(list || []);

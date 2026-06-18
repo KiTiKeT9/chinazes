@@ -43,6 +43,8 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   const initial = useRef(loadTabs(service)).current;
   const [tabs, setTabs] = useState(initial.tabs);
   const [activeId, setActiveId] = useState(initial.activeId);
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [urlInput, setUrlInput] = useState('');
 
   // Persist tabs (urls + active) on every change.
   useEffect(() => {
@@ -244,6 +246,38 @@ export default function TabbedServiceView({ service, visible, registerRef, media
           title="New tab"
           aria-label="New tab"
         >+</button>
+        {showUrlInput ? (
+          <input
+            className="input tab-url-input"
+            placeholder="Вставьте ссылку и нажмите Enter"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                const url = urlInput.trim();
+                if (url) {
+                  addTab(/^https?:\/\//i.test(url) ? url : 'https://' + url);
+                  setUrlInput('');
+                  setShowUrlInput(false);
+                }
+              }
+              if (e.key === 'Escape') {
+                setUrlInput('');
+                setShowUrlInput(false);
+              }
+            }}
+            onBlur={() => { if (!urlInput) setShowUrlInput(false); }}
+            autoFocus
+          />
+        ) : (
+          <button
+            className="tab-chip tab-chip--new"
+            onClick={() => setShowUrlInput(true)}
+            title="Открыть по ссылке"
+            aria-label="Open URL"
+            style={{ fontSize: 16 }}
+          >⊞</button>
+        )}
       </div>
 
       <div className="service__webview-wrap">

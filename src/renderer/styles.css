@@ -487,6 +487,19 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 .tab-chip--new:hover { background: rgba(255,255,255,0.08); color: var(--fg); }
 
+.tab-url-input {
+  flex: 1; min-width: 140px; max-width: 320px;
+  height: 26px; margin: 2px 4px;
+  padding: 0 8px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(0,0,0,0.3);
+  color: var(--fg);
+  outline: none;
+}
+.tab-url-input:focus { border-color: var(--accent); }
+
 .service__loader {
   position: absolute;
   inset: 0;

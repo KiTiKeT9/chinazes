@@ -68,7 +68,7 @@ export default function SettingsModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, aiCfg.provider, aiProviders]);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !window.chinazes?.ai) return;
     (async () => {
       try {
         const provs = await window.chinazes.ai.providers();
@@ -285,11 +285,12 @@ export default function SettingsModal({
   }
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !window.chinazes?.proxy) return;
     reload();
   }, [open]);
 
   async function reload() {
+    if (!window.chinazes?.proxy) return;
     const cfg = await window.chinazes.proxy.getConfig();
     setConfig(cfg);
     setEngine(cfg.engine || 'zapret');
@@ -298,6 +299,7 @@ export default function SettingsModal({
   }
 
   async function probeAll(indices = null) {
+    if (!window.chinazes?.proxy) return;
     setProbing(true);
     try {
       const lat = await window.chinazes.proxy.probeServers({ indices });
@@ -332,6 +334,7 @@ export default function SettingsModal({
   }
 
   async function onImport() {
+    if (!window.chinazes?.proxy) return;
     const trimmed = link.trim();
     if (maybeShowSafetyWarning(trimmed)) return;       // first wait for ack
     setBusy(true); setError('');
@@ -344,6 +347,7 @@ export default function SettingsModal({
   }
 
   async function onRefresh() {
+    if (!window.chinazes?.proxy) return;
     setBusy(true); setError('');
     try {
       await window.chinazes.proxy.refreshSubscription();
@@ -354,6 +358,7 @@ export default function SettingsModal({
   }
 
   function onPickFreePool(url) {
+    if (!window.chinazes?.proxy) return;
     setLink(url);
     if (maybeShowSafetyWarning(url)) return;
     (async () => {
@@ -368,6 +373,7 @@ export default function SettingsModal({
   }
 
   async function onSafetyAccept() {
+    if (!window.chinazes?.proxy) return;
     localStorage.setItem(SAFETY_ACK_KEY, '1');
     setShowSafetyModal(false);
     const url = pendingPoolUrl;
@@ -382,6 +388,7 @@ export default function SettingsModal({
   }
 
   async function onSelectServer(i) {
+    if (!window.chinazes?.proxy) return;
     setBusy(true); setError('');
     try {
       await window.chinazes.proxy.selectServer(i);
@@ -391,6 +398,7 @@ export default function SettingsModal({
   }
 
   async function onSwitchEngine(newEngine) {
+    if (!window.chinazes?.proxy) return;
     setBusy(true); setError('');
     try {
       await window.chinazes.proxy.setEngine(newEngine);
@@ -400,6 +408,7 @@ export default function SettingsModal({
   }
 
   async function onConnect() {
+    if (!window.chinazes?.proxy) return;
     setBusy(true); setError('');
     try { await window.chinazes.proxy.connect(); }
     catch (e) { setError(e?.message || String(e)); }
@@ -407,6 +416,7 @@ export default function SettingsModal({
   }
 
   async function onDisconnect() {
+    if (!window.chinazes?.proxy) return;
     setBusy(true);
     try { await window.chinazes.proxy.disconnect(); }
     finally { setBusy(false); }
@@ -929,6 +939,22 @@ export default function SettingsModal({
                     onClick={tryAddCustom}
                     disabled={!newSvcUrl.trim()}
                   >Добавить</button>
+                  <button
+                    className="btn btn--primary"
+                    onClick={() => {
+                      const raw = newSvcUrl.trim();
+                      if (!raw) return;
+                      const url = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
+                      try {
+                        const u = new URL(url);
+                        onAddCustom({ name: u.hostname, url });
+                        setNewSvcUrl('');
+                        setNewSvcName('');
+                        setSvcError('');
+                      } catch {}
+                    }}
+                    title="Создать и открыть (без названия)"
+                  >⊞</button>
                 </div>
                 {svcError && <p className="modal__hint" style={{ color: '#ff7a7a' }}>{svcError}</p>}
                 <p className="modal__hint muted">
@@ -1230,6 +1256,7 @@ export default function SettingsModal({
                         <button
                           className="btn btn--secondary"
                           onClick={async () => {
+                            if (!window.chinazes?.proxy) return;
                             setBusy(true); setError('');
                             try {
                               if (proxyState?.status === 'connected') {

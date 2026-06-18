@@ -346,6 +346,15 @@ export default function App() {
 
   const closeSecondary = useCallback(() => setSecondary(null), []);
 
+  const closePrimary = useCallback(() => {
+    if (secondary) {
+      setActive(secondary);
+      setSecondary(null);
+    } else {
+      setActive(null);
+    }
+  }, [secondary]);
+
   // Drag-to-resize divider. The transparent overlay (.resize-overlay below) intercepts
   // pointer events while dragging so the embedded <webview> tags don't capture them
   // (which is what was causing the slow / sticky drag).
@@ -415,24 +424,32 @@ export default function App() {
             className="pane pane--primary"
             style={secondarySvc ? { flex: `0 0 calc(${splitRatio * 100}% - 4px)` } : undefined}
           >
-            {allServices.map((svc) => {
-              if (svc.virtual === 'zapret') {
-                return <ZapretPanel key={svc.id} visible={svc.id === active} onOpenSettings={() => setSettingsOpen(true)} />;
-              }
-              if (svc.virtual === 'organizer') {
-                return <OrganizerPanel key={svc.id} visible={svc.id === active} />;
-              }
-              if (!activated.has(svc.id)) return null;
-              const View = svc.tabbed ? TabbedServiceView : ServiceView;
-              return (
-                <View
-                  key={svc.id}
-                  service={svc}
-                  visible={svc.id === active}
-                  registerRef={(el) => { webviewRefs.current[svc.id] = el; }}
-                />
-              );
-            })}
+            {secondarySvc && (
+              <div className="pane__header">
+                <span className="pane__name">{activeSvc?.name || ''}</span>
+                <button className="pane__close" onClick={closePrimary} aria-label="Close pane">×</button>
+              </div>
+            )}
+            <div className="pane__body">
+              {allServices.map((svc) => {
+                if (svc.virtual === 'zapret') {
+                  return <ZapretPanel key={svc.id} visible={svc.id === active} onOpenSettings={() => setSettingsOpen(true)} />;
+                }
+                if (svc.virtual === 'organizer') {
+                  return <OrganizerPanel key={svc.id} visible={svc.id === active} />;
+                }
+                if (!activated.has(svc.id)) return null;
+                const View = svc.tabbed ? TabbedServiceView : ServiceView;
+                return (
+                  <View
+                    key={svc.id}
+                    service={svc}
+                    visible={svc.id === active}
+                    registerRef={(el) => { webviewRefs.current[svc.id] = el; }}
+                  />
+                );
+              })}
+            </div>
           </div>
           )}
           {secondarySvc && (

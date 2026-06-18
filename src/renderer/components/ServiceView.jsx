@@ -180,12 +180,19 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
     try { wv.setAudioMuted?.(shouldMute); } catch {}
   }, [visible, keepBg, service.id]);
 
+  const allowBg = keepBg && bgEligible;
+  const containerStyle = !visible
+    ? allowBg
+      ? { opacity: 0, visibility: 'hidden', position: 'absolute', pointerEvents: 'none', width: '100%', height: '100%' }
+      : { display: 'none' }
+    : {};
+
   return (
     <motion.div
       className="service"
-      style={{ display: visible ? 'block' : 'none' }}
+      style={containerStyle}
       initial={false}
-      animate={visible ? { opacity: 1 } : { opacity: 0 }}
+      animate={visible ? { opacity: 1 } : allowBg ? { opacity: 0 } : { opacity: 0 }}
       transition={{ duration: 0.25 }}
     >
       {loading && (
