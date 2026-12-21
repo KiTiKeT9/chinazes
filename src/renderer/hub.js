@@ -1,0 +1,69 @@
+import { useSyncExternalStore } from 'react';
+
+const key = 'chinazes:hub-v1';
+export function read(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+let prefs = {
+  power: 'balanced',
+  pinned: {},
+  mixer: {},
+  ducking: true,
+  blockPreviews: true,
+  priority: '',
+  dnd: false,
+  alerts: {},
+  ...read(key, {}),
+};
+const subscribers = new Set();
+export function subscribe(fn) {
+  subscribers.add(fn);
+  return () => subscribers.delete(fn);
+}
+export const getHub = () => prefs;
+export const useHub = () => useSyncExternalStore(subscribe, getHub);
+export function updateHub(changes) {
+  const next = { ...prefs, ...changes };
+  try {
+    localStorage.setItem(key, JSON.stringify(next));
+  } catch {
+    return false;
+  }
+  prefs = next;
+  subscribers.forEach((fn) => fn());
+  return true;
+}
+export function updateService(group, id, value) {
+  return updateHub({ [group]: { ...prefs[group], [id]: value } });
+}
+export const profiles = [
+  ['performance', 'Производительность', 'Без выгрузки'],
+  ['balanced', 'Баланс', 'Через 15 минут'],
+  ['game', 'Игровой', 'Через 1 минуту'],
+];
+const messengers = new Set(['vk', 'telegram', 'discord', 'gmail', 'instagram', 'x']);
+export function isPinned(id) {
+  return prefs.pinned[id] ?? messengers.has(id);
+}
+export function idleDelay(id) {
+  if (isPinned(id) || prefs.power === 'performance') return 0;
+  return prefs.power === 'game' ? 60000 : 900000;
+}
+export function keepAudio(id) {
+  const saved = localStorage.getItem('chinazes:keep-audio-bg:' + id);
+  if (saved != null) return saved === '1';
+  return ['discord', 'telegram', 'twitch', 'spotify', 'yamusic', 'vk', 'youtube'].includes(id);
+}
+
+window.addEventListener('storage', (event) => {
+  if (event.key === key) {
+    prefs = { ...prefs, ...read(key, {}) };
+    subscribers.forEach((fn) => fn());
+  }
+});
+export const mixFor = (id) => prefs.mixer[id] || { volume: 100, muted: false };
+export const alertsFor = (id) => prefs.alerts[id] || 'all';

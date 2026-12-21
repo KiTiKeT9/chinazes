@@ -11,7 +11,79 @@
 
 const STORE_KEY = 'chinazes:plugins';
 
+// Serialized into the guest. Keep this function self-contained.
+function installVkMusic() {
+  if (!/(^|\.)vk\.(com|ru)$/i.test(location.hostname) || window.__chinazesVkOff) return;
+  const seen = new WeakMap();
+  const events = ['play', 'playing', 'loadedmetadata', 'durationchange', 'emptied', 'loadstart'];
+  function check(audio) {
+    if (!(audio instanceof HTMLAudioElement) || audio.paused || audio.ended ||
+        !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    const source = audio.currentSrc || audio.src;
+    if (!source || seen.get(audio) === source) return;
+    let url;
+    try { url = new URL(source); } catch { return; }
+    const marked = audio.matches('[data-ad="1"],[data-ad="true"],.audio_ad,.audio_player_ad');
+    const adPath = /^https?:$/.test(url.protocol) &&
+      /\/(?:audio_ads?|vkads|ads|preroll)(?:[/.]|$)/i.test(url.pathname);
+    if (!marked && !adPath && !/(^|\.)ad\.mail\.ru$/i.test(url.hostname)) return;
+    seen.set(audio, source);
+    try { audio.currentTime = audio.duration; } catch { seen.delete(audio); }
+  }
+  function handle(event) {
+    if (event.type === 'emptied' || event.type === 'loadstart') seen.delete(event.target);
+    else check(event.target);
+  }
+  // VK can use new Audio() without ever adding it to the document.
+  const proto = HTMLMediaElement.prototype;
+  const play = proto.play;
+  const detached = new Set();
+  function release(audio) {
+    detached.delete(audio);
+    for (const type of events) audio.removeEventListener(type, handle);
+    audio.removeEventListener('ended', finish);
+    audio.removeEventListener('pause', finish);
+  }
+  function finish() { release(this); }
+  function wrappedPlay(...args) {
+    const result = play.apply(this, args);
+    if (this instanceof HTMLAudioElement && !this.isConnected && !this.paused && window.__chinazesVkOff === stop) {
+      detached.add(this);
+      for (const type of events) this.addEventListener(type, handle);
+      this.addEventListener('ended', finish);
+      this.addEventListener('pause', finish);
+      check(this);
+    }
+    return result;
+  }
+  function stop() {
+    if (proto.play === wrappedPlay) proto.play = play;
+    for (const type of events) document.removeEventListener(type, handle, true);
+    detached.forEach(release);
+    delete window.__chinazesVkOff;
+  }
+  window.__chinazesVkOff = stop;
+  proto.play = wrappedPlay;
+  for (const type of events) document.addEventListener(type, handle, true);
+  document.querySelectorAll('audio').forEach(check);
+}
+
 export const BUILTIN_PLUGINS = [
+  {
+    id: 'vk-music-no-ads',
+    name: 'VK · музыка без рекламы',
+    description: 'Фильтрует запросы VK, скрывает баннеры и пропускает распознанные аудиовставки.',
+    target: 'vk',
+    css: '.audio_ad_banner,.audio_row__ad,.audio_row.audio_row_ad,.audio_row[data-ad="1"],.AudioAd,.Music__ad,._audio_player_top_ad,.audio_audio_ad {display:none!important}',
+    js: '(' + installVkMusic.toString() + ')()',
+    cleanup: 'window.__chinazesVkOff?.()',
+  },
+  {
+    id: 'global-ad-filter',
+    name: 'Блокировка рекламы',
+    description: 'Блокирует запросы к известным рекламным сетям во вкладках сервисов.',
+    target: '*',
+  },
   {
     id: 'youtube-hide-shorts',
     name: 'YouTube · скрыть Shorts',
@@ -572,132 +644,6 @@ export const BUILTIN_PLUGINS = [
       })();
     `,
   },
-  {
-    id: 'vk-music-no-ads',
-    name: 'VK · музыка без рекламы',
-    description: 'Скрывает рекламные баннеры в плеере и автоматически проматывает аудио-рекламу между треками.',
-    target: 'vk',
-    css: `
-      /* Desktop vk.com — ad banners and ad rows in the audio list */
-      .audio_ad_banner,
-      .audio_player_ad,
-      .audio_ad,
-      .audio_row__ad,
-      .audio_row.audio_row_ad,
-      .audio_row[data-ad="1"],
-      .AudioAd,
-      .Music__ad,
-      ._audio_player_top_ad,
-      ._ads_block,
-      ._ad_video_pre,
-      .audio_audio_ad,
-      .ads_for_user_block,
-      .audio_pl__ad_label,
-      .audio_pl_player.audio_pl_player_ad,
-      [data-track-code*="audio_ad"] {
-        display: none !important;
-      }
-      /* Mobile m.vk.com — ad banners on audio pages */
-      .audio_ad,
-      .Audio__adLabel,
-      .Audio__ad,
-      .ads_block,
-      .ads_in_audios,
-      [data-ad-type] {
-        display: none !important;
-      }
-    `,
-    js: `
-      (function () {
-        if (window.__chinazesVkNoAdsInstalled) return;
-        window.__chinazesVkNoAdsInstalled = true;
-
-        const TAG = '[VK no-ads]';
-
-        // Heuristics for detecting an ad audio element. VK marks ad tracks via:
-        //  - <audio> src URL containing "ads", "vkads", "/audio_ads/"
-        //  - data-ad attribute on the player container
-        //  - title containing "Реклама"
-        //  - duration around 15-30s with no real owner_id
-        function isAdAudio(audio) {
-          if (!audio) return false;
-          const src = (audio.currentSrc || audio.src || '').toLowerCase();
-          if (/(?:^|\\/)(ads?|vkads|audio_ads|adver|preroll)(?:[\\/_-]|\\.)/i.test(src)) return true;
-          // Walk up to a player container with data-ad / class hints.
-          let el = audio.parentElement;
-          for (let i = 0; el && i < 6; i++, el = el.parentElement) {
-            const cn = (el.className || '').toString();
-            if (/audio_ad|player_ad|AudioAd|audio_row_ad/i.test(cn)) return true;
-            if (el.dataset && (el.dataset.ad === '1' || el.dataset.adType)) return true;
-          }
-          // Title sniff (mobile renders title in a sibling node).
-          try {
-            const titleEl = document.querySelector('.audio_player .audio_title, .Audio__title, [class*="player-title"]');
-            const title = titleEl ? titleEl.textContent || '' : '';
-            if (/(^|\\s)(Реклама|Advert|Sponsored)/i.test(title)) return true;
-          } catch (_) {}
-          return false;
-        }
-
-        function clickNext() {
-          // Try several selectors VK uses for the "next track" button.
-          const selectors = [
-            '.audio_player .audio_next',
-            '.audio_pl__btn_next',
-            '.AudioPlayerBlock__next',
-            'button[aria-label*="ledующ" i]',
-            'button[aria-label*="Next" i]',
-            '[data-action="next"]',
-          ];
-          for (const sel of selectors) {
-            const btn = document.querySelector(sel);
-            if (btn) { btn.click(); return true; }
-          }
-          return false;
-        }
-
-        function killAd(audio) {
-          try {
-            console.log(TAG, 'ad detected, skipping', audio.currentSrc || audio.src);
-            // Mute + jump to end so the player advances naturally.
-            audio.muted = true;
-            audio.volume = 0;
-            try { audio.currentTime = Math.max((audio.duration || 30) - 0.05, 0); } catch (_) {}
-            // Also try the explicit next-button.
-            setTimeout(clickNext, 200);
-          } catch (_) {}
-        }
-
-        function watch(audio) {
-          if (!audio || audio.__chinazesVkWatched) return;
-          audio.__chinazesVkWatched = true;
-          const onPlay = () => { if (isAdAudio(audio)) killAd(audio); };
-          audio.addEventListener('play', onPlay);
-          audio.addEventListener('loadedmetadata', onPlay);
-          if (!audio.paused) onPlay();
-        }
-
-        // Initial scan + observe.
-        document.querySelectorAll('audio').forEach(watch);
-        const obs = new MutationObserver((muts) => {
-          for (const m of muts) {
-            for (const node of m.addedNodes) {
-              if (!(node instanceof HTMLElement)) continue;
-              if (node.tagName === 'AUDIO') watch(node);
-              node.querySelectorAll && node.querySelectorAll('audio').forEach(watch);
-              // Also kill ad rows that get inserted into audio lists.
-              if (/audio_ad|audio_row_ad|AudioAd/i.test(node.className || '')) {
-                try { node.remove(); } catch (_) {}
-              }
-            }
-          }
-        });
-        obs.observe(document.documentElement, { subtree: true, childList: true });
-
-        console.log(TAG, 'installed');
-      })();
-    `,
-  },
 ];
 
 export function loadPlugins() {
@@ -719,7 +665,7 @@ export function loadPlugins() {
       return merged;
     }
   } catch {}
-  return BUILTIN_PLUGINS.map((p) => ({ ...p, builtin: true, enabled: false }));
+  return BUILTIN_PLUGINS.map((p) => ({ ...p, builtin: true, enabled: p.id === 'vk-music-no-ads' }));
 }
 
 export function savePlugins(list) {
@@ -731,10 +677,12 @@ export function savePlugins(list) {
         : { id: p.id, name: p.name, description: p.description, target: p.target, css: p.css, js: p.js, enabled: !!p.enabled }
     );
     localStorage.setItem(STORE_KEY, JSON.stringify({ list: trimmed }));
-  } catch {}
+  } catch (error) { console.warn(error); return; }
+  syncFilter();
+  window.dispatchEvent(new Event("chinazes:plugins-changed"));
 }
 
-export function addCustomPlugin({ name, description, target, css, js }) {
+export function addCustomPlugin({ name, description, target, css, js, enabled = true }) {
   const list = loadPlugins();
   const baseId = (name || 'plugin').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plugin';
   let id = `custom-${baseId}`;
@@ -749,7 +697,7 @@ export function addCustomPlugin({ name, description, target, css, js }) {
     css: css || '',
     js: js || '',
     builtin: false,
-    enabled: true,
+    enabled,
   };
   savePlugins([...list, entry]);
   return entry;
@@ -770,21 +718,64 @@ export function updateCustomPlugin(id, patch) {
   savePlugins(list);
 }
 
-// Apply enabled plugins to a webview. Call on dom-ready / did-navigate.
-export async function applyPlugins(webview, serviceId) {
-  if (!webview) return;
-  const list = loadPlugins().filter((p) =>
-    p.enabled && (p.target === '*' || p.target === serviceId)
-  );
-  for (const p of list) {
+
+export function syncFilter() {
+  const enabled = new Set(loadPlugins().filter(p => p.enabled).map(p => p.id));
+  window.chinazes?.plugins?.configure({
+    global: enabled.has('global-ad-filter'), vk: enabled.has('vk-music-no-ads'),
+  });
+}
+
+const documents = new WeakMap();
+export function watchPlugins(wv, serviceId) {
+  function refresh() {
+    const state = documents.get(wv);
+    if (!state) return;
+    state.pending = state.pending.then(() => applyPlugins(wv, serviceId, state)).catch(console.warn);
+    return state.pending;
+  }
+  function ready() {
+    documents.set(wv, {styles: new Map(), scripts: new Map(), pending: Promise.resolve()});
+    refresh();
+  }
+  wv.addEventListener('dom-ready', ready);
+  window.addEventListener('chinazes:plugins-changed', refresh);
+  return () => {
+    wv.removeEventListener('dom-ready', ready);
+    window.removeEventListener('chinazes:plugins-changed', refresh);
+  };
+}
+
+async function applyPlugins(wv, serviceId, state) {
+  const enabled = new Map(loadPlugins().filter(p => p.enabled &&
+    (p.target === '*' || p.target === serviceId)).map(p => [p.id, p]));
+  const {styles, scripts} = state;
+  for (const id of new Set([...styles.keys(), ...scripts.keys(), ...enabled.keys()])) {
+    if (documents.get(wv) !== state) return;
+    const plugin = enabled.get(id);
+    const style = styles.get(id);
     try {
-      if (p.css && webview.insertCSS) await webview.insertCSS(p.css);
-    } catch (e) { console.warn(`[plugin ${p.id}] css failed`, e); }
-    try {
-      if (p.js && webview.executeJavaScript) {
-        // Wrap in IIFE so plugins can't leak local vars.
-        await webview.executeJavaScript(`(function(){try{${p.js}}catch(e){console.error('[chinazes-plugin]', e);}})();`, true);
+      if (style && style.css !== plugin?.css) {
+        await wv.removeInsertedCSS(style.key);
+        styles.delete(id);
       }
-    } catch (e) { console.warn(`[plugin ${p.id}] js failed`, e); }
+      if (plugin?.css && !styles.has(id)) {
+        const key = await wv.insertCSS(plugin.css);
+        styles.set(id, {key, css: plugin.css});
+      }
+    } catch (e) { console.warn('[plugin CSS]', id, e); }
+    if (documents.get(wv) !== state) return;
+    try {
+      // Scripts without a teardown stay registered until the next document.
+      const cleanup = scripts.get(id);
+      if (!plugin && cleanup) {
+        await wv.executeJavaScript(cleanup);
+        scripts.delete(id);
+      }
+      if (plugin?.js && !scripts.has(id)) {
+        await wv.executeJavaScript('(function(){\n' + plugin.js + '\n})(); void 0');
+        scripts.set(id, plugin.builtin ? plugin.cleanup : null);
+      }
+    } catch (e) { console.warn('[plugin JS]', id, e); }
   }
 }

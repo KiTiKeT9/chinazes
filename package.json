@@ -1,6 +1,6 @@
 {
   "name": "chinazes",
-  "version": "1.18.8",
+  "version": "1.21.0",
   "description": "Desktop hub with Project AIri integration (Live2D/VRM avatars, model store), Zapret 2, AI assistant, notes, games, co-browsing and Xray/v2ray proxy.",
   "main": "src/main/main.js",
   "scripts": {
@@ -9,31 +9,51 @@
     "dev:main": "wait-on http://127.0.0.1:5173 && cross-env NODE_ENV=development electron .",
     "build": "vite build",
     "start": "electron .",
-    "dist": "vite build && electron-builder",
-    "release": "vite build && electron-builder --publish always"
+    "setup:dot": "powershell.exe -NoProfile -File scripts/dot-runtime.ps1",
+    "setup:quick": "node scripts/quick-runtime.cjs",
+    "preview:quick": "vite build && electron quick-preview.cjs",
+    "test:workspace": "vite build && electron workspace-smoke.cjs && electron workspace-smoke.cjs --hub",
+    "test:dot": "node --test dot.test.cjs quick.test.cjs chez.test.mjs && vite build && electron dot-smoke.cjs",
+    "preview:chez": "vite build && electron . --chez-preview",
+    "dist": "vite build && electron-builder --win --x64 --publish never",
+    "release": "vite build && electron-builder --publish always",
+    "verify:release": "node scripts/verify-release.cjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@ngrok/ngrok": "1.8.1",
     "electron-updater": "^6.8.3",
     "framer-motion": "^11.11.17",
+    "ipaddr.js": "^2.5.0",
+    "koffi": "^3.5.1",
     "peerjs": "^1.5.5",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "standardwebhooks": "^1.4.2",
+    "three": "^0.187.0"
   },
   "devDependencies": {
+    "@electron/asar": "3.4.1",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.0",
     "cross-env": "^7.0.3",
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8",
+    "js-yaml": "4.1.1",
+    "pngjs": "^7.0.0",
     "vite": "^5.4.11",
+    "vosk-browser": "^0.0.8",
     "wait-on": "^8.0.1"
   },
   "build": {
     "appId": "com.chinazes.app",
     "productName": "Chinazes",
+    "asarUnpack": [
+      "node_modules/@ngrok/**/*",
+      "node_modules/@koromix/**/*"
+    ],
     "directories": {
       "output": "release"
     },
@@ -44,27 +64,44 @@
     ],
     "extraResources": [
       {
+        "from": "resources/dot",
+        "to": "dot",
+        "filter": [
+          "tunnel-client-runtime.exe",
+          "tunnel-client-runtime-*.txt",
+          "tunnel-client-runtime-*.json",
+          "cloudflared.exe",
+          "cloudflared-LICENSE.txt",
+          "LICENSE",
+          "NOTICE"
+        ]
+      },
+      {
         "from": "resources/xray",
         "to": "xray",
         "filter": [
-          "**/*",
-          "!*.md",
-          "!*.txt"
+          "xray.exe",
+          "geoip.dat",
+          "geosite.dat",
+          "wintun.dll",
+          "LICENSE*",
+          "NOTICE*"
         ]
       },
       {
         "from": "resources/psiphon",
         "to": "psiphon",
         "filter": [
-          "**/*",
-          "!*.md",
-          "!*.txt"
+          "psiphon-tunnel-core*.exe",
+          "ConsoleClient.exe",
+          "LICENSE*",
+          "NOTICE*"
         ]
       }
     ],
     "win": {
       "target": "nsis",
-      "icon": "build/icon.ico"
+      "icon": "src/renderer/chinazes.png"
     },
     "nsis": {
       "oneClick": false,
@@ -82,5 +119,10 @@
         "repo": "chinazes"
       }
     ]
+  },
+  "allowScripts": {
+    "electron@33.4.11": true,
+    "esbuild@0.21.5": true,
+    "koffi@3.5.1": true
   }
 }

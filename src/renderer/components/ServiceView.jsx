@@ -1,6 +1,8 @@
+import { keepAudio } from '../hub.js';
+import {bindMedia, setMediaMode} from '../guest-media.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { applyPlugins } from '../plugins.js';
+import { watchPlugins } from '../plugins.js';
 
 // Per-service CSS overrides injected into the webview after page load.
 // Used mainly to force a dark color scheme on services that ignore
@@ -47,7 +49,7 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
   const ref = useRef(null);
   const [loading, setLoading] = useState(true);
   // Use the last-known URL (persisted across app restarts) as initial src.
-  const initialUrl = useRef(loadLastUrl(service.id, service.url)).current;
+  const initialUrl = useRef(loadLastUrl(mediaServiceId || service.id, service.url)).current;
 
   useEffect(() => {
     const wv = ref.current;
@@ -61,8 +63,6 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
         const css = SERVICE_CSS[service.id];
         if (css) wv.insertCSS(css);
       } catch {}
-      // Apply enabled user plugins (CSS + JS) for this service.
-      applyPlugins(wv, service.id);
     };
     const onIpc = (e) => {
       if (e.channel === 'chinazes:download-video') {
@@ -70,12 +70,6 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
         if (url) {
           try { window.chinazes?.notes?.downloadVideo?.(url); } catch {}
         }
-      } else if (e.channel === 'chinazes:media-state') {
-        try {
-          window.dispatchEvent(new CustomEvent('chinazes-media-state', {
-            detail: { serviceId: mediaServiceId || service.id, state: e.args?.[0] || null, sender: wv },
-          }));
-        } catch {}
       } else if (e.channel === 'chinazes:notification') {
         try {
           window.dispatchEvent(new CustomEvent('chinazes-notification', {
@@ -85,38 +79,23 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
       }
     };
 
-    // Listen for media control commands from main process
-    const mediaControlHandler = (_, cmd) => {
-      // Check if this command is for this service
-      if (cmd.service === 'current' || cmd.service === service.id) {
-        try {
-          wv.send('media:control', cmd);
-        } catch (e) {
-          console.warn('[ServiceView] Failed to send media:control:', e);
-        }
-      }
-    };
-    
     const onNavigate = (e) => {
       // Persist last URL so the next app start opens where the user left off.
       try {
-        if (e?.url && /^https?:\/\//.test(e.url)) {
-          localStorage.setItem(URL_KEY(service.id), e.url);
+        if (e?.isMainFrame!==false && e?.url && /^https?:\/\//.test(e.url)) {
+          localStorage.setItem(URL_KEY(mediaServiceId || service.id), e.url);
         }
       } catch {}
-      onDomReady();
+
     };
+    const unwatch = watchPlugins(wv, service.id);
+    const clearMedia = bindMedia(wv, service, mediaServiceId);
     wv.addEventListener('did-start-loading', onStart);
     wv.addEventListener('did-stop-loading', onStop);
     wv.addEventListener('dom-ready', onDomReady);
     wv.addEventListener('ipc-message', onIpc);
     wv.addEventListener('did-navigate', onNavigate);
     wv.addEventListener('did-navigate-in-page', onNavigate);
-    
-    let mediaControlCleanup = null;
-    if (window.chinazes?.onMediaControl) {
-      mediaControlCleanup = window.chinazes.onMediaControl(mediaControlHandler);
-    }
     
     return () => {
       wv.removeEventListener('did-start-loading', onStart);
@@ -125,27 +104,19 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
       wv.removeEventListener('ipc-message', onIpc);
       wv.removeEventListener('did-navigate', onNavigate);
       wv.removeEventListener('did-navigate-in-page', onNavigate);
-      mediaControlCleanup?.();
+      clearMedia();
+      unwatch();
+
       registerRef?.(null);
     };
-  }, [registerRef, service.id]);
+  }, [registerRef, service.id, service.name, mediaServiceId]);
 
   // Built-in defaults — services where audio should keep playing in background
   // (voice calls, streams, music). Custom services default to `false` (user can
   // enable manually via Settings). Per-service overrides via Settings.
-  const KEEP_AUDIO_BG_DEFAULTS = new Set(['discord', 'telegram', 'twitch', 'spotify', 'yamusic', 'vk', 'youtube']);
-  function loadKeepAudioBg(id, isCustom) {
-    try {
-      const raw = localStorage.getItem(`chinazes:keep-audio-bg:${id}`);
-      if (raw === '1') return true;
-      if (raw === '0') return false;
-    } catch {}
-    return isCustom ? false : KEEP_AUDIO_BG_DEFAULTS.has(id);
-  }
 
   // Track whether the user has spent >3s on this service at least once.
-  // Until then, audio is muted entirely — prevents autoplay shock (TikTok,
-  // YouTube Shorts) on initial open. Once eligible it stays true so music/calls
+  // Until then the guest is muted when hidden. Once eligible, music/calls
   // keep playing in background as long as the per-service toggle is on.
   const visitTimerRef = useRef(null);
   const [bgEligible, setBgEligible] = useState(false);
@@ -154,14 +125,14 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
       visitTimerRef.current = setTimeout(() => setBgEligible(true), 3000);
     }
     return () => clearTimeout(visitTimerRef.current);
-  }, [visible]);
+  }, [visible, bgEligible]);
 
   // Re-read pref on every visibility flip and on storage events from Settings.
-  const [keepBg, setKeepBg] = useState(() => loadKeepAudioBg(service.id, !!service.custom));
+  const [keepBg, setKeepBg] = useState(() => keepAudio(service.id));
   useEffect(() => {
     const onStorage = (e) => {
-      if (!e || e.key === `chinazes:keep-audio-bg:${service.id}`) {
-        setKeepBg(loadKeepAudioBg(service.id, !!service.custom));
+      if (!e || e.type === "chinazes-prefs-changed" || e.key === `chinazes:keep-audio-bg:${service.id}`) {
+        setKeepBg(keepAudio(service.id));
       }
     };
     window.addEventListener('storage', onStorage);
@@ -176,9 +147,8 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
     const wv = ref.current;
     if (!wv) return;
     const allowBg = keepBg && bgEligible;
-    const shouldMute = !visible && !allowBg;
-    try { wv.setAudioMuted?.(shouldMute); } catch {}
-  }, [visible, keepBg, service.id]);
+    setMediaMode(wv,visible,allowBg);
+  }, [visible, keepBg, bgEligible, service.id]);
 
   const allowBg = keepBg && bgEligible;
   const containerStyle = !visible

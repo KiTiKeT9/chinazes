@@ -1,5 +1,5 @@
+import { getHub, useHub, alertsFor, updateHub, updateService } from '../hub.js';
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 
 const STORE_KEY = 'chinazes:notif-history';
 const MAX_KEEP = 50;
@@ -7,14 +7,18 @@ const MAX_KEEP = 50;
 function loadHistory() {
   try {
     const arr = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
-    return Array.isArray(arr) ? arr : [];
-  } catch { return []; }
+    return Array.isArray(arr) ? arr.slice(0, MAX_KEEP) : [];
+  } catch {
+    return [];
+  }
 }
 function saveHistory(arr) {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(arr.slice(0, MAX_KEEP))); } catch {}
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(arr.slice(0, MAX_KEEP)));
+  } catch {}
 }
 function timeAgo(ts) {
-  const s = Math.floor((Date.now() - ts) / 1000);
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (s < 60) return `${s}с`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}м`;
@@ -23,85 +27,90 @@ function timeAgo(ts) {
   return `${Math.floor(h / 24)}д`;
 }
 
-export default function NotificationsBell() {
+export default function NotificationsBell({ onOpenService, services }) {
+  const { dnd } = useHub();
+  const [settings, setSettings] = useState(false);
+  const [filter, setFilter] = useState('');
   const [items, setItems] = useState(loadHistory);
   const [unread, setUnread] = useState(() => {
     const stored = parseInt(localStorage.getItem('chinazes:notif-unread') || '0', 10);
-    return Number.isFinite(stored) ? stored : 0;
+    return Number.isFinite(stored) ? Math.max(0, Math.min(items.length, stored)) : 0;
   });
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
+  const filtered = filter ? items.filter((n) => n.serviceId === filter) : items;
+  useEffect(() => {
+    if (!open) {
+      setFilter('');
+      setSettings(false);
+    }
+  }, [open]);
+  useEffect(() => {
+    if (dnd) audioRef.current?.pause();
+  }, [dnd]);
 
-  useEffect(() => { saveHistory(items); }, [items]);
-  useEffect(() => { localStorage.setItem('chinazes:notif-unread', String(unread)); }, [unread]);
+  useEffect(() => {
+    saveHistory(items);
+  }, [items]);
+  useEffect(() => {
+    localStorage.setItem('chinazes:notif-unread', String(unread));
+  }, [unread]);
 
-  // Notification sound — reads current settings from localStorage on each play
   const audioRef = useRef(null);
+  const recent = useRef([]);
+  useEffect(() => () => audioRef.current?.pause(), []);
   useEffect(() => {
-    if (typeof Audio === 'undefined') return;
-    const vol = (() => {
-      const v = parseInt(localStorage.getItem('chinazes:notif-sound-volume') || '50', 10);
-      return Number.isFinite(v) ? Math.max(0, Math.min(1, v / 100)) : 0.5;
-    })();
-    const a = new Audio('notif.mp3');
-    a.volume = vol;
-    audioRef.current = a;
-    return () => { a.pause(); a.src = ''; };
-  }, []);
-
-  useEffect(() => {
-    function readVol() {
-      const v = parseInt(localStorage.getItem('chinazes:notif-sound-volume') || '50', 10);
-      return Number.isFinite(v) ? Math.max(0, Math.min(1, v / 100)) : 0.5;
-    }
-    function readEnabled() {
-      return localStorage.getItem('chinazes:notif-sound') !== '0';
-    }
-    function readUrl() {
-      return localStorage.getItem('chinazes:notif-sound-url') || 'notif.mp3';
-    }
-
-    function onNotif(ev) {
-      const d = ev.detail || {};
-      const p = d.payload || {};
-      if (!p.title && !p.body) return;
-      setItems((cur) => {
-        const next = [{
-          id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          serviceId: d.serviceId,
-          serviceName: d.serviceName,
-          title: p.title || '',
-          body: p.body || '',
-          icon: p.icon || '',
-          tag: p.tag || '',
-          ts: p.ts || Date.now(),
-          url: p.url || '',
-        }, ...cur];
-        return next.slice(0, MAX_KEEP);
-      });
-      setUnread((n) => n + 1);
-      // Read current settings from localStorage on every notification
-      if (readEnabled()) {
-        try {
-          const a = audioRef.current;
-          if (a) {
-            const vol = readVol();
-            a.volume = vol;
-            const url = readUrl();
-            if (a.src !== url && a.src !== window.location.origin + '/' + url) {
-              a.src = url;
-            }
-            // Create fresh Audio each time so volume property is respected (cloneNode doesn't copy JS-set properties)
-            const playable = new Audio(a.src);
-            playable.volume = vol;
-            playable.play().catch(() => {});
-          }
-        } catch {}
-      }
+    function onNotif({ detail }) {
+      const { serviceId, serviceName, payload: p } = detail || {};
+      if (!serviceId || (!p?.title && !p?.body)) return;
+      const policy = alertsFor(serviceId);
+      if (policy === 'off') return;
+      const now = Date.now();
+      // A service may run in two panes, and the title counter may arrive
+      // either before or after the full message.
+      const rows = recent.current.filter((row) => now - row.ts < 5000);
+      const same = rows.filter((row) => row.serviceId === serviceId);
+      if (same.some((row) => row.title === p.title && row.body === p.body && row.tag === p.tag)) return;
+      if (p.fallback && same.some((row) => !row.fallback)) return;
+      const previous = !p.fallback && same.find((row) => row.fallback);
+      const item = {
+        id: previous?.id || now + '_' + Math.random().toString(36).slice(2),
+        serviceId,
+        serviceName,
+        title: p.title,
+        body: p.body,
+        tag: p.tag,
+        icon: p.icon,
+        ts: now,
+        fallback: !!p.fallback,
+      };
+      const prepend = (list) => [item, ...list.filter((row) => row.id !== item.id)].slice(0, MAX_KEEP);
+      recent.current = prepend(rows);
+      setItems(prepend);
+      if (open || previous) return;
+      setUnread((n) => Math.min(MAX_KEEP, n + 1));
+      if (
+        p.silent ||
+        getHub().dnd ||
+        policy === 'quiet' ||
+        localStorage.getItem('chinazes:notif-sound') === '0'
+      )
+        return;
+      try {
+        const a = (audioRef.current ||= new Audio());
+        const volume = Number(localStorage.getItem('chinazes:notif-sound-volume') ?? 50);
+        a.volume = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume / 100)) : 0.5;
+        const url = localStorage.getItem('chinazes:notif-sound-url') || 'notif.mp3';
+        if (a.getAttribute('src') !== url) a.src = url;
+        if (a.paused && a.volume > 0) {
+          a.currentTime = 0;
+          a.play().catch(() => {});
+        }
+      } catch {}
     }
     window.addEventListener('chinazes-notification', onNotif);
     return () => window.removeEventListener('chinazes-notification', onNotif);
-  }, []);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -110,11 +119,21 @@ export default function NotificationsBell() {
       if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
     };
     document.addEventListener('mousedown', onDoc, true);
-    return () => document.removeEventListener('mousedown', onDoc, true);
+    const esc = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', onDoc, true);
+      document.removeEventListener('keydown', esc);
+    };
   }, [open]);
 
   function clearAll() {
-    setItems([]);
+    const keep = (n) => filter && n.serviceId !== filter;
+    recent.current = recent.current.filter(keep);
+    setItems(items.filter(keep));
+    setFilter('');
     setUnread(0);
   }
 
@@ -122,50 +141,124 @@ export default function NotificationsBell() {
     <div className="notif-bell" ref={wrapRef}>
       <button
         className="notif-bell__btn"
+        aria-label="Уведомления"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         title={unread > 0 ? `${unread} новых уведомлений` : 'Уведомления'}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
           <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
           <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
         </svg>
+        {dnd && <span className="quiet-mark" />}
         {unread > 0 && <span className="notif-bell__badge">{unread > 99 ? '99+' : unread}</span>}
       </button>
 
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            className="notif-popup"
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-          >
-            <div className="notif-popup__head">
-              <span className="notif-popup__title">Уведомления</span>
+      {open && (
+        <div className="notif-popup">
+          <div className="notif-popup__head">
+            <span className="notif-popup__title">Уведомления</span>
+            <button
+              className="hub-choice alert-config"
+              aria-pressed={settings}
+              onClick={() => setSettings(!settings)}
+            >
+              {settings ? 'История' : 'Настроить'}
+            </button>
+            {!settings && filtered.length > 0 && (
+              <button className="btn btn--ghost btn--small" onClick={clearAll}>
+                Очистить
+              </button>
+            )}
+          </div>
+          <label className="hub-setting alert-dnd">
+            Не беспокоить
+            <input type="checkbox" checked={dnd} onChange={(e) => updateHub({ dnd: e.target.checked })} />
+          </label>
+          {settings ? (
+            <div className="notif-popup__list alert-sources">
+              <p className="hub-help">
+                В режиме «Не беспокоить» сообщения остаются в истории без звука и всплывающих окон. История
+                хранит 50 последних уведомлений.
+              </p>
+              {services
+                .filter((s) => !s.virtual)
+                .map((s) => (
+                  <label key={s.id} className="hub-setting">
+                    {s.name}
+                    <select
+                      className="input"
+                      aria-label={'Уведомления · ' + s.name}
+                      data-alert={s.id}
+                      value={alertsFor(s.id)}
+                      onChange={(e) => updateService('alerts', s.id, e.target.value)}
+                    >
+                      <option value="all">Все</option>
+                      <option value="quiet">Без звука</option>
+                      <option value="off">Выключены</option>
+                    </select>
+                  </label>
+                ))}
+            </div>
+          ) : (
+            <>
               {items.length > 0 && (
-                <button className="btn btn--ghost btn--small" onClick={clearAll}>Очистить</button>
-              )}
-            </div>
-            <div className="notif-popup__list">
-              {items.length === 0 && (
-                <div className="notif-empty">Пока нет уведомлений с сайтов.</div>
-              )}
-              {items.map((n) => (
-                <div key={n.id} className="notif-row">
-                  {n.icon && <img className="notif-row__icon" src={n.icon} alt="" />}
-                  <div className="notif-row__content">
-                    <div className="notif-row__title">{n.title || '(без заголовка)'}</div>
-                    {n.body && <div className="notif-row__body">{n.body}</div>}
-                    <div className="notif-row__meta">
-                      {n.serviceName || n.serviceId} · {timeAgo(n.ts)} назад
-                    </div>
-                  </div>
+                <div className="alert-filter">
+                  <select
+                    className="input"
+                    aria-label="Фильтр уведомлений"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                  >
+                    <option value="">Все приложения</option>
+                    {[...new Map(items.map((n) => [n.serviceId, n.serviceName])).entries()].map(
+                      ([id, name]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ),
+                    )}
+                  </select>
                 </div>
-              ))}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              )}
+              <div className="notif-popup__list">
+                {items.length === 0 && <div className="notif-empty">Пока нет уведомлений с сайтов.</div>}
+                {filtered.map((n) => (
+                  <button
+                    key={n.id}
+                    className="notif-row"
+                    disabled={!services.some((s) => s.id === n.serviceId)}
+                    onClick={() => {
+                      onOpenService(n.serviceId);
+                      setOpen(false);
+                    }}
+                  >
+                    {n.icon && (
+                      <img className="notif-row__icon" referrerPolicy="no-referrer" src={n.icon} alt="" />
+                    )}
+                    <div className="notif-row__content">
+                      <div className="notif-row__title">{n.title || '(без заголовка)'}</div>
+                      {n.body && <div className="notif-row__body">{n.body}</div>}
+                      <div className="notif-row__meta">
+                        {n.serviceName || n.serviceId} · {timeAgo(n.ts)} назад
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

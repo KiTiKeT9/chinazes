@@ -1,0 +1,43 @@
+// Validate the local Windows package before publishing its three release assets.
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { gunzipSync } = require('node:zlib');
+const yaml = require('js-yaml');
+const asar = require('@electron/asar');
+const {version, build} = require('../package.json');
+const root = path.resolve(__dirname, '../release');
+const resources = path.join(root, 'win-unpacked/resources');
+const load = file => yaml.load(fs.readFileSync(file,'utf8'));
+const manifest = load(path.join(root,'latest.yml'));
+const app = load(path.join(resources,'app-update.yml'));
+for (const key of ['provider','repo','owner']) assert.equal(app[key], build.publish[0][key]);
+const name = 'Chinazes-Setup-' + version + '.exe';
+const installer = path.join(root,name);
+const size = fs.statSync(installer).size;
+const digest = createHash('sha512').update(fs.readFileSync(installer)).digest('base64');
+assert.equal(manifest.version,version);
+assert.equal(manifest.path,name);
+assert.equal(manifest.sha512,digest);
+assert.equal(manifest.files.length,1);
+const file = manifest.files[0];
+assert.equal(file.url,name);
+assert.equal(file.size,size);
+assert.equal(file.sha512,digest);
+const map = JSON.parse(gunzipSync(fs.readFileSync(installer+'.blockmap')));
+assert.equal(map.files.length,1);
+const {checksums,sizes} = map.files[0];
+assert.equal(checksums.length,sizes.length);
+assert.equal(sizes.reduce((acc,n)=>acc+n,0),size);
+for (const item of ['dot/cloudflared.exe','dot/tunnel-client-runtime.exe','dot/NOTICE','dot/cloudflared-LICENSE.txt','xray/xray.exe','xray/geoip.dat','xray/geosite.dat','xray/LICENSE']) {
+  assert.ok(fs.statSync(path.join(resources,item)).size>0,item);
+}
+const archive = path.join(resources,'app.asar');
+assert.equal(JSON.parse(asar.extractFile(archive,'package.json')).version,version);
+const files = asar.listPackage(archive).map(s=>s.replaceAll('\\','/'));
+for(const match of [/^\/dist\/index\.html$/, /^\/dist\/assets\/chez-.*\.glb$/, /\/speech\/ru-0\.4\.tar\.gz$/, /\/notif\.mp3$/, /\/src\/main\/panels\.js$/, /\/ngrok\.win32-x64-msvc\.node$/, /\/koffi\.node$/]) {
+  assert.ok(files.some(s=>match.test(s)),String(match));
+}
+assert.ok(!files.some(s=>/\/(?:ai-config\.json|chez-dot\.bin|\.env|previev\.png|chinazes-config\.json)$/.test(s)));
+console.log('Verified',version,app.owner+'/'+app.repo,name,size,'bytes, SHA-512 and block map size OK');

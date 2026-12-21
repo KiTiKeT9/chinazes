@@ -7,21 +7,43 @@ release
 .env.*
 *.local
 
-# Local user state (proxy configs, sessions) — never end up here, but just in case
+# Local profiles, credentials and generated settings
+ai-config.json
+ai-routing-config.json
+app-settings.json
+app-folders.json
+apps-cache.json
+chinazes-config.json
 proxy-config.json
 xray-config.json
+chez.json
+chez-dot.bin
+airi-memory/
+*.pem
+*.pfx
+*.p12
+*.key
+*.dmp
+*.tmp
+Thumbs.db
+Desktop.ini
 
-# Local icon (binary) — kept out of repo by default; remove if you want to commit it
+# Optional local branding and model experiments
 build/icon.ico
 src/renderer/public/avatar.png
 public/avatar.png
-resources/psiphon/*.exe
-resources/psiphon/psiphon-tunnel-core-master/
-resources/warp-plus/*.exe
-resources/zapret/
-psi.zip
+/chez_vroid.vrm
+/chez2d.png
+/chez3d.png
+/chezPortrait.png
+
+# Downloaded binaries and output packages
+/resources/dot/
+/resources/psiphon/
+/resources/xray/
+/resources/warp-plus/
+/resources/zapret/
+*.exe
+*.blockmap
 *.zip
-resources/xray/xray.exe
-resources/xray/xray
-resources/xray/geoip.dat
-resources/xray/geosite.dat
+*.7z

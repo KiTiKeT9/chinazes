@@ -1,0 +1,111 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createBlink, voiceShape } from './chezFace.mjs';
+import sheet from '../chez.png';
+
+export function useAvatar(three, values) {
+  const canvas = useRef(null);
+  const state = useRef(values);
+  state.current = values;
+  useEffect(() => {
+    if (!three) return;
+    let disposed = false,
+      release;
+    const fail = () => {
+      if (!disposed) state.current.onFail();
+    };
+    import('./chezScene.js')
+      .then((module) => {
+        if (!disposed) release = module.mount(canvas.current, state, fail);
+      })
+      .catch(fail);
+    return () => {
+      disposed = true;
+      release?.();
+    };
+  }, [three]);
+  return canvas;
+}
+
+function Portrait() {
+  const portrait = useRef(null);
+  useEffect(() => {
+    const blink = createBlink();
+    const el = portrait.current;
+    let frame;
+    function draw(ms) {
+      const [jaw] = voiceShape();
+      el.style.setProperty('--lids', blink(ms / 1000).toFixed(2));
+      el.style.setProperty('--lips', Math.min(1, jaw * 1.6).toFixed(2));
+      frame = requestAnimationFrame(draw);
+    }
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return <div ref={portrait} className="chez-face" style={{ backgroundImage: 'url(' + sheet + ')' }} />;
+}
+
+export default function Chez({ speaking, busy, listening, desktop }) {
+  const [three, setThree] = useState(
+    () => location.search === '?portrait=1' || localStorage.getItem('chez:3d') === 'yes'
+  );
+  const [failed, setFailed] = useState(false);
+  const [reaction, setReaction] = useState(null);
+  const canvas = useAvatar(three, {
+    speaking,
+    busy,
+    listening,
+    reaction,
+    onFail: () => {
+      setFailed(true);
+      setThree(false);
+    },
+  });
+  useEffect(() => {
+    localStorage.setItem('chez:3d', three ? 'yes' : 'no');
+  }, [three]);
+  return (
+    <section className="chez">
+      {three ? (
+        <canvas
+          ref={canvas}
+          title="Потяни, чтобы повернуть. Колесо — масштаб. Двойной щелчок — портрет или полный рост."
+          aria-label="Чез в 3D"
+        />
+      ) : (
+        <Portrait />
+      )}
+      <span>
+        {failed
+          ? '3D недоступно'
+          : listening
+            ? 'Слушаю…'
+            : speaking
+              ? 'Говорю'
+              : busy
+                ? 'Думаю…'
+                : three
+                  ? 'Потяни для поворота'
+                  : desktop
+                    ? 'На рабочем столе'
+                    : 'Я здесь'}
+      </span>
+      {three && (
+        <button
+          className="ai-chip chez-wave"
+          onClick={() => setReaction({ name: 'wave', duration: 2.2, start: performance.now() / 1000 })}
+        >
+          Помаши
+        </button>
+      )}
+      <button
+        className="ai-chip"
+        onClick={() => {
+          setFailed(false);
+          setThree(!three);
+        }}
+      >
+        {three ? 'Включить 2D' : 'Включить 3D'}
+      </button>
+    </section>
+  );
+}

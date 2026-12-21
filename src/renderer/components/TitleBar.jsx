@@ -1,3 +1,4 @@
+import AudioMixer from './AudioMixer.jsx';
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import logo from '../chinazes.png';
@@ -24,7 +25,7 @@ function AIIcon() {
   );
 }
 
-export default function TitleBar({ title, proxyStatus, serverName, onReload, onOpenAI, activeServiceId, mediaPlaying, mediaVolume }) {
+export default function TitleBar({ tools, services, onOpenService, title, proxyStatus, serverName, onReload, onOpenAI, activeServiceId, mediaPlaying, mediaVolume }) {
   const api = window.chinazes?.window;
   const [version, setVersion] = useState('');
   const [stats, setStats] = useState({ rxBps: 0, txBps: 0 });
@@ -59,7 +60,9 @@ export default function TitleBar({ title, proxyStatus, serverName, onReload, onO
           {serverName ? <em> · {serverName}</em> : null}
         </span>
       </div>
-      <NotificationsBell />
+      {tools}
+      <AudioMixer services={services}/>
+      <NotificationsBell services={services} onOpenService={onOpenService} />
       <ChangelogPopup />
       <MusicBar activeServiceId={activeServiceId} />
       <div className="titlebar__netstats" title="Системный сетевой трафик">

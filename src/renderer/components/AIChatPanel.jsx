@@ -1,8 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
+import { buildMessages, command } from './chezCommands.mjs';
+import Chez from './Chez.jsx';
+import ChezSettings from './ChezSettings.jsx';
+import { dotLabel, useDotStatus } from './DotSettings.jsx';
+import ChezWalker from './ChezWalker.jsx';
+import { useChezVoice } from './useChezVoice.js';
+
 const HISTORY_KEY = 'chinazes:ai-history';
-const SYSTEM_PROMPT = 'Ты — встроенный AI-ассистент в Chinazes. Отвечай кратко, на языке пользователя. Markdown допустим.';
 
 function MicIcon() {
   return (
@@ -33,53 +39,74 @@ function StopIcon() {
 
 function loadHistory() {
   try {
-    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    const raw = JSON.parse(
+      localStorage.getItem(HISTORY_KEY) || localStorage.getItem(HISTORY_KEY + ':desktop') || '[]',
+    );
     return Array.isArray(raw) ? raw : [];
-  } catch { return []; }
+  } catch {
+    return [];
+  }
 }
 function saveHistory(arr) {
-  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(arr.slice(-200))); } catch {}
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(arr.slice(-200)));
+  } catch {}
 }
 
-export default function AIChatPanel({ open, onClose }) {
+export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
   const [messages, setMessages] = useState(loadHistory);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const cancelRef = useRef(null);
+  useEffect(() => () => cancelRef.current?.(), []);
   const bodyRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  // Voice recognition state
-  const [listening, setListening] = useState(false);
-  const recognitionRef = useRef(null);
-
-  // Image attachments for the next message
-  const [attachedImages, setAttachedImages] = useState([]);
-
-  // Init speech recognition
-  useEffect(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
-    const rec = new SpeechRecognition();
-    rec.lang = 'ru-RU';
-    rec.continuous = false;
-    rec.interimResults = false;
-    rec.onresult = (e) => {
-      const transcript = e.results[0][0].transcript;
-      setInput((s) => (s ? s + ' ' : '') + transcript);
-      setListening(false);
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    recognitionRef.current = rec;
-  }, []);
-
-  function toggleListening() {
-    const rec = recognitionRef.current;
-    if (!rec) { alert('Голосовой ввод не поддерживается в этом браузере'); return; }
-    if (listening) { rec.stop(); setListening(false); }
-    else { rec.start(); setListening(true); }
+  const [notice, setNotice] = useState('');
+  const [configuring, setConfiguring] = useState(false);
+  const [walking, setWalking] = useState(false);
+  const composer = useRef(null);
+  React.useLayoutEffect(() => {
+    const field = composer.current;
+    if (!field) return;
+    field.style.height = 'auto';
+    field.style.height = Math.min(132, field.scrollHeight) + 'px';
+  }, [input, open, walking, configuring]);
+  const [gesture, setGesture] = useState(null);
+  function animate(name) {
+    if (name === 'stay' || name === 'resume') window.chinazes.chez.motion(name);
+    else setGesture({ name });
   }
+  const [attachedImages, setAttachedImages] = useState([]);
+  const mic = useChezVoice({ open, busy, configuring, send, setNotice });
+  const { speaking, listening } = mic;
+  const isDot = mic.prefs?.provider === 'dot';
+  const [dot] = useDotStatus(open && isDot && !configuring);
+  const [waitingDot, setWaitingDot] = useState(false);
+  function stopWaiting() {
+    mic.stop();
+    window.chinazes.chez.cancelDot().catch(() => {});
+  }
+  const restore = (message) => {
+    setGesture(null);
+    setWalking(false);
+    if (message) setNotice(message);
+  };
+  useEffect(() => {
+    if (desktop) return window.chinazes.chez.onRestore(restore);
+  }, [desktop]);
+  useEffect(() => {
+    if (!open) setConfiguring(false);
+    else if (!busy) setMessages(loadHistory());
+  }, [open]);
+  useEffect(() => {
+    if (!open || busy) return;
+    function refresh(e) {
+      if (e.key === HISTORY_KEY) setMessages(loadHistory());
+    }
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, [open, busy]);
 
   function attachImage(file) {
     const reader = new FileReader();
@@ -94,13 +121,19 @@ export default function AIChatPanel({ open, onClose }) {
     setAttachedImages((arr) => arr.filter((_, i) => i !== idx));
   }
 
-  useEffect(() => { saveHistory(messages); }, [messages]);
+  const dirty = useRef(false);
+  useEffect(() => {
+    if (!busy && dirty.current) {
+      saveHistory(messages);
+      dirty.current = false;
+    }
+  }, [busy, messages]);
   useEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
-  }, [messages, open, busy]);
+  }, [messages, open, busy, walking, configuring]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || desktop) return;
     const onDoc = (e) => {
       const panel = document.querySelector('.ai-chat-panel');
       if (panel && !panel.contains(e.target)) onClose?.();
@@ -115,12 +148,12 @@ export default function AIChatPanel({ open, onClose }) {
       const { imageUrl, prompt } = e.detail || {};
       if (!imageUrl) return;
       // Open panel and attach image
-      onClose?.(); // will be reopened by parent
+      onOpen?.();
       setTimeout(() => {
         // Fetch the image and convert to base64
         fetch(imageUrl)
-          .then(r => r.blob())
-          .then(blob => {
+          .then((r) => r.blob())
+          .then((blob) => {
             const reader = new FileReader();
             reader.onload = () => {
               const base64 = reader.result;
@@ -129,75 +162,116 @@ export default function AIChatPanel({ open, onClose }) {
             };
             reader.readAsDataURL(blob);
           })
-          .catch(() => {});
+          .catch(() => setNotice('Не удалось загрузить изображение.'));
       }, 50);
     }
     window.addEventListener('chinazes:send-to-ai', onSendToAI);
     return () => window.removeEventListener('chinazes:send-to-ai', onSendToAI);
-  }, [onClose]);
+  }, [onOpen]);
 
   function clear() {
     if (busy) return;
+    dirty.current = true;
     setMessages([]);
   }
 
-  function send() {
-    const text = input.trim();
-    if ((!text && attachedImages.length === 0) || busy) return;
-
-    // Build user message with optional images
-    const userContent = [];
-    if (text) userContent.push({ type: 'text', text });
-    for (const img of attachedImages) {
-      userContent.push({ type: 'image_url', image_url: { url: img.base64 } });
+  async function send(phrase) {
+    const spoken = typeof phrase === 'string';
+    const text = spoken ? phrase : input.trim();
+    const images = spoken ? [] : attachedImages;
+    if ((!text && !images.length) || busy || (!spoken && mic.enabled)) return;
+    if (!mic.prefs) {
+      setNotice('Дождись загрузки настроек Чез.');
+      return;
     }
-    const userMsg = { role: 'user', content: userContent.length === 1 ? userContent[0].text || userContent[0] : userContent };
-
-    const next = [...messages, userMsg, { role: 'assistant', content: '' }];
-    setMessages(next);
-    setInput('');
-    setAttachedImages([]);
+    if (isDot && (images.length || text.length > 16000)) {
+      setNotice(
+        images.length
+          ? 'Убери фотографии. Dot пока принимает только текст.'
+          : 'Dot принимает до 16 000 символов за раз.',
+      );
+      return;
+    }
+    dirty.current = true;
+    const { user, request } = buildMessages(mic.prefs.prompt, messages, text, images);
+    // Keep Dot conversations out of the context sent to other providers.
+    const turns = [...messages, isDot ? { ...user, local: true } : user];
+    const reply = (content, local = false) =>
+      setMessages([
+        ...turns,
+        { role: 'assistant', content, local: local || isDot, ...(isDot && { dot: true }) },
+      ]);
+    reply('');
+    if (!spoken) {
+      setInput('');
+      setAttachedImages([]);
+    }
+    setNotice('');
     setBusy(true);
-
-    const history = [
-      { role: 'system', content: SYSTEM_PROMPT },
-      ...next.filter((m) => m.role !== 'assistant' || m.content),
-    ];
-    let buffer = '';
-    cancelRef.current = window.chinazes.ai.chatStream(
-      { messages: history.slice(0, -1) },
-      (delta) => {
-        buffer += delta;
-        setMessages((cur) => {
-          const arr = [...cur];
-          arr[arr.length - 1] = { role: 'assistant', content: buffer };
-          return arr;
-        });
-      },
-      (res) => {
-        cancelRef.current = null;
+    try {
+      const result = images.length ? null : await command(text, window.chinazes, walking ? animate : null);
+      if (result !== null) {
+        setMessages([
+          ...messages,
+          { ...user, local: true },
+          { role: 'assistant', content: result, local: true },
+        ]);
         setBusy(false);
-        if (res?.error) {
-          setMessages((cur) => {
-            const arr = [...cur];
-            arr[arr.length - 1] = { role: 'assistant', content: `⚠ ${res.error}\n\nПроверь Settings → AI.` };
-            return arr;
-          });
-        }
+        mic.speak(result);
+        return;
       }
-    );
+      if (isDot) {
+        setWaitingDot(true);
+        try {
+          const res = await window.chinazes.chez.askDot(text);
+          if (!res?.reply) {
+            mic.stop();
+            reply(res?.error || 'Нет ответа от Dot.', true);
+            if (!spoken && !dot?.available) setInput(text);
+          } else {
+            reply(res.reply);
+            mic.speak(res.reply);
+          }
+        } finally {
+          setWaitingDot(false);
+          setBusy(false);
+        }
+        return;
+      }
+      let buffer = '';
+      cancelRef.current = window.chinazes.ai.chatStream(
+        { messages: request },
+        (delta) => {
+          buffer += delta;
+          reply(buffer);
+        },
+        (res) => {
+          cancelRef.current = null;
+          setBusy(false);
+          if (res?.error || !buffer) {
+            mic.stop();
+            reply('⚠ ' + (res?.error || 'Пустой ответ') + ' Проверь Settings → AI.', true);
+          } else mic.speak(buffer);
+        },
+      );
+    } catch (error) {
+      mic.stop();
+      reply('⚠ ' + error.message, true);
+      setBusy(false);
+    }
   }
 
   function onKey(e) {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send();
     }
   }
 
   // Video URL detection for download button
-  const VIDEO_URL_REGEX = /(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be|tiktok\.com|instagram\.com\/reel|twitter\.com|x\.com)\/[^\s]+/i;
-  const lastUserMessage = messages.filter(m => m.role === 'user').pop()?.content || '';
+  const VIDEO_URL_REGEX =
+    /(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be|tiktok\.com|instagram\.com\/reel|twitter\.com|x\.com)\/[^\s]+/i;
+  const lastUserMessage = messages.filter((m) => m.role === 'user').pop()?.content || '';
   const videoUrlMatch = typeof lastUserMessage === 'string' ? lastUserMessage.match(VIDEO_URL_REGEX) : null;
 
   function downloadVideo() {
@@ -206,116 +280,319 @@ export default function AIChatPanel({ open, onClose }) {
     }
   }
 
+  if (walking)
+    return <ChezWalker {...{ mic, busy, notice, messages, restore, gesture, waitingDot, stopWaiting }} />;
   return (
     <AnimatePresence>
       {open && (
         <motion.div
           className="ai-chat-backdrop"
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
         >
           <motion.aside
             className="ai-chat-panel"
-            initial={{ x: 460 }} animate={{ x: 0 }} exit={{ x: 460 }}
+            initial={{ x: 460 }}
+            animate={{ x: 0 }}
+            exit={{ x: 460 }}
             transition={{ type: 'spring', stiffness: 260, damping: 30 }}
           >
             <header className="ai-chat-panel__header">
-              <div className="ai-chat-panel__title">✨ AI чат</div>
-              <button className="btn btn--ghost btn--small" onClick={clear} disabled={busy} title="Очистить историю">🗑</button>
-              <button className="modal__close" onClick={onClose}>×</button>
+              <div className="ai-chat-panel__title">Чез</div>
+              {desktop ? (
+                <button
+                  className="ai-chip chez-start"
+                  onClick={() => {
+                    setConfiguring(false);
+                    setWalking(true);
+                  }}
+                >
+                  Прогулка
+                </button>
+              ) : (
+                <button
+                  className="ai-chip"
+                  disabled={busy}
+                  onClick={async () => {
+                    try {
+                      mic.stop();
+                      await window.chinazes.chez.show();
+                      onClose();
+                    } catch {
+                      setNotice('Не удалось открыть окно помощницы.');
+                    }
+                  }}
+                >
+                  На рабочий стол
+                </button>
+              )}
+              <button
+                className="ai-chip"
+                aria-pressed={mic.voice}
+                title="Озвучивать ответы"
+                onClick={mic.toggleVoice}
+              >
+                {mic.voice ? 'Голос вкл' : 'Голос'}
+              </button>
+              <button className="ai-chip" onClick={() => setConfiguring(!configuring)}>
+                {configuring ? 'В чат' : 'Настройки'}
+              </button>
+              <button className="modal__close" onClick={onClose}>
+                ×
+              </button>
             </header>
-
-            <div className="ai-chat-panel__body" ref={bodyRef}>
-              {messages.length === 0 && (
-                <div className="ai-chat-empty">
-                  <p>Спроси что угодно. История сохраняется локально.</p>
-                  <p className="muted">Настрой провайдера в Settings → AI.</p>
-                </div>
-              )}
-              {messages.map((m, i) => (
-                <div key={i} className={`ai-msg ai-msg--${m.role}`}>
-                  <div className="ai-msg__role">{m.role === 'user' ? 'Ты' : '✨'}</div>
-                  <div className="ai-msg__bubble">{m.content || (busy && i === messages.length - 1 ? '⏳' : '')}</div>
-                </div>
-              ))}
-            </div>
-
-            {/* Attached images preview */}
-            {attachedImages.length > 0 && (
-              <div className="ai-chat-attachments">
-                {attachedImages.map((img, i) => (
-                  <div key={i} className="ai-chat-attachment">
-                    <img src={img.base64} alt="" />
-                    <button className="ai-chat-attachment__remove" onClick={() => removeAttachedImage(i)} title="Убрать">×</button>
-                  </div>
-                ))}
+            {configuring ? (
+              <div className="chez-config-scroll">
+                <ChezSettings onDone={() => setConfiguring(false)} />
               </div>
+            ) : (
+              <>
+                <Chez {...{ speaking, busy, listening, desktop }} />
+                {isDot && (
+                  <div className="chez-listen" role="status">
+                    <span className="chez-dot-state" data-on={!!dot?.available}>
+                      {waitingDot ? 'Жду ответ Dot…' : 'ChatGPT Dot · ' + dotLabel(dot)}
+                    </span>
+                    {waitingDot ? (
+                      <button className="ai-chip" onClick={stopWaiting}>
+                        Отменить ожидание
+                      </button>
+                    ) : (
+                      !dot?.available && (
+                        <button className="ai-chip" onClick={() => setConfiguring(true)}>
+                          Настроить
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+                {notice && <small role="status">{notice}</small>}
+                {mic.enabled && !waitingDot && (
+                  <div className="chez-listen" role="status">
+                    <span>
+                      {listening
+                        ? mic.partial || 'Говори, я слушаю…'
+                        : busy
+                          ? 'Готовлю ответ…'
+                          : speaking
+                            ? 'Отвечаю…'
+                            : 'Включаю микрофон…'}
+                    </span>
+                    <button className="ai-chip" onClick={mic.stop}>
+                      Завершить
+                    </button>
+                  </div>
+                )}
+                <div className="ai-chat-panel__body" ref={bodyRef}>
+                  {messages.length === 0 && (
+                    <div className="ai-chat-empty">
+                      <p>Привет, я Чез!</p>
+                      <button className="ai-chip" onClick={() => setInput('Открой YouTube')}>
+                        Открой YouTube
+                      </button>{' '}
+                      <button className="ai-chip" onClick={() => setInput('Который час?')}>
+                        Который час?
+                      </button>
+                      <p className="muted">
+                        Для разговора нажми микрофон или <b>{mic.prefs?.hotkey}</b>.{' '}
+                        {isDot
+                          ? 'Текст твоих вопросов получит личный Dot.'
+                          : 'Выбери модель в Settings → AI.'}
+                      </p>
+                    </div>
+                  )}
+                  {messages.map((m, i) => (
+                    <div key={i} className={`ai-msg ai-msg--${m.role}`}>
+                      <div className="ai-msg__role">{m.role === 'user' ? 'Ты' : m.dot ? 'Dot' : '✨'}</div>
+                      <div className="ai-msg__bubble">
+                        {typeof m.content === 'object' && m.content
+                          ? [m.content]
+                              .flat()
+                              .map((part, j) =>
+                                part.type === 'image_url' ? (
+                                  <img
+                                    key={j}
+                                    src={part.image_url.url}
+                                    alt="Вложение"
+                                    style={{ maxWidth: '100%', display: 'block' }}
+                                  />
+                                ) : (
+                                  part.text
+                                ),
+                              )
+                          : m.content || (busy && i === messages.length - 1 ? '⏳' : '')}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Attached images preview */}
+                {attachedImages.length > 0 && (
+                  <div className="ai-chat-attachments">
+                    {attachedImages.map((img, i) => (
+                      <div key={i} className="ai-chat-attachment">
+                        <img src={img.base64} alt="" />
+                        <button
+                          className="ai-chat-attachment__remove"
+                          onClick={() => removeAttachedImage(i)}
+                          title="Убрать"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Quick actions */}
+                <div className="ai-chat-quick-actions">
+                  {!mic.enabled && (
+                    <button className="ai-chip" type="button" disabled={busy} onClick={mic.demoVoice}>
+                      {speaking ? 'Стоп' : 'Проба голоса'}
+                    </button>
+                  )}
+                  {attachedImages.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        className="ai-chip"
+                        onClick={() => setInput('Опиши подробно что на этом изображении')}
+                        disabled={busy}
+                      >
+                        🔍 Описать
+                      </button>
+                      <button
+                        type="button"
+                        className="ai-chip"
+                        onClick={() => setInput('Предложи как улучшить это изображение')}
+                        disabled={busy}
+                      >
+                        ✨ Улучшить
+                      </button>
+                    </>
+                  )}
+                  {videoUrlMatch && (
+                    <button
+                      type="button"
+                      className="ai-chip ai-chip--accent"
+                      onClick={downloadVideo}
+                      disabled={busy}
+                    >
+                      📥 Скачать видео
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ai-chip"
+                    onClick={() => setInput('Суммаризируй последние сообщения')}
+                    disabled={busy}
+                  >
+                    Итоги чата
+                  </button>
+                  <button
+                    type="button"
+                    className="ai-chip"
+                    onClick={() => setInput('Что ты умеешь?')}
+                    disabled={busy}
+                  >
+                    Команды
+                  </button>
+                  <button
+                    type="button"
+                    className="ai-chip"
+                    onClick={clear}
+                    disabled={busy}
+                    title="Очистить историю"
+                  >
+                    Очистить
+                  </button>
+                </div>
+
+                <form
+                  className="ai-chat-panel__input"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    send();
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={`chez-tool ai-chat-voice ${mic.enabled ? 'ai-chat-voice--active' : ''}`}
+                    onClick={mic.toggle}
+                    aria-pressed={mic.enabled}
+                    title={
+                      (mic.enabled ? 'Завершить разговор' : 'Начать разговор') +
+                      ' · ' +
+                      (mic.prefs?.hotkey || '')
+                    }
+                    disabled={!mic.prefs}
+                  >
+                    {mic.enabled ? <StopIcon /> : <MicIcon />}
+                  </button>
+
+                  <textarea
+                    ref={composer}
+                    aria-label="Сообщение для Чез"
+                    className="ai-chat-textarea"
+                    placeholder={mic.enabled ? 'Говорите…' : isDot ? 'Напиши Dot…' : 'Напиши Чез…'}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={onKey}
+                    rows={1}
+                    disabled={busy || mic.enabled}
+                  />
+
+                  <button
+                    type="button"
+                    className="chez-tool ai-chat-img-btn"
+                    onClick={() => fileInputRef.current?.click()}
+                    title={isDot ? 'Dot пока принимает только текст' : 'Прикрепить фото'}
+                    disabled={busy || isDot}
+                  >
+                    <ImageIcon />
+                  </button>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      for (const f of e.target.files) attachImage(f);
+                      e.target.value = '';
+                    }}
+                  />
+
+                  <button
+                    type="submit"
+                    className="chez-tool chez-send"
+                    aria-label="Отправить сообщение"
+                    title="Отправить (Enter)"
+                    disabled={busy || mic.enabled || (!input.trim() && attachedImages.length === 0)}
+                  >
+                    {busy ? (
+                      <span className="chez-wait" />
+                    ) : (
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.25"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 20V4m-7 7 7-7 7 7" />
+                      </svg>
+                    )}
+                  </button>
+                </form>
+              </>
             )}
-
-            {/* Quick actions */}
-            <div className="ai-chat-quick-actions">
-              {attachedImages.length > 0 && (
-                <>
-                  <button type="button" className="ai-chip" onClick={() => setInput('Опиши подробно что на этом изображении')} disabled={busy}>🔍 Описать</button>
-                  <button type="button" className="ai-chip" onClick={() => setInput('Предложи как улучшить это изображение')} disabled={busy}>✨ Улучшить</button>
-                </>
-              )}
-              {videoUrlMatch && (
-                <button type="button" className="ai-chip ai-chip--accent" onClick={downloadVideo} disabled={busy}>📥 Скачать видео</button>
-              )}
-              <button type="button" className="ai-chip" onClick={() => setInput('Суммаризируй последние сообщения')} disabled={busy}>📝 Саммари</button>
-              <button type="button" className="ai-chip" onClick={() => setInput('Помоги составить ответ…')} disabled={busy}>💬 Помощь с ответом</button>
-            </div>
-
-            <form
-              className="ai-chat-panel__input"
-              onSubmit={(e) => { e.preventDefault(); send(); }}
-            >
-              <button
-                type="button"
-                className={`btn btn--ghost ai-chat-voice ${listening ? 'ai-chat-voice--active' : ''}`}
-                onClick={toggleListening}
-                title={listening ? 'Слушаю… (нажми чтобы остановить)' : 'Голосовой ввод'}
-                disabled={busy}
-              >
-                {listening ? <StopIcon /> : <MicIcon />}
-              </button>
-
-              <textarea
-                className="input ai-chat-textarea input--dark"
-                placeholder={listening ? 'Говорите…' : 'Спроси что-нибудь… (Enter — отправить, Shift+Enter — перенос)'}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={onKey}
-                rows={2}
-                disabled={busy || listening}
-              />
-
-              <button
-                type="button"
-                className="btn btn--ghost ai-chat-img-btn"
-                onClick={() => fileInputRef.current?.click()}
-                title="Прикрепить фото"
-                disabled={busy}
-              >
-                <ImageIcon />
-              </button>
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  for (const f of e.target.files) attachImage(f);
-                  e.target.value = '';
-                }}
-              />
-
-              <button type="submit" className="btn btn--primary" disabled={busy || (!input.trim() && attachedImages.length === 0)}>
-                {busy ? '...' : '→'}
-              </button>
-            </form>
           </motion.aside>
         </motion.div>
       )}

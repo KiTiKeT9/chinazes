@@ -1,0 +1,74 @@
+const { BrowserWindow, webContents, ipcMain } = require('electron');
+const path = require('node:path');
+
+// The auxiliary window loads our renderer. Remote content stays in a webview
+// with the same service partition as in the main window.
+module.exports = function installPanels(getMain, show = true) {
+  const windows = new Map();
+  const trusted = (e) => e.sender === getMain()?.webContents && e.senderFrame === e.sender.mainFrame;
+  ipcMain.handle('panel:open', async (event, { slot, source, before }) => {
+    if (!trusted(event) || typeof slot !== 'string' || !/^[\w.@:-]{1,160}$/.test(slot)) return false;
+    const guest = webContents.fromId(source);
+    if (!guest || guest.hostWebContents !== event.sender || guest.getType() !== 'webview') return false;
+    if (windows.has(slot)) {
+      windows.get(slot).focus();
+      return false;
+    }
+    const panel = new BrowserWindow({
+      width: 850,
+      height: 720,
+      minWidth: 440,
+      minHeight: 350,
+      show: false,
+      backgroundColor: '#10111d',
+      autoHideMenuBar: true,
+      title: 'Chinazes',
+      webPreferences: {
+        webviewTag: true,
+        nodeIntegration: false,
+        contextIsolation: true,
+        preload: path.join(__dirname, 'preload.js'),
+      },
+    });
+    const owner = getMain();
+    const destroy = () => {
+      if (!panel.isDestroyed()) panel.destroy();
+    };
+    owner.once('closed', destroy);
+    windows.set(slot, panel);
+    let ready = false;
+    panel.on('closed', () => {
+      owner.removeListener('closed', destroy);
+      windows.delete(slot);
+      if (ready && !owner.isDestroyed()) owner.webContents.send('panel:returned', { slot, before });
+    });
+    try {
+      if (process.env.NODE_ENV === 'development')
+        await panel.loadURL('http://127.0.0.1:5173/?panel=' + encodeURIComponent(slot) + '#panel');
+      else
+        await panel.loadFile(path.join(__dirname, '../../dist/index.html'), {
+          query: { panel: slot },
+          hash: 'panel',
+        });
+      if (panel.isDestroyed()) return false;
+      ready = true;
+      if (show) panel.show();
+      return true;
+    } catch {
+      destroy();
+      return false;
+    }
+  });
+  ipcMain.on('panel:focus', (event, slot) => {
+    if (trusted(event)) {
+      const panel = windows.get(slot);
+      panel?.restore();
+      panel?.focus();
+    }
+  });
+  ipcMain.on('panel:notify', (e, data) => {
+    if ([...windows.values()].some((w) => w.webContents === e.sender) && e.senderFrame === e.sender.mainFrame)
+      getMain()?.webContents.send('panel:notification', data);
+  });
+  return windows;
+};

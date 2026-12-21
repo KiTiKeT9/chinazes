@@ -1,10 +1,11 @@
 import React, { useRef } from 'react';
 import { motion } from 'framer-motion';
-import { ServiceIcon, BrandIcon } from './Icons.jsx';
+import { ServiceIcon } from './Icons.jsx';
 import useLaunchAnimations from './LaunchAnimations.jsx';
 import logo from '../chinazes.png';
 
 const CATEGORIES = [
+  { id: 'tools', label: 'Инструменты', ids: ['organizer', 'zapret'] },
   { id: 'social', label: 'Соцсети', ids: ['telegram', 'vk', 'discord'] },
   { id: 'video', label: 'Видео', ids: ['youtube', 'tiktok', 'twitch'] },
   { id: 'music', label: 'Музыка', ids: ['spotify', 'yamusic'] },
@@ -18,7 +19,7 @@ const BLOBS = [
   { color1: '#1DB954', color2: '#1ED760', w: 450, h: 300, x: '80%', y: '70%', dur: 21, drift: 16 },
 ];
 
-export default function LaunchScreen({ services, hiddenIds, onSelect }) {
+export default function LaunchScreen({ spaces, services, onManage, onSelect }) {
   const screenRef = useRef(null);
   useLaunchAnimations(screenRef, true);
   const svcMap = {};
@@ -91,23 +92,23 @@ export default function LaunchScreen({ services, hiddenIds, onSelect }) {
             </div>
           </div>
           <h1 className="launch-screen__title">Chinazes</h1>
-          <p className="launch-screen__subtitle">Выбери приложение для запуска</p>
+          <p className="launch-screen__subtitle">{services.length ? 'Выбери приложение для запуска' : 'Все приложения отключены'}</p>
         </div>
 
+        {spaces}
         <div className="launch-screen__categories">
-          {cats.map((cat, ci) => (
+          {(services.length <= 6 ? [{id:'compact',items:services}] : cats).map((cat) => (
             <div
               key={cat.id}
               className="launch-screen__category"
             >
-              <h2 className="launch-screen__cat-title">{cat.label}</h2>
-              <div className="launch-screen__grid">
+              {cat.label && <h2 className="launch-screen__cat-title">{cat.label}</h2>}
+              <div className={cat.label ? 'launch-screen__grid' : 'launch-screen__grid launch-screen__grid--compact'}>
                 {cat.items.map((svc) => {
-                  const hidden = hiddenIds?.has(svc.id);
                   return (
                     <motion.button
                       key={svc.id}
-                      className={`launch-screen__card launch-screen__card--glass${hidden ? ' launch-screen__card--hidden' : ''}`}
+                      className="launch-screen__card launch-screen__card--glass"
                       onClick={() => onSelect(svc.id)}
                       whileHover={{ scale: 1.04, y: -2 }}
                       whileTap={{ scale: 0.97 }}
@@ -120,7 +121,6 @@ export default function LaunchScreen({ services, hiddenIds, onSelect }) {
                           : <ServiceIcon id={svc.icon} accent={svc.accent} gradient={svc.gradient} size={48} />}
                       </div>
                       <span className="launch-screen__card-name">{svc.name}</span>
-                      {hidden && <span className="launch-screen__card-badge">скрыт</span>}
                     </motion.button>
                   );
                 })}
@@ -128,6 +128,9 @@ export default function LaunchScreen({ services, hiddenIds, onSelect }) {
             </div>
           ))}
         </div>
+        <button className="launch-manage" type="button" onClick={onManage}>
+          {services.length ? 'Изменить набор' : 'Выбрать приложения'}
+        </button>
       </div>
     </motion.div>
   );

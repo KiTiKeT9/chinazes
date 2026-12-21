@@ -1,0 +1,5 @@
+Russian speech model vosk-model-small-ru-0.4 (Alpha Cephei, Vosk).
+Unmodified archive from https://github.com/ccoreilly/vosk-browser/tree/gh-pages/models
+Vosk API https://github.com/alphacep/vosk-api
+Vosk-browser 0.0.8 by Ciaran O'Reilly https://github.com/ccoreilly/vosk-browser
+Apache License 2.0, see LICENSE.txt.

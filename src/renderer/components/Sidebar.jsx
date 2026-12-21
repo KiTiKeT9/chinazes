@@ -1,3 +1,5 @@
+import {useAudio} from '../audio.js';
+import {serviceOf} from '../panes.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import { BrandIcon, SettingsIcon, ShieldIcon, NotesIcon, AIIcon, AppsIcon, ShareIcon, ExternalWindowIcon } from './Icons.jsx';
@@ -69,8 +71,8 @@ function SidebarAvatar({ playing, accent }) {
   );
 }
 
-function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDragging, index }) {
-  const downAt = useRef(0);
+function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDragging, index, dragService, playing }) {
+  const start = useRef(null);
   const moved = useRef(false);
 
   return (
@@ -85,9 +87,29 @@ function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDraggin
     >
       <button
         className={`tab ${isActive ? 'tab--active tab--glass' : ''} ${isSecondary ? 'tab--secondary' : ''} ${dragging ? 'tab--dragging' : ''}`}
-        onPointerDown={() => { downAt.current = Date.now(); moved.current = false; }}
+        onPointerDown={e=>{
+          moved.current=false;
+          if(e.button!==0)return;
+          start.current={x:e.clientX,y:e.clientY};
+          if(e.currentTarget.hasPointerCapture?.(e.pointerId)===false){
+            try{e.currentTarget.setPointerCapture(e.pointerId);}catch{}
+          }
+          dragService.start();
+        }}
+        onPointerMove={e=>{
+          const point={x:e.clientX,y:e.clientY};
+          if(!start.current || Math.hypot(point.x-start.current.x,point.y-start.current.y)<6)return;
+          moved.current=true;
+          dragService.move(point);
+        }}
+        onPointerUp={e=>{
+          if(start.current && moved.current)dragService.end(svc.id,{x:e.clientX,y:e.clientY});
+          start.current=null;
+        }}
+        onLostPointerCapture={()=>{if(start.current)dragService.cancel();start.current=null;}}
+        onPointerCancel={()=>{start.current=null;dragService.cancel();}}
         onClick={(e) => {
-          if (moved.current && Date.now() - downAt.current > 120) return;
+          if (moved.current && e.detail) return;
           onSelect(svc.id, { split: e.shiftKey || e.altKey });
         }}
         onContextMenu={(e) => {
@@ -96,7 +118,7 @@ function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDraggin
         }}
         style={{ '--accent': svc.accent }}
         aria-label={svc.name}
-        title={`${svc.name}${index < 10 ? ` (Ctrl+${index === 9 ? 0 : index + 1})` : ''} — Shift+click для split-screen`}
+        title={`${svc.name}${index < 10 ? ` (Ctrl+${index === 9 ? 0 : index + 1})` : ''} — Shift + клик или правая кнопка для второй панели`}
       >
         <AnimatePresence>
           {isActive && (
@@ -123,6 +145,7 @@ function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDraggin
             : <BrandIcon id={svc.icon} />}
         </motion.span>
 
+        {playing && <span className="tab-audio" title="Играет звук" aria-label="Играет звук"><i/><i/><i/></span>}
         <span className="tab__tooltip">{svc.name}</span>
       </button>
     </Reorder.Item>
@@ -133,6 +156,7 @@ export default function Sidebar({
   services,
   order,
   onReorder,
+  dragService,
   active,
   secondary,
   onSelect,
@@ -144,6 +168,7 @@ export default function Sidebar({
   proxyStatus,
   onOpenYouTubeMiniPlayer,
 }) {
+  const {playing}=useAudio();
   const [dragging, setDragging] = useState(false);
   const [mediaPlaying, setMediaPlaying] = useState(false);
   const [mediaVolume, setMediaVolume] = useState(0);
@@ -157,12 +182,12 @@ export default function Sidebar({
       setMediaPlaying(playing);
       setMediaVolume(state.volume || 0);
       if (playing) {
-        const svc = services.find((s) => s.id === serviceId);
+        const svc = services.find((s) => s.id === serviceOf(serviceId));
         if (svc?.accent) setMediaAccent(svc.accent);
       }
     }
-    window.addEventListener('chinazes-media-state', onMedia);
-    return () => window.removeEventListener('chinazes-media-state', onMedia);
+    window.addEventListener('chinazes-selected-media', onMedia);
+    return () => window.removeEventListener('chinazes-selected-media', onMedia);
   }, [services]);
 
   return (
@@ -183,6 +208,8 @@ export default function Sidebar({
           <ServiceTab
             key={svc.id}
             svc={svc}
+            playing={playing.includes(svc.id)}
+            dragService={dragService}
             index={idx}
             isActive={active === svc.id}
             isSecondary={secondary === svc.id}

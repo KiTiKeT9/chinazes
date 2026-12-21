@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {canDetach} from './components/GuestLife.jsx';
+import {dropZone,DropHint} from './components/SplitTools.jsx';
+import Workspaces, {useWorkspaces,WorkspaceList} from './components/Workspaces.jsx';
+import React, { useReducer, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { panesReducer, serviceOf, initialPanes } from './panes.js';
+import ServicePane from './components/ServicePane.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import TitleBar from './components/TitleBar.jsx';
-import ServiceView from './components/ServiceView.jsx';
-import TabbedServiceView from './components/TabbedServiceView.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import NotesPanel from './components/NotesPanel.jsx';
 import UpdateToast from './components/UpdateToast.jsx';
@@ -12,14 +15,13 @@ import AIChatPanel from './components/AIChatPanel.jsx';
 import AppsLauncher from './components/AppsLauncher.jsx';
 import CoBrowse from './components/CoBrowse.jsx';
 import AIriIntegration from './components/AIriIntegration.jsx';
-import ZapretPanel from './components/ZapretPanel.jsx';
-import OrganizerPanel from './components/OrganizerPanel.jsx';
 import LaunchScreen from './components/LaunchScreen.jsx';
+import ServicePicker from './components/ServicePicker.jsx';
 import SplashScreen from './components/SplashScreen.jsx';
 import { applyTheme, getStoredTheme } from './themes.js';
 import { applyUIPrefs, loadUIPrefs, onUIPrefsChange } from './ui-prefs.js';
 import { UA_PRESETS, getStoredUA } from './user-agents.js';
-import { resolveServices, visibleServices, loadHidden, saveHidden, addCustomService, removeCustomService } from './service-prefs.js';
+import { resolveServices, needsServiceSetup, loadHidden, saveHidden, addCustomService, removeCustomService } from './service-prefs.js';
 
 const ORDER_KEY = 'chinazes:sidebar-order';
 const SPLIT_RATIO_KEY = 'chinazes:split-ratio';
@@ -73,6 +75,7 @@ export default function App() {
     ];
   }, [servicesVersion]);
   const [hiddenIds, setHiddenIds] = useState(loadHidden);
+  const [picker, setPicker] = useState(() => needsServiceSetup() ? 'first' : null);
   const sidebarServices = useMemo(
     () => allServices.filter((s) => !hiddenIds.has(s.id)),
     [allServices, hiddenIds]
@@ -81,17 +84,47 @@ export default function App() {
   const [splashDone, setSplashDone] = useState(false);
   const [launchScreenEnabled, setLaunchScreenEnabled] = useState(() => localStorage.getItem('chinazes:launch-screen') !== '0');
   const [order, setOrder] = useState(() => loadOrder(allServices));
-  const [active, setActive] = useState(() => {
-    if (localStorage.getItem('chinazes:launch-screen') === '0') {
-      return loadOrder(allServices)[0] || null;
-    }
-    return null;
-  });
-  const [activated, setActivated] = useState(() => new Set(active ? [active] : []));
-  const [secondary, setSecondary] = useState(null); // service id for split-screen right pane
+  const [panes, dispatch] = useReducer(panesReducer, null, () =>
+    initialPanes(!picker && !launchScreenEnabled ? loadOrder(sidebarServices)[0] || null : null));
+  const [focus,setFocus]=useState(null);
+  const currentSlot=focus || panes.left;
+  const active = serviceOf(currentSlot);
+  const secondary = focus ? null : serviceOf(panes.right);
   const [splitRatio, setSplitRatio] = useState(loadSplitRatio);
+  const [axis,setAxis]=useState(()=>localStorage.getItem('chinazes:axis')==='column'?'column':'row');
+  function applyLayout(direction,ratio) {
+    setAxis(direction);
+    setSplitRatio(ratio);
+    localStorage.setItem('chinazes:axis',direction);
+    localStorage.setItem(SPLIT_RATIO_KEY,String(ratio));
+  }
+  const detached=useRef(new Map());
+  const spaces=useWorkspaces({panes,dispatch,services:sidebarServices,axis,ratio:splitRatio,applyLayout,detached,setFocus});
+  const [drop,setDrop]=useState(false);
+  const dragOrder=useRef(null);
+  useEffect(()=>setFocus(null),[panes.left,panes.right]);
+  useEffect(()=>{
+    const escape=e=>{if(e.key==='Escape'){setFocus(null);setDrop(false);}};
+    window.addEventListener('keydown',escape);
+    return ()=>window.removeEventListener('keydown',escape);
+  },[]);
+  const dragService={
+    start(){dragOrder.current=order;},
+    cancel(){setDrop(false);},
+    move(point){setDrop(dropZone(dragRef.current?.getBoundingClientRect(),point)||false);},
+    end(id,point){
+      setDrop(false);
+      const zone=dropZone(dragRef.current?.getBoundingClientRect(),point);
+      if(!zone)return;
+      if(detached.current.has(id)){window.chinazes.panels.focus(detached.current.get(id));return;}
+      if(dragOrder.current)setOrder(dragOrder.current);
+      setFocus(null);
+      applyLayout(['top','bottom'].includes(zone)?'column':'row',splitRatio);
+      dispatch({type:'place',id,before:['left','top'].includes(zone)});
+    }
+  };
   const [resizing, setResizing] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(location.search === '?demo=plugins');
   const [notesOpen, setNotesOpen] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [appsOpen, setAppsOpen] = useState(false);
@@ -114,16 +147,11 @@ export default function App() {
       if (e.key === 'chinazes:launch-screen') {
         const enabled = e.newValue !== '0';
         setLaunchScreenEnabled(enabled);
-        if (!enabled && !active) {
-          const def = loadOrder(allServices)[0] || null;
-          setActive(def);
-          if (def) setActivated((prev) => new Set(prev).add(def));
-        }
       }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [active, allServices]);
+  }, []);
 
   const webviewRefs = useRef({});
   const dragRef = useRef(null);
@@ -140,8 +168,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(ORDER_KEY, JSON.stringify(order));
-  }, [order]);
+    if (!picker) localStorage.setItem(ORDER_KEY, JSON.stringify(order));
+  }, [order, picker]);
 
   useEffect(() => {
     if (!window.chinazes) return;
@@ -183,12 +211,12 @@ export default function App() {
       setMediaPlaying(playing);
       setMediaVolume(state.volume || 0);
       if (playing) {
-        const svc = allServices.find((s) => s.id === serviceId);
+        const svc = allServices.find((s) => s.id === serviceOf(serviceId));
         if (svc?.accent) setMediaAccent(svc.accent);
       }
     }
-    window.addEventListener('chinazes-media-state', onMedia);
-    return () => window.removeEventListener('chinazes-media-state', onMedia);
+    window.addEventListener('chinazes-selected-media', onMedia);
+    return () => window.removeEventListener('chinazes-selected-media', onMedia);
   }, [allServices]);
 
   // Re-derive `order` whenever new services appear or hidden state changes.
@@ -216,16 +244,9 @@ export default function App() {
     [secondary, allServices]
   );
 
-  // If the active service got hidden / removed, fall back to first visible.
   useEffect(() => {
-    if (!sidebarServices.length) return;
-    if (active && !sidebarServices.find((s) => s.id === active)) {
-      setActive(sidebarServices[0].id);
-    }
-    if (secondary && !sidebarServices.find((s) => s.id === secondary)) {
-      setSecondary(null);
-    }
-  }, [sidebarServices, active, secondary]);
+    if (!picker) dispatch({type:'visible',ids:orderedServices.map(s=>s.id),auto:!launchScreenEnabled});
+  }, [orderedServices,picker,launchScreenEnabled]);
 
   const onToggleHidden = useCallback((id) => {
     setHiddenIds((cur) => {
@@ -245,12 +266,19 @@ export default function App() {
   }, []);
 
   const reloadActive = useCallback(() => {
-    const wv = webviewRefs.current[active];
+    const wv = webviewRefs.current[currentSlot];
     if (!wv) return;
     try { wv.reload(); } catch {}
-  }, [active]);
+  }, [currentSlot]);
 
-  const getActiveWebview = useCallback(() => webviewRefs.current[active] || null, [active]);
+  const getActiveWebview = useCallback(() => webviewRefs.current[currentSlot] || null, [currentSlot]);
+
+  useEffect(() => window.chinazes?.onMediaControl?.(cmd=>{
+    if (!cmd?.service) return;
+    const slot=cmd.service==='current' ? currentSlot :
+      [panes.left,panes.right,...panes.mounted].find(key=>serviceOf(key)===cmd.service);
+    try {webviewRefs.current[slot]?.send('chinazes:media-cmd',cmd);} catch {}
+  }),[panes,currentSlot]);
 
   // Check YouTube mini player status on mount
   useEffect(() => {
@@ -264,7 +292,7 @@ export default function App() {
       // Get current video URL from active webview if YouTube is active
       let currentUrl = null;
       if (active === 'youtube') {
-        const wv = webviewRefs.current[active];
+        const wv = webviewRefs.current[currentSlot];
         if (wv && wv.getURL) {
           try {
             currentUrl = wv.getURL();
@@ -279,7 +307,7 @@ export default function App() {
     } catch (e) {
       console.error('Failed to open YouTube mini player:', e);
     }
-  }, [active]);
+  }, [currentSlot]);
 
   // Ctrl+1…9 / Ctrl+0 — quick switch to the N-th service in sidebar order.
   // 1..9 → indices 0..8, 0 → index 9 (10th tab). Ignored when typing in inputs.
@@ -287,11 +315,13 @@ export default function App() {
   // an IPC bridge from main.js (for keystrokes inside webviews).
   useEffect(() => {
     const switchTo = (key) => {
+      if (picker || settingsOpen) return;
       const idx = key === '0' ? 9 : parseInt(key, 10) - 1;
       const svc = orderedServices[idx];
       if (!svc) return;
-      setActive(svc.id);
-      if (secondary === svc.id) setSecondary(null);
+      if(detached.current.has(svc.id)){window.chinazes.panels.focus(detached.current.get(svc.id));return;}
+      setFocus(null);
+      dispatch({type:'open',id:svc.id});
     };
     const onKey = (e) => {
       if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
@@ -307,7 +337,7 @@ export default function App() {
       window.removeEventListener('keydown', onKey);
       off?.();
     };
-  }, [orderedServices, secondary]);
+  }, [orderedServices, secondary, picker, settingsOpen]);
 
   // Ctrl+Shift+I / F12 — open DevTools for the currently focused webview.
   useEffect(() => {
@@ -315,7 +345,7 @@ export default function App() {
       const isDev = (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'i')) || e.key === 'F12';
       if (!isDev) return;
       e.preventDefault();
-      const wv = webviewRefs.current[active];
+      const wv = webviewRefs.current[currentSlot];
       if (!wv) return;
       try {
         if (wv.isDevToolsOpened?.()) wv.closeDevTools();
@@ -324,36 +354,38 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active]);
+  }, [currentSlot]);
 
-  const onSelectService = useCallback((id, opts = {}) => {
-    setActivated((prev) => prev.has(id) ? prev : new Set(prev).add(id));
-    if (opts.split) {
-      // Toggle as secondary. Allow same id as the primary — two independent
-      // panes of the same service (different webview ref keys, shared
-      // partition/session so login persists).
-      setSecondary((cur) => (cur === id && cur !== active ? null : id));
-    } else {
-      // If clicked id is currently secondary, swap them.
-      if (id === secondary) {
-        setSecondary(active);
-        setActive(id);
-      } else {
-        setActive(id);
+  const [panelError,setPanelError]=useState('');
+  useEffect(()=>{
+    const api=window.chinazes?.panels;
+    const off=api?.on('returned',({slot,before})=>{
+      detached.current.delete(serviceOf(slot));
+      if(sidebarServices.some(s=>s.id===serviceOf(slot)))dispatch({type:'return',slot,before});
+    });
+    const notify=api?.on('notification',detail=>window.dispatchEvent(new CustomEvent('chinazes-notification',{detail})));
+    return ()=>{off?.();notify?.()};
+  },[sidebarServices]);
+  async function detach(slot){
+    const before=slot===panes.left;
+    const view=webviewRefs.current[slot];
+    try{
+      if(!view || !await canDetach(view.closest('.pane'))){
+        setPanelError('Для переноса нужно дождаться загрузки, сохранить ввод и остановить воспроизведение или звонок.');
+        return;
       }
-    }
-  }, [active, secondary]);
-
-  const closeSecondary = useCallback(() => setSecondary(null), []);
-
-  const closePrimary = useCallback(() => {
-    if (secondary) {
-      setActive(secondary);
-      setSecondary(null);
-    } else {
-      setActive(null);
-    }
-  }, [secondary]);
+      if(!await window.chinazes.panels.open({slot,source:view.getWebContentsId(),before}))throw Error();
+      detached.current.set(serviceOf(slot),slot);
+      setPanelError('');
+      setFocus(null);
+      dispatch({type:'detach',slot});
+    }catch{setPanelError('Не получилось открыть отдельное окно. Панель осталась на месте.');}
+  }
+  const onSelectService = useCallback((id, opts = {}) => {
+    if(detached.current.has(id)){window.chinazes.panels.focus(detached.current.get(id));return;}
+    setFocus(null);
+    dispatch({type:opts.split ? 'split' : 'open', id});
+  }, []);
 
   // Drag-to-resize divider. The transparent overlay (.resize-overlay below) intercepts
   // pointer events while dragging so the embedded <webview> tags don't capture them
@@ -366,8 +398,8 @@ export default function App() {
     const rect = container.getBoundingClientRect();
     let lastRatio = splitRatio;
     const onMove = (ev) => {
-      const x = ev.clientX - rect.left;
-      lastRatio = Math.min(0.85, Math.max(0.15, x / rect.width));
+      const size=axis==='column' ? (ev.clientY-rect.top)/rect.height : (ev.clientX-rect.left)/rect.width;
+      lastRatio = Math.min(0.85, Math.max(0.15, size));
       setSplitRatio(lastRatio);
     };
     const onUp = () => {
@@ -378,12 +410,15 @@ export default function App() {
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
-  }, [splitRatio]);
+  }, [splitRatio,axis]);
 
-  const launchServices = useMemo(
-    () => allServices.filter((s) => !s.virtual),
-    [allServices]
-  );
+  function saveSelection(selected) {
+    const hidden = new Set(allServices.map(s=>s.id).filter(id=>!selected.has(id)));
+    if (!saveHidden(hidden)) return false;
+    setHiddenIds(hidden);
+    setPicker(null);
+    return true;
+  }
 
   return (
     <div
@@ -392,20 +427,32 @@ export default function App() {
     >
       <div className="app__glow" />
       <TitleBar
+        tools={!picker && <Workspaces spaces={spaces}/>}
+        services={sidebarServices}
+        onOpenService={onSelectService}
         title={activeSvc ? (secondarySvc ? `${activeSvc.name} ⏐ ${secondarySvc.name}` : activeSvc.name) : 'Chinazes'}
         proxyStatus={mergedProxyState.status}
         serverName={mergedProxyState.server?.name}
         onReload={reloadActive}
-        onOpenAI={uiPrefs.features.ai ? () => setAiChatOpen(true) : null}
-        activeServiceId={active}
+        onOpenAI={!picker && uiPrefs.features.ai ? () => setAiChatOpen(true) : null}
+        activeServiceId={currentSlot}
         mediaPlaying={mediaPlaying}
         mediaVolume={mediaVolume}
       />
       <div className="app__body">
+        {picker ? <ServicePicker services={allServices}
+          initial={picker === 'first' ? [] : orderedServices.map(s=>s.id)}
+          onCancel={picker === 'edit' ? () => setPicker(null) : null}
+          onSave={saveSelection} /> : <>
         <Sidebar
           services={orderedServices}
-          order={order}
-          onReorder={setOrder}
+          order={orderedServices.map(s=>s.id)}
+          onReorder={ids=>setOrder(previous=>{
+            const visible = new Set(ids);
+            let index=0;
+            return previous.map(id=>visible.has(id) ? ids[index++] : id);
+          })}
+          dragService={dragService}
           active={active}
           secondary={secondary}
           onSelect={onSelectService}
@@ -414,93 +461,36 @@ export default function App() {
           onOpenAI={uiPrefs.features.ai ? () => setAiChatOpen(true) : null}
           onOpenApps={uiPrefs.features.apps ? () => setAppsOpen(true) : null}
           onOpenCoBrowse={uiPrefs.features.cobrowse ? () => setCoBrowseOpen(true) : null}
-          onOpenYouTubeMiniPlayer={openYouTubeMiniPlayer}
+          onOpenYouTubeMiniPlayer={hiddenIds.has('youtube') ? null : openYouTubeMiniPlayer}
           proxyStatus={mergedProxyState.status}
         />
-        <main className={`app__content ${secondarySvc ? 'app__content--split' : ''} ${resizing ? 'app__content--resizing' : ''}`} ref={dragRef}>
+        <main className={`app__content ${secondarySvc ? 'app__content--split' : ''} ${resizing ? 'app__content--resizing' : ''}`} ref={dragRef} data-axis={axis}>
+          {drop!==false && <DropHint zone={drop}/>}
           {resizing && <div className="resize-overlay" />}
-          {active && (
-          <div
-            className="pane pane--primary"
-            style={secondarySvc ? { flex: `0 0 calc(${splitRatio * 100}% - 4px)` } : undefined}
-          >
-            {secondarySvc && (
-              <div className="pane__header">
-                <span className="pane__name">{activeSvc?.name || ''}</span>
-                <button className="pane__close" onClick={closePrimary} aria-label="Close pane">×</button>
-              </div>
-            )}
-            <div className="pane__body">
-              {allServices.map((svc) => {
-                if (svc.virtual === 'zapret') {
-                  return <ZapretPanel key={svc.id} visible={svc.id === active} onOpenSettings={() => setSettingsOpen(true)} />;
-                }
-                if (svc.virtual === 'organizer') {
-                  return <OrganizerPanel key={svc.id} visible={svc.id === active} />;
-                }
-                if (!activated.has(svc.id)) return null;
-                const View = svc.tabbed ? TabbedServiceView : ServiceView;
-                return (
-                  <View
-                    key={svc.id}
-                    service={svc}
-                    visible={svc.id === active}
-                    registerRef={(el) => { webviewRefs.current[svc.id] = el; }}
-                  />
-                );
-              })}
-            </div>
-          </div>
-          )}
-          {secondarySvc && (
-            <>
-              <div
-                className="pane-divider"
-                onMouseDown={onDividerMouseDown}
-                aria-label="Resize panes"
-                title="Drag to resize"
-              />
-              <div className="pane pane--secondary">
-                <div className="pane__header">
-                  <span className="pane__name">{secondarySvc.name}</span>
-                  <button className="pane__close" onClick={closeSecondary} aria-label="Close pane">×</button>
-                </div>
-                <div className="pane__body">
-                  {allServices.map((svc) => {
-                    if (svc.id !== secondary) return null;
-                    const View = svc.tabbed ? TabbedServiceView : ServiceView;
-                    return (
-                      <View
-                        key={`sec-${svc.id}`}
-                        service={{ ...svc, partition: `${svc.partition}` }}
-                        visible
-                        mediaServiceId={`sec-${svc.id}`}
-                        registerRef={(el) => { webviewRefs.current[`sec-${svc.id}`] = el; }}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          )}
+          {panes.mounted.map(slot => {
+            const service=sidebarServices.find(s=>s.id===serviceOf(slot));
+            return service && <ServicePane key={slot} slot={slot} service={service} panes={panes}
+              detach={detach} axis={axis} focus={focus} setFocus={setFocus} applyLayout={applyLayout}
+              dispatch={dispatch} views={webviewRefs} ratio={splitRatio} onSettings={()=>setSettingsOpen(true)} />;
+          })}
+          {secondarySvc && !focus && <div className="pane-divider" style={{order:1}} onMouseDown={onDividerMouseDown} aria-label="Изменить ширину панелей"/>}
         </main>
+        </>}
       </div>
       {!splashDone && (
         <SplashScreen onFinish={() => {
           setSplashDone(true);
         }} />
       )}
-      {splashDone && launchScreenEnabled && !active && (
+      {splashDone && !picker && !settingsOpen && !active && (launchScreenEnabled || !orderedServices.length) && (
         <LaunchScreen
-          services={launchServices}
-          hiddenIds={hiddenIds}
-          onSelect={(id) => {
-            setActivated((prev) => prev.has(id) ? prev : new Set(prev).add(id));
-            setActive(id);
-            if (secondary === id) setSecondary(null);
-          }}
+          spaces={spaces.items.length ? <WorkspaceList spaces={spaces} compact/> : null}
+          services={orderedServices}
+          onManage={() => setPicker('edit')}
+          onSelect={onSelectService}
         />
       )}
+      {panelError && <button className="hub-error" onClick={()=>setPanelError('')}>{panelError} ×</button>}
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -512,7 +502,7 @@ export default function App() {
         onRemoveCustom={onRemoveCustom}
       />
       <NotesPanel open={notesOpen} onClose={() => setNotesOpen(false)} />
-      <AIChatPanel open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
+      <AIChatPanel onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
       <AppsLauncher open={appsOpen} onClose={() => setAppsOpen(false)} />
       <CoBrowse open={coBrowseOpen} onClose={() => setCoBrowseOpen(false)} getActiveWebview={getActiveWebview} />
       <UpdateToast />

@@ -1,15 +1,18 @@
+import GuestLife from './GuestLife.jsx';
+import { keepAudio } from '../hub.js';
+import {bindMedia, setMediaMode} from '../guest-media.js';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { applyPlugins } from '../plugins.js';
+import { watchPlugins } from '../plugins.js';
 
 let tabSeq = 0;
 const nextTabId = () => `t${++tabSeq}`;
 
 const TABS_KEY = (id) => `chinazes:tabs:${id}`;
 
-function loadTabs(service) {
+function loadTabs(service, mediaServiceId) {
   try {
-    const raw = JSON.parse(localStorage.getItem(TABS_KEY(service.id)) || 'null');
+    const raw = JSON.parse(localStorage.getItem(TABS_KEY(mediaServiceId || service.id)) || 'null');
     if (raw && Array.isArray(raw.tabs) && raw.tabs.length) {
       const tabs = raw.tabs
         .filter((t) => t && typeof t.url === 'string' && /^https?:\/\//.test(t.url))
@@ -39,8 +42,14 @@ function loadTabs(service) {
   return { tabs: [t], activeId: t.id };
 }
 
+function TabGuest({id,setup,...props}) {
+  const bind = useCallback(el=>setup(id,el),[id,setup]);
+  const initialUrl=useRef(props.src);
+  return <webview ref={bind} {...props} src={initialUrl.current}/>;
+}
+
 export default function TabbedServiceView({ service, visible, registerRef, mediaServiceId }) {
-  const initial = useRef(loadTabs(service)).current;
+  const [initial] = useState(()=>loadTabs(service, mediaServiceId));
   const [tabs, setTabs] = useState(initial.tabs);
   const [activeId, setActiveId] = useState(initial.activeId);
   const [showUrlInput, setShowUrlInput] = useState(false);
@@ -53,9 +62,9 @@ export default function TabbedServiceView({ service, visible, registerRef, media
         tabs: tabs.map((t) => ({ url: t.url, title: t.title, favicon: t.favicon })),
         activeIndex: tabs.findIndex((t) => t.id === activeId),
       };
-      localStorage.setItem(TABS_KEY(service.id), JSON.stringify(payload));
+      localStorage.setItem(TABS_KEY(mediaServiceId || service.id), JSON.stringify(payload));
     } catch {}
-  }, [tabs, activeId, service.id]);
+  }, [tabs, activeId, service.id, mediaServiceId]);
 
   const webviewRefs = useRef({}); // id -> webview
   const [loadingMap, setLoadingMap] = useState({});
@@ -92,25 +101,21 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   }, []);
 
   // Attach events to each webview when it mounts.
+  const subscriptions = useRef(new Map());
   const setupWebview = useCallback((id, wv) => {
+    subscriptions.current.get(id)?.();
+    subscriptions.current.delete(id);
     if (!wv) { delete webviewRefs.current[id]; return; }
     webviewRefs.current[id] = wv;
 
     const onStart = () => setLoadingMap((m) => ({ ...m, [id]: true }));
     const onStop  = () => setLoadingMap((m) => ({ ...m, [id]: false }));
-    const onDomReady = () => {
-      applyPlugins(wv, service.id);
-    };
+    const unwatch = watchPlugins(wv, service.id);
+    const clearMedia = bindMedia(wv, service, mediaServiceId);
     const onIpc = (ev) => {
       if (ev.channel === 'chinazes:download-video') {
         const url = ev.args?.[0];
         if (url) { try { window.chinazes?.notes?.downloadVideo?.(url); } catch {} }
-      } else if (ev.channel === 'chinazes:media-state') {
-        try {
-          window.dispatchEvent(new CustomEvent('chinazes-media-state', {
-            detail: { serviceId: mediaServiceId || service.id, state: ev.args?.[0] || null, sender: wv },
-          }));
-        } catch {}
       } else if (ev.channel === 'chinazes:notification') {
         try {
           window.dispatchEvent(new CustomEvent('chinazes-notification', {
@@ -138,33 +143,35 @@ export default function TabbedServiceView({ service, visible, registerRef, media
       } catch {}
       addTab(e.url);
     };
-    const onNavigate = (e) => patchTab(id, { url: e.url });
+    const onNavigate = (e) => {if(e.isMainFrame!==false && /^https?:\/\//i.test(e.url))patchTab(id, { url: e.url });};
 
     wv.addEventListener('did-start-loading', onStart);
     wv.addEventListener('did-stop-loading', onStop);
-    wv.addEventListener('dom-ready', onDomReady);
     wv.addEventListener('ipc-message', onIpc);
     wv.addEventListener('page-title-updated', onTitle);
     wv.addEventListener('page-favicon-updated', onFavicon);
     wv.addEventListener('new-window', onNewWindow);
     wv.addEventListener('did-navigate', onNavigate);
     wv.addEventListener('did-navigate-in-page', onNavigate);
-  }, [addTab, patchTab, service.id]);
+    subscriptions.current.set(id, () => {
+      clearMedia();
+      unwatch();
+      wv.removeEventListener('did-start-loading', onStart);
+      wv.removeEventListener('did-stop-loading', onStop);
+      wv.removeEventListener('ipc-message', onIpc);
+      wv.removeEventListener('page-title-updated', onTitle);
+      wv.removeEventListener('page-favicon-updated', onFavicon);
+      wv.removeEventListener('new-window', onNewWindow);
+      wv.removeEventListener('did-navigate', onNavigate);
+      wv.removeEventListener('did-navigate-in-page', onNavigate);
+    });
+  }, [addTab, patchTab, service.id, service.name, mediaServiceId]);
 
   // Mute audio of non-active tabs and non-visible service to prevent background autoplay.
   // Also mutes ALL audio for the first 3s of visibility to prevent autoplay shock
   // (TikTok, YouTube Shorts). After 3s, services with the per-service "keep audio
   // in background" flag keep playing while hidden so calls/streams/music don't
   // drop on tab switch.
-  const KEEP_AUDIO_BG_DEFAULTS = new Set(['discord', 'telegram', 'twitch', 'spotify', 'yamusic', 'vk', 'youtube']);
-  function loadKeepAudioBg(id, isCustom) {
-    try {
-      const raw = localStorage.getItem(`chinazes:keep-audio-bg:${id}`);
-      if (raw === '1') return true;
-      if (raw === '0') return false;
-    } catch {}
-    return isCustom ? false : KEEP_AUDIO_BG_DEFAULTS.has(id);
-  }
   const visitTimerRef = useRef(null);
   const [bgEligible, setBgEligible] = useState(false);
   useEffect(() => {
@@ -172,12 +179,12 @@ export default function TabbedServiceView({ service, visible, registerRef, media
       visitTimerRef.current = setTimeout(() => setBgEligible(true), 3000);
     }
     return () => clearTimeout(visitTimerRef.current);
-  }, [visible]);
-  const [keepBg, setKeepBg] = useState(() => loadKeepAudioBg(service.id, !!service.custom));
+  }, [visible, bgEligible]);
+  const [keepBg, setKeepBg] = useState(() => keepAudio(service.id));
   useEffect(() => {
     const onPrefs = (e) => {
       if (!e || e.key === `chinazes:keep-audio-bg:${service.id}` || e.type === 'chinazes-prefs-changed') {
-        setKeepBg(loadKeepAudioBg(service.id, !!service.custom));
+        setKeepBg(keepAudio(service.id));
       }
     };
     window.addEventListener('storage', onPrefs);
@@ -190,15 +197,9 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   useEffect(() => {
     Object.entries(webviewRefs.current).forEach(([id, wv]) => {
       if (!wv) return;
-      const inactiveTab = id !== activeId;
-      const hiddenService = !visible;
-      const allowBg = keepBg && bgEligible;
-      // Mute inactive tabs, hidden services (unless bg allowed),
-      // AND the active tab until user clicks inside the webview
-      const mute = inactiveTab || (hiddenService && !allowBg);
-      try { wv.setAudioMuted?.(mute); } catch {}
+      setMediaMode(wv,visible && id===activeId,id===activeId && keepBg && bgEligible);
     });
-  }, [visible, activeId, tabs, service.id, keepBg]);
+  }, [visible, activeId, tabs, service.id, keepBg, bgEligible, setupWebview]);
 
   return (
     <motion.div
@@ -213,15 +214,11 @@ export default function TabbedServiceView({ service, visible, registerRef, media
           {tabs.map((t) => (
             <motion.button
               key={t.id}
-              layout
               initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9 }}
               className={`tab-chip ${t.id === activeId ? 'tab-chip--active' : ''}`}
-              onClick={() => {
-                setActiveId(t.id);
-                navigator.clipboard.writeText(t.url).catch(() => {});
-              }}
+              onClick={() => setActiveId(t.id)}
               style={{ '--accent': service.accent }}
               title={t.url}
             >
@@ -282,10 +279,10 @@ export default function TabbedServiceView({ service, visible, registerRef, media
 
       <div className="service__webview-wrap">
         {tabs.map((t) => (
-          <webview
-            key={t.id}
-            ref={(el) => setupWebview(t.id, el)}
-            src={t.initialUrl}
+          <GuestLife key={t.id} service={service} active={visible && t.id===activeId} getView={()=>webviewRefs.current[t.id]}>
+          <TabGuest
+            id={t.id} setup={setupWebview}
+            src={t.url}
             partition={service.partition}
             allowpopups="true"
             webpreferences="autoplayPolicy=document-user-activation-required"
@@ -295,6 +292,7 @@ export default function TabbedServiceView({ service, visible, registerRef, media
               display: t.id === activeId ? 'flex' : 'none',
             }}
           />
+          </GuestLife>
         ))}
       </div>
     </motion.div>

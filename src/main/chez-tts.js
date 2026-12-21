@@ -1,0 +1,84 @@
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+
+// Fixed script only. The message travels as UTF-8 data on stdin.
+// Windows reports viseme timestamps relative to the beginning of the generated WAV.
+const renderSpeech = String.raw`
+$ErrorActionPreference = 'Stop'
+[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+$text = [Console]::In.ReadToEnd()
+Add-Type -AssemblyName System.Speech
+$s = [System.Speech.Synthesis.SpeechSynthesizer]::new()
+$audio = [IO.MemoryStream]::new()
+try {
+  $voice = $null
+  foreach ($candidate in $s.GetInstalledVoices()) {
+    if ($candidate.Enabled -and $candidate.VoiceInfo.Culture.TwoLetterISOLanguageName -eq 'ru') {
+      $voice = $candidate
+      if ($candidate.VoiceInfo.Name -match 'Irina') { break }
+    }
+  }
+  if ($null -eq $voice) { exit 3 }
+  $s.SelectVoice($voice.VoiceInfo.Name)
+  $fmt = [System.Speech.AudioFormat.SpeechAudioFormatInfo]::new(16000,[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,[System.Speech.AudioFormat.AudioChannel]::Mono)
+  $s.SetOutputToAudioStream($audio, $fmt)
+  Register-ObjectEvent -InputObject $s -EventName VisemeReached -SourceIdentifier mouth
+  $s.Speak($text)
+  $s.SetOutputToNull()
+  $cues = @(Get-Event | ForEach-Object {
+    $eventArgs = $_.SourceEventArgs
+    [PSCustomObject]@{ ms=[int]$eventArgs.AudioPosition.TotalMilliseconds; id=$eventArgs.Viseme }
+  })
+  [Console]::Out.Write((ConvertTo-Json -Compress -Depth 4 -InputObject @{
+    cues=$cues; pcm=[Convert]::ToBase64String($audio.ToArray())
+  }))
+} finally {
+  Unregister-Event -SourceIdentifier mouth -ErrorAction SilentlyContinue
+  $s.Dispose()
+  $audio.Dispose()
+}
+exit 0
+`;
+
+const jobs = new Map();
+function cancelSpeech(sender) {
+  jobs.get(sender)?.kill();
+}
+
+function synthesize(sender, text) {
+  if (process.platform !== 'win32' || typeof text !== 'string' || !text.trim() || text.length > 1000)
+    return null;
+  cancelSpeech(sender);
+  return new Promise((resolve) => {
+    const exe = path.join(
+      process.env.SystemRoot,
+      'System32',
+      'WindowsPowerShell',
+      'v1.0',
+      'powershell.exe'
+    );
+    const child = spawn(exe, ['-NoProfile', '-NonInteractive', '-Command', renderSpeech], {
+      windowsHide: true,
+      timeout: 18000,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    jobs.set(sender, child);
+    const cancel = () => child.kill();
+    sender.once('destroyed', cancel);
+    const chunks = [];
+    child.stdout.on('data', (data) => chunks.push(data));
+    child.on('error', () => resolve(null));
+    child.on('close', (code) => {
+      sender.removeListener('destroyed', cancel);
+      if (jobs.get(sender) === child) jobs.delete(sender);
+      try {
+        resolve(code === 0 && !child.killed ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null);
+      } catch {
+        resolve(null);
+      }
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(text, 'utf8');
+  });
+}
+module.exports = { synthesize, cancelSpeech };

@@ -35,6 +35,17 @@ const { getMemoryTree } = require('./memory-tree');
 const { getAutoFetch } = require('./auto-fetch');
 
 let mainWindow;
+require('./panels')(()=>mainWindow);
+const adFilter = require('./adblock').createFilter();
+ipcMain.on('plugins:filter', (event, flags) => {
+  if (event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame)
+    adFilter.configure(flags);
+});
+ipcMain.handle('plugins:status', event => {
+  if (event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame)
+    return adFilter.status();
+});
+const chez = require('./chez-desktop').installChez(() => mainWindow);
 let youtubeMiniPlayer; // YouTube mini player window (picture-in-picture style)
 
 // Single-instance: if another copy of Chinazes is already running, focus it and quit.
@@ -86,16 +97,21 @@ function createWindow() {
   });
 
   // Open maximized by default — feels more like a full app and gives webviews room.
+  getOrchestrator().setMainWindow(mainWindow);
   mainWindow.maximize();
 
   if (process.env.NODE_ENV === 'development') {
     mainWindow.loadURL('http://127.0.0.1:5173');
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'));
+    const options = process.argv.includes('--plugins-demo') ? {query: {demo: 'plugins'}} : {};
+    mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'), options).then(() => {
+      if (process.argv.includes('--chez-preview')) return chez.preview();
+    }).catch(error => console.error('[Chinazes] launch failed', error.message));
   }
 
   mainWindow.on('closed', () => {
+    chez.close();
     mainWindow = null;
   });
 
@@ -108,6 +124,8 @@ function createWindow() {
   // user-agent to strict sites.
   app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() === 'webview') {
+      if (contents.session !== session.defaultSession)
+        adFilter.attach(contents.session, contents.session === session.fromPartition('persist:vk'));
       try { suppressSecurityPrompts(contents.session); } catch {}
       try { proxyManager.applyToSession(contents.session); } catch {}
       // Forward Ctrl+1…9 / Ctrl+0 hotkeys from inside webviews to the host
@@ -342,7 +360,7 @@ app.whenReady().then(async () => {
   
   // Initialize AIRI modules
   const orchestrator = getOrchestrator();
-  orchestrator.setMainWindow(mainWindow);
+
   orchestrator.setAIProvider(aiProvider);
   
   const telegramBridge = getTelegramBridge();
@@ -416,7 +434,6 @@ function createYouTubeMiniPlayer(videoUrl) {
     maxWidth: 1400,
     maxHeight: 1000,
     title: 'YouTube Mini Player',
-    icon: path.join(__dirname, '../../resources/icon.ico'),
     alwaysOnTop: true,
     skipTaskbar: false,
     resizable: true,

@@ -236,90 +236,139 @@ const stub = `(() => {
 // Inject before any page script runs (webFrame runs at preload time).
 webFrame.executeJavaScript(stub).catch(() => {});
 
-// ----------------- Notification interceptor -----------------
-// Patch window.Notification so every site-fired notification is mirrored to
-// the host (renderer) — accumulated in a global notification bell. We still
-// dispatch the original Notification so OS-level toasts keep working.
-const notifPatch = `(() => {
-  try {
-    function relay(title, options) {
-      try {
-        console.log('[Chinazes] notification fired:', title, options);
-        window.postMessage({
-          __chinazesNotif: true,
-          title: String(title || ''),
-          body:  options && options.body  ? String(options.body)  : '',
-          icon:  options && options.icon  ? String(options.icon)  : '',
-          tag:   options && options.tag   ? String(options.tag)   : '',
-          ts: Date.now(),
-        }, '*');
-      } catch (_) {}
-    }
+// Mirror page notifications once. Native notifications remain clickable,
+// while the host is responsible for the configured sound.
+if (process.isMainFrame) {
+  let lastNative = 0;
+  let fallbackTimer;
+  function notify(payload) {
+    try { ipcRenderer.sendToHost('chinazes:notification', {...payload,ts:Date.now()}); } catch {}
+  }
+  window.addEventListener('message', e => {
+    const d=e.data;
+    if (e.source!==window || e.origin!==location.origin || d?.__chinazesNotif!==true) return;
+    const field = (value,n) => typeof value === 'string' ? value.slice(0,n) : '';
+    const title=field(d.title,300), body=field(d.body,1500);
+    if (!title && !body) return;
+    clearTimeout(fallbackTimer);
+    lastNative=Date.now();
+    notify({title,body,tag:field(d.tag,200),silent:d.silent===true,
+      icon:/^https:\/\//i.test(field(d.icon,2048)) ? field(d.icon,2048) : ''});
+  });
 
-    // ── Helper: force permission to 'granted' via multiple strategies ──
-    function forcePermissionG(ctor) {
-      // Strategy 1: defineProperty on the constructor.
-      try { Object.defineProperty(ctor, 'permission', { get() { return 'granted'; }, configurable: true }); return; } catch (_) {}
-      // Strategy 2: defineProperty on constructor's prototype.
-      try { Object.defineProperty(ctor.prototype, 'permission', { get() { return 'granted'; }, configurable: true }); return; } catch (_) {}
-      // Strategy 3: wrap requestPermission to always resolve granted.
-      const rp = ctor.requestPermission;
-      ctor.requestPermission = function () {
-        return rp ? rp.call(ctor).catch(() => 'granted') : Promise.resolve('granted');
+  // Keep only live stream references. No samples, device names or form values
+  // leave the page. A muted microphone still counts as an active call.
+  function trackCapture() {
+    const devices=navigator.mediaDevices;
+    if(!devices || window.__chinazesCapturing) return;
+    const tracks=new Set();
+    let timer;
+    function sync(){
+      clearTimeout(timer);
+      const active=window.__chinazesCapturing();
+      window.postMessage({__chinazesCall:active},location.origin);
+      if(active)timer=setTimeout(sync,1000);
+    }
+    window.__chinazesCapturing=()=>{
+      for(const track of tracks) if(track.readyState==='ended') tracks.delete(track);
+      return tracks.size>0;
+    };
+    for(const name of ['getUserMedia','getDisplayMedia']){
+      const original=devices[name];
+      if(!original)continue;
+      devices[name]=async function(...args){
+        const stream=await original.apply(this,args);
+        for(const track of stream.getTracks())tracks.add(track);
+        sync();
+        return stream;
       };
     }
-
-    // 1) Patch the classic Notification constructor.
-    const O = window.Notification;
-    if (O && !O.__chinazesPatched) {
-      function N(title, options) {
-        relay(title, options);
-        try { return new O(title, options); } catch (_) { return null; }
-      }
-      N.__chinazesPatched = true;
-      try { N.requestPermission = O.requestPermission ? O.requestPermission.bind(O) : (() => Promise.resolve('granted')); } catch (_) {}
-      try { Object.defineProperty(window, 'Notification', { value: N, writable: true, configurable: true }); } catch (_) {}
-      try { Object.setPrototypeOf(N.prototype, O.prototype); } catch (_) {}
-      forcePermissionG(N);
-    } else {
-      // If window.Notification couldn't be replaced, patch in-place.
-      forcePermissionG(O);
+  }
+  window.addEventListener('message',e=>{
+    if(e.source===window && e.origin===location.origin && typeof e.data?.__chinazesCall==='boolean')
+      ipcRenderer.sendToHost('chinazes:call',e.data.__chinazesCall);
+  });
+  webFrame.executeJavaScript('('+trackCapture.toString()+')()').catch(()=>{});
+  function installNotifications() {
+    let enabled=false;
+    window.addEventListener('message',e=>{
+      if(e.source===window && e.origin===location.origin && typeof e.data?.__chinazesAlerts==='boolean')enabled=e.data.__chinazesAlerts;
+    });
+    function mirror(title,options) {
+      try {
+        window.postMessage({__chinazesNotif:true,title:String(title||''),body:String(options?.body||''),
+          icon:String(options?.icon||''),tag:String(options?.tag||''),silent:!!options?.silent},location.origin);
+      } catch {}
     }
-
-    // 2) Patch ServiceWorkerRegistration.showNotification — modern sites
-    //    (Telegram Web, Discord, YouTube, VK) use this for push notifications
-    //    and the classic Notification patch above never fires for them.
-    if (window.ServiceWorkerRegistration && window.ServiceWorkerRegistration.prototype) {
-      const proto = window.ServiceWorkerRegistration.prototype;
-      const orig  = proto.showNotification;
-      if (orig && !proto.__chinazesPatched) {
-        proto.showNotification = function (title, options) {
-          relay(title, options);
-          try { return orig.call(this, title, options); } catch (_) { return Promise.resolve(); }
-        };
-        proto.__chinazesPatched = true;
-      }
+    function quiet(options) {
+      if (options?.vibrate) return options;
+      return {...options,silent:true};
     }
-
-    // 3) Also patch Notification.requestPermission on the final ctor.
-    try {
-      const finalCtor = window.Notification;
-      if (!finalCtor.__chinazesPatchedReq) {
-        const rp = finalCtor.requestPermission;
-        if (rp) {
-          finalCtor.requestPermission = function () {
-            return rp.call(finalCtor).catch(() => 'granted');
-          };
+    const Native=window.Notification;
+    if (Native && !Native.__chinazesPatched) {
+      function Notification(title,options) {
+        if (!new.target) return Native(title,options);
+        if(!enabled){
+          mirror(title,options);
+          return Object.assign(new EventTarget(),{title,body:options?.body || '',close(){}});
         }
-        finalCtor.__chinazesPatchedReq = true;
+        const item=new Native(title,quiet(options));
+        mirror(title,options);
+        return item;
       }
-    } catch (_) {}
+      Notification.prototype=Native.prototype;
+      Notification.__chinazesPatched=true;
+      Object.defineProperty(Notification,'permission',{get:()=>Native.permission});
+      Notification.requestPermission=Native.requestPermission.bind(Native);
+      window.Notification=Notification;
+    }
+    const proto=window.ServiceWorkerRegistration?.prototype;
+    if (proto?.showNotification && !proto.__chinazesPatched) {
+      const original=proto.showNotification;
+      proto.showNotification=async function(title,options){
+        if(!enabled){mirror(title,options);return;}
+        const result=await original.call(this,title,quiet(options));
+        mirror(title,options);
+        return result;
+      };
+      proto.__chinazesPatched=true;
+    }
+  }
+  webFrame.executeJavaScript('('+installNotifications.toString()+')()').catch(()=>{});
 
-    // Debug: log that the patch is installed.
-    console.log('[Chinazes] notification interceptor installed');
-  } catch (_) {}
-})();`;
-webFrame.executeJavaScript(notifPatch).catch(() => {});
+  // A title counter is a fallback, not a message stream. Ignore initial
+  // sync, decreases, tab title animation and unrelated product counters.
+  if (/(^|\.)(vk\.com|vk\.ru|discord\.com|web\.telegram\.org|mail\.google\.com)$/.test(location.hostname)) {
+    const count=()=>{
+      const match=document.title.match(/^(?:\((\d+)\)|\[(\d+)\])|(?:\((\d+)\)|\[(\d+)\])$/);
+      return match ? Number(match.slice(1).find(Boolean)) : 0;
+    };
+    function watch() {
+      let baseline=count(), candidate=baseline, since=Date.now();
+      const warmup=since+3000;
+      setInterval(()=>{
+        const now=Date.now(), current=count();
+        if(now<warmup){baseline=candidate=current;since=now;return;}
+        if(current!==candidate){
+          candidate=current;
+          since=now;
+          clearTimeout(fallbackTimer);
+          return;
+        }
+        if(current===baseline || now-since<1200)return;
+        const increase=current>baseline;
+        baseline=current;
+        if(!increase || now-lastNative<5000)return;
+        fallbackTimer=setTimeout(()=>{
+          if(count()===current)notify({title:'Новые сообщения',body:'Непрочитанных сообщений — '+current,
+            tag:'unread-'+current,fallback:true});
+        },1000);
+      },650);
+    }
+    if(document.readyState==='complete')watch();
+    else window.addEventListener('load',watch,{once:true});
+  }
+}
 
 // ----------------- Page Visibility spoof (background audio) -----------------
 // Chromium pauses media via document.visibilityState/hidden when the embedding
@@ -338,268 +387,9 @@ const visibilityPatch = `(() => {
     Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true });
     Object.defineProperty(document, 'webkitHidden', { get: () => false, configurable: true });
     Object.defineProperty(document, 'webkitVisibilityState', { get: () => 'visible', configurable: true });
-    // hasFocus → always true so sites think the window is focused.
-    try { document.hasFocus = () => true; } catch (_) {}
   } catch (_) {}
 })();`;
-webFrame.executeJavaScript(visibilityPatch).catch(() => {});
-
-// ----------------- VK debug logging -----------------
-// VK auth flow has historically failed inside Electron webviews even with
-// extensive Chrome 135 fingerprint spoofing. This block adds noisy diagnostics
-// so we can see exactly where id.vk.com / vk.com breaks. Press F12 in the VK
-// tab to inspect the [Chinazes/VK] log lines.
-const vkDebug = `(() => {
-  try {
-    if (!/(\\.|^)vk\\.com$/.test(location.hostname) && !location.hostname.endsWith('id.vk.com')) return;
-    const tag = '[Chinazes/VK]';
-    console.log(tag, 'page boot', location.href, 'UA=', navigator.userAgent);
-
-    // Track navigations / postMessage between iframes (VK uses cross-origin
-    // iframes for the QR widget and session swap).
-    const origPost = window.postMessage;
-    window.addEventListener('message', (e) => {
-      try {
-        const o = e.origin || '';
-        if (o.includes('vk.com') || o.includes('id.vk.com')) {
-          console.log(tag, 'message from', o, e.data);
-        }
-      } catch (_) {}
-    }, true);
-
-    // Wrap fetch + XHR for /method/, /auth/, /api endpoints.
-    const origFetch = window.fetch;
-    if (origFetch) {
-      window.fetch = function (input, init) {
-        try {
-          const url = typeof input === 'string' ? input : input?.url;
-          if (url && /(\\/method\\/|\\/auth\\/|\\/api\\/|\\/login)/i.test(url)) {
-            console.log(tag, 'fetch ->', url, init?.method || 'GET');
-          }
-        } catch (_) {}
-        return origFetch.apply(this, arguments);
-      };
-    }
-    const origXHROpen = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function (method, url) {
-      try {
-        if (url && /(\\/method\\/|\\/auth\\/|\\/api\\/|\\/login)/i.test(url)) {
-          console.log(tag, 'xhr ->', method, url);
-        }
-      } catch (_) {}
-      return origXHROpen.apply(this, arguments);
-    };
-
-    // Cookie writes — VK likely sets remixsid / remixstid here on successful auth.
-    try {
-      const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
-      if (cookieDescriptor && cookieDescriptor.set) {
-        const origSet = cookieDescriptor.set;
-        Object.defineProperty(document, 'cookie', {
-          get: cookieDescriptor.get,
-          set: function (v) {
-            try {
-              if (/remixsid|remixstid|access_token|sid/.test(String(v))) {
-                console.log(tag, 'cookie set:', String(v).split(';')[0]);
-              }
-            } catch (_) {}
-            return origSet.call(this, v);
-          },
-          configurable: true,
-        });
-      }
-    } catch (_) {}
-
-    console.log(tag, 'debug instrumentation installed');
-  } catch (e) { console.warn('[Chinazes/VK] debug install failed:', e); }
-})();`;
-webFrame.executeJavaScript(vkDebug).catch(() => {});
-
-// Bridge postMessage relay -> sendToHost (preload's window listens to messages
-// posted from the page's main world).
-window.addEventListener('message', (e) => {
-  const d = e?.data;
-  if (!d || d.__chinazesNotif !== true) return;
-  console.log('[Chinazes] notification relay -> sendToHost:', d.title, d.body);
-  try {
-    ipcRenderer.sendToHost('chinazes:notification', {
-      title: d.title || '',
-      body: d.body || '',
-      icon: d.icon || '',
-      tag: d.tag || '',
-      ts: d.ts || Date.now(),
-      url: location.href,
-    });
-  } catch (err) { console.warn('[Chinazes] sendToHost notif failed:', err); }
-});
-
-// ----------------- Fallback: detect new messages via document.title -----------------
-// Sites like VK, Discord don't always call new Notification() in webviews because
-// service worker push is unavailable. Watch document.title for bracketed counts and
-// fire our own notification. Skip known false‑positive sites (YouTube, TikTok, etc.)
-(function () {
-  const host = location.hostname || '';
-  const skipDomains = /youtube\.com|tiktok\.com|instagram\.com|facebook\.com|twitter\.com|x\.com|reddit\.com/i;
-  if (skipDomains.test(host)) return;
-
-  console.log('[Chinazes] title-notif active on', host);
-
-  let lastTitle = '';
-  let lastSentKey = '';
-  let lastSentTime = 0;
-  const COOLDOWN_MS = 8000;
-
-  function checkTitle() {
-    const t = document.title;
-    if (t === lastTitle) return;
-    lastTitle = t;
-
-    // Debug: log each title change
-    console.log('[Chinazes] title changed:', t);
-
-    // Match count in brackets at start or end
-    const m = t.match(/^\[(\d{1,2})\]/) || t.match(/^\((\d{1,2})\)/) || t.match(/\[(\d{1,2})\]\s*$/) || t.match(/\((\d{1,2})\)\s*$/);
-    if (!m) { console.log('[Chinazes] title no count match'); return; }
-    const count = parseInt(m[1], 10);
-    if (count < 1 || count > 99) { console.log('[Chinazes] title count out of range:', count); return; }
-
-    const siteName = host.replace(/^(www|web|m)\./, '').split('.')[0].toUpperCase();
-    const key = `${siteName}-${count}`;
-    const now = Date.now();
-    if (key === lastSentKey && now - lastSentTime < COOLDOWN_MS) { console.log('[Chinazes] title notif dedup'); return; }
-    lastSentKey = key;
-    lastSentTime = now;
-
-    console.log('[Chinazes] title notification fired:', siteName, count);
-    try {
-      ipcRenderer.sendToHost('chinazes:notification', {
-        title: `${siteName} — ${count} новых`,
-        body: document.title,
-        icon: '',
-        tag: `title-notif-${now}`,
-        ts: now,
-        url: location.href,
-      });
-    } catch (e) { console.warn('[Chinazes] title notif sendToHost error:', e); }
-  }
-
-  // Intercept document.title setter directly (catches every title change,
-  // including SPA frameworks that bypass <title> DOM mutations).
-  let _title = document.title;
-  try {
-    Object.defineProperty(document, 'title', {
-      get() { return _title; },
-      set(v) {
-        if (v !== _title) { _title = v; setTimeout(checkTitle, 0); }
-        // Also update the <title> element for real (Electron/webview needs it).
-        const te = document.querySelector('title');
-        if (te && te.textContent !== v) te.textContent = v;
-      },
-      configurable: true,
-    });
-  } catch (e) { console.warn('[Chinazes] title setter override failed:', e); }
-
-  function watchTitle() {
-    const titleEl = document.querySelector('title');
-    if (titleEl) {
-      console.log('[Chinazes] title-notif observing <title>');
-      const obs = new MutationObserver(checkTitle);
-      obs.observe(titleEl, { childList: true, characterData: true, subtree: true });
-    } else {
-      console.log('[Chinazes] title-notif no <title> found, will retry');
-    }
-  }
-  watchTitle();
-  checkTitle();
-  setInterval(() => { watchTitle(); checkTitle(); }, 15000);
-})();
-
-// ----------------- Periodic unread scanner (VK / Telegram) -----------------
-// Lightweight polling approach: every few seconds check for unread counts / toasts
-// in the DOM. Avoids expensive querySelectorAll on every MutationObserver tick.
-(function () {
-  const host = location.hostname || '';
-  const isVk = /(^|\.)vk\.com$/.test(host);
-  const isTg = host.includes('web.telegram.org');
-  if (!isVk && !isTg) return;
-
-  console.log('[Chinazes] unread-scanner active on', host);
-  let lastStable = -1;  // -1 = uninitialized (first stable = record without firing)
-  let pending = -1;
-
-  function fire(title, body) {
-    console.log('[Chinazes] unread-notif:', title);
-    const now = Date.now();
-    try {
-      ipcRenderer.sendToHost('chinazes:notification', {
-        title, body, icon: '',
-        tag: `scan-${now}`, ts: now, url: location.href,
-      });
-    } catch {}
-  }
-
-  function scan() {
-    let chatCount = 0;
-
-    if (isVk) {
-      const els = document.querySelectorAll(
-        '[class*="Counter"], [class*="count"], '
-        + '[class*="badge"], [class*="unread"]'
-      );
-      for (const el of els) {
-        const t = (el.textContent || '').trim();
-        const n = parseInt(t, 10);
-        if (/^\d{1,2}$/.test(t) && n > 0 && n < 50) chatCount++;
-      }
-    }
-
-    if (isTg) {
-      const els = document.querySelectorAll(
-        '[class*="badge"], [class*="unread"], [class*="counter"]'
-      );
-      for (const el of els) {
-        const t = (el.textContent || '').trim();
-        const n = parseInt(t, 10);
-        if (/^\d{1,2}$/.test(t) && n > 0 && n < 50) chatCount++;
-      }
-    }
-
-    // Debounce: wait for the same count on 2 consecutive scans (~9s)
-    if (pending !== chatCount) {
-      pending = chatCount;
-      return;
-    }
-
-    // Stable count seen twice
-    if (chatCount === pending) {
-      if (lastStable === -1) {
-        // First ever stable detection — just record, don't notify
-        lastStable = chatCount;
-        pending = -1;
-        return;
-      }
-      if (chatCount > lastStable) {
-        // INCREASE — new messages arrived
-        lastStable = chatCount;
-        pending = -1;
-        const name = isVk ? 'VK' : 'Telegram';
-        fire(name, chatCount === 1 ? 'новое сообщение' : `${chatCount} чатов с новыми`);
-        return;
-      }
-      if (chatCount < lastStable) {
-        // DECREASE — messages were read, just update
-        lastStable = chatCount;
-        pending = -1;
-        return;
-      }
-      // chatCount === lastStable — nothing changed
-      pending = -1;
-    }
-  }
-
-  setInterval(scan, 4500);
-  setTimeout(scan, 3000);
-})();
+if (/^(?:[a-z0-9-]+\.)*(?:youtube\.com|spotify\.com|music\.yandex\.ru|twitch\.tv)$/.test(location.hostname)) webFrame.executeJavaScript(visibilityPatch).catch(() => {});
 
 // ----------------- Telegram Bridge (for AIRI integration) -----------------
 const telegramBridge = (function () {
@@ -746,64 +536,103 @@ console.warn = function (...args) {
 // ----------------- Media bridge -----------------
 // Polls the page for the most-relevant <video>/<audio> + navigator.mediaSession
 (function () {
-  if (typeof document === 'undefined') return;
-
-  function pickMedia() {
-    const all = Array.from(document.querySelectorAll('video, audio'));
-    if (!all.length) return null;
-    // Prefer one that's actually playing.
-    const playing = all.find((m) => !m.paused && m.duration > 0 && !m.muted);
-    if (playing) return playing;
-    const anyPlaying = all.find((m) => !m.paused && m.duration > 0);
-    if (anyPlaying) return anyPlaying;
-    // Fallback: longest duration (likely the main player, not ad/preview).
-    return all.sort((a, b) => (b.duration || 0) - (a.duration || 0))[0] || null;
+  if (!process.isMainFrame) return;
+  // Keep the page player's own volume separate from the application gain.
+  const levels=new WeakMap();
+  let gain=1, blockClips=false, tiktok=false, allowedUntil=0;
+  function adjust(m,base){
+    const old=levels.get(m);
+    if(base===undefined)base=old && Math.abs(m.volume-old.output)<0.00001 ? old.base : m.volume;
+    const output=base*gain;
+    levels.set(m,{base,output});
+    if(Math.abs(m.volume-output)>0.00001)m.volume=output;
   }
-
+  function stopAutoplay(m){
+    if(!blockClips || m.tagName!=='VIDEO')return;
+    const clip=tiktok || /(^|\.)tiktok\.com$/.test(location.hostname) ||
+      (/(^|\.)youtube\.com$/.test(location.hostname) && location.pathname.startsWith('/shorts/'));
+    if(clip && !m.paused && !navigator.userActivation?.isActive && Date.now()>allowedUntil)m.pause();
+  }
+  for(const name of ['pointerdown','keydown'])document.addEventListener(name,e=>{if(e.isTrusted)allowedUntil=Date.now()+1500;},true);
+  document.addEventListener('play',e=>{
+    if(e.target instanceof HTMLMediaElement){adjust(e.target);stopAutoplay(e.target);}
+  },true);
+  document.addEventListener('volumechange',e=>{if(e.target instanceof HTMLMediaElement)adjust(e.target);},true);
+  ipcRenderer.on('chinazes:policy',(_,options)=>{
+    const changed=options.previews && !blockClips;
+    gain=options.gain;blockClips=options.previews;tiktok=options.tiktok;
+    for(const m of document.querySelectorAll('audio,video')){
+      adjust(m);
+      if(changed)stopAutoplay(m);
+    }
+    window.postMessage({__chinazesAlerts:options.notifications},location.origin);
+  });
+  let audible=false;
+  let recent = null;
+  let source = '';
+  let pausedAt = 0;
+  let last = '';
+  let sentAt = 0;
+  let timer;
+  const usable = m => m && m.isConnected && !m.ended && !m.muted &&
+    Number.isFinite(m.duration) && m.duration > 0 && m.readyState >= 2;
+  function pickMedia() {
+    if (usable(recent) && !recent.paused && recent.currentSrc === source) return recent;
+    const playing = Array.from(document.querySelectorAll('video, audio'))
+      .find(m => usable(m) && !m.paused && m.volume > 0 && m.currentTime > 0);
+    if (playing) return playing;
+    // Only keep a paused track if it actually played in this document.
+    if (usable(recent) && recent.paused && recent.currentSrc === source &&
+        (!pausedAt || Date.now()-pausedAt < 12000)) return recent;
+    return null;
+  }
   function snapshot() {
     const m = pickMedia();
-    const ms = (typeof navigator !== 'undefined' && navigator.mediaSession) ? navigator.mediaSession.metadata : null;
-    if (!m && !ms) return null;
+    recent = m;
+    if (!m) { source=''; pausedAt=0; return null; }
+    source = m.currentSrc;
+    pausedAt = m.paused ? pausedAt || Date.now() : 0;
+    const ms = navigator.mediaSession?.metadata;
     return {
-      title: ms?.title || (m ? document.title : ''),
+      title: ms?.title || document.title,
       artist: ms?.artist || '',
-      album: ms?.album || '',
-      artwork: ms?.artwork && ms.artwork.length ? ms.artwork[ms.artwork.length - 1].src : '',
-      paused: m ? m.paused : true,
-      currentTime: m ? Math.floor(m.currentTime || 0) : 0,
-      duration: m ? Math.floor(m.duration || 0) : 0,
-      volume: m ? m.volume : 1,
-      muted: m ? m.muted : false,
-      hasMedia: !!m,
-      hasMetadata: !!ms,
-      pageTitle: document.title,
+      artwork: ms?.artwork?.length ? ms.artwork[ms.artwork.length - 1].src : '',
+      paused: m.paused, currentTime: Math.floor(m.currentTime || 0),
+      duration:m.duration, volume:levels.get(m)?.base ?? m.volume, muted:m.muted,
     };
   }
 
-  let last = '';
-  let idleCount = 0;
-  function poll() {
-    let s;
-    try { s = snapshot(); } catch { s = null; }
-    if (!s) {
-      idleCount++;
-      const delay = idleCount > 10 ? 10000 : idleCount > 3 ? 5000 : 2000;
-      setTimeout(poll, delay);
-      return;
+  function poll(force=false) {
+    clearTimeout(timer);
+    const active=[...document.querySelectorAll('audio,video')].some(m=>!m.paused && !m.ended && !m.muted && m.volume>0 && m.readyState>=2);
+    if(active!==audible || force){
+      audible=active;
+      try{ipcRenderer.sendToHost('chinazes:audio-activity',audible);}catch{}
     }
-    idleCount = 0;
-    const key = JSON.stringify(s);
-    if (key !== last) {
-      last = key;
-      try { ipcRenderer.sendToHost('chinazes:media-state', s); } catch {}
+    let state=null;
+    try {state=snapshot();} catch {}
+    const key=state ? JSON.stringify(state) : '';
+    if (force || key!==last || (state && Date.now()-sentAt>=5000)) {
+      last=key;
+      sentAt=Date.now();
+      try {ipcRenderer.sendToHost('chinazes:media-state',state);} catch {}
     }
-    setTimeout(poll, 1000);
+    timer=setTimeout(poll,state || audible ? 1000 : 3000);
   }
-  setTimeout(poll, 1000);
+  for(const name of ['playing','pause','ended','emptied','volumechange','loadedmetadata']){
+    document.addEventListener(name,event=>{
+      if(!(event.target instanceof HTMLMediaElement))return;
+      clearTimeout(timer);
+      timer=setTimeout(poll,80);
+    },true);
+  }
+  ipcRenderer.on('chinazes:media-refresh',()=>poll(true));
+  timer=setTimeout(poll,1000);
 
   ipcRenderer.on('chinazes:media-cmd', (_e, cmd) => {
     try {
       const m = pickMedia();
+      if(cmd?.action==='play' || cmd?.action==='toggle')allowedUntil=Date.now()+1500;
       switch (cmd?.action) {
         case 'play':
           if (m && m.paused) m.play().catch(() => {});
@@ -821,7 +650,7 @@ console.warn = function (...args) {
           break;
         case 'volume':
           if (m && typeof cmd.value === 'number') {
-            m.volume = Math.max(0, Math.min(1, cmd.value));
+            adjust(m,Math.max(0, Math.min(1, cmd.value)));
             m.muted = false;
           }
           break;

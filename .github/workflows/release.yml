@@ -16,7 +16,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install deps
@@ -30,27 +30,39 @@ jobs:
           Invoke-WebRequest -Uri 'https://github.com/XTLS/Xray-core/releases/latest/download/Xray-windows-64.zip' -OutFile "$tmp.zip" -UseBasicParsing
           Expand-Archive -LiteralPath "$tmp.zip" -DestinationPath resources/xray -Force
 
-      - name: Download warp-plus
+      - name: Prepare optional resources
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path resources/psiphon | Out-Null
+
+      - name: Prepare MCP and Cloudflare runtimes
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path resources/warp-plus | Out-Null
-          $tmp = New-TemporaryFile
-          Invoke-WebRequest -Uri 'https://github.com/bepass-org/warp-plus/releases/latest/download/warp-plus_windows-amd64.zip' -OutFile "$tmp.zip" -UseBasicParsing
-          Expand-Archive -LiteralPath "$tmp.zip" -DestinationPath resources/warp-plus -Force
-          # warp-plus releases ship a top-level folder; flatten if needed
-          $nested = Get-ChildItem resources/warp-plus -Directory | Select-Object -First 1
-          if ($nested) { Move-Item "$($nested.FullName)/*" resources/warp-plus -Force; Remove-Item $nested.FullName -Recurse -Force }
+          ./scripts/dot-runtime.ps1
+          npm run setup:quick
 
-      - name: Ensure psiphon folder exists (placeholder)
+      - name: Run unit tests
+        run: node --test dot.test.cjs quick.test.cjs chez.test.mjs
+
+      - name: Build and check Windows release
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path resources/psiphon | Out-Null
-          New-Item -ItemType File -Force -Path resources/psiphon/.gitkeep | Out-Null
+          if ($env:GITHUB_REF_NAME -ne ('v' + (Get-Content package.json -Raw | ConvertFrom-Json).version)) {
+            throw 'The tag must match the package version.'
+          }
+          npm run dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run verify:release
 
-      - name: Build renderer
-        run: npm run build
-
-      - name: Package & publish to GitHub Releases
+      - name: Upload verified files to a draft release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --publish always
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $existing = gh release view $tag --json tagName --jq .tagName
+          if ($LASTEXITCODE -eq 0 -and $existing -eq $tag) {
+            Write-Host "Release $tag already exists. Keeping its original assets."
+            exit 0
+          }
+          $installer = 'release/Chinazes-Setup-' + $tag.Substring(1) + '.exe'
+          gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title "Chinazes $tag" --generate-notes

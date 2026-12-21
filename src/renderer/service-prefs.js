@@ -15,7 +15,12 @@ export function loadHidden() {
 }
 
 export function saveHidden(set) {
-  try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...set])); } catch {}
+  try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...set])); return true; } catch { return false; }
+}
+
+export function needsServiceSetup() {
+  // Earlier versions wrote the sidebar order at startup, even without manual edits.
+  return [HIDDEN_KEY, CUSTOM_KEY, 'chinazes:sidebar-order'].every(key => localStorage.getItem(key) === null);
 }
 
 export function loadCustom() {

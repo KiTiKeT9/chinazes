@@ -1,3 +1,5 @@
+import {useHub} from '../hub.js';
+import {serviceOf} from '../panes.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -6,14 +8,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 //   1. User explicit pick (sticks until source dies after 12s stale)
 //   2. Active (visible) service's source if playing
 //   3. Current source if still playing
-//   4. Active service's source even if paused
-//   5. Any playing source
-//   6. Most recently updated source
+//   4. Any playing source
+//   5. Current or most recently updated paused source
 //
 // Click on the bar opens a list of all live sources so the user can swap.
 
 export default function MusicBar({ activeServiceId }) {
   // serviceId -> { state, webview, updatedAt, lastPlayingAt }
+  const {priority}=useHub();
   const sourcesRef = useRef(new Map());
   const [tick, setTick] = useState(0); // bump to re-render on state map changes
   const [activeId, setActiveId] = useState(null);
@@ -43,8 +45,11 @@ export default function MusicBar({ activeServiceId }) {
       const cur = activeId ? sourcesRef.current.get(activeId) : null;
       const curPlaying = cur && cur.state && !cur.state.paused;
 
-      // Respect explicit user pick as long as it's still alive (has state).
-      if (userPickedRef.current && cur && cur.state) return;
+      // A manual selection lets the user resume a recently paused source.
+      if (userPickedRef.current && cur?.state) return;
+
+      const preferred = priority && all.find(([id,v])=>serviceOf(id)===priority && !v.state.paused);
+      if(preferred){setActiveId(preferred[0]);return;}
 
       // Prefer the currently visible service's source if it's playing.
       const activeIdNow = activeServiceIdRef.current;
@@ -59,15 +64,6 @@ export default function MusicBar({ activeServiceId }) {
       // Keep current if it's playing.
       if (curPlaying) return;
 
-      // Prefer the currently visible service's source even if paused.
-      if (activeIdNow) {
-        const activeSource = sourcesRef.current.get(activeIdNow);
-        if (activeSource && activeSource.state && activeSource.state.duration > 0) {
-          setActiveId(activeIdNow);
-          return;
-        }
-      }
-
       // Look for any playing source.
       const playing = all.find(([, v]) => v.state && !v.state.paused);
       if (playing) {
@@ -81,14 +77,17 @@ export default function MusicBar({ activeServiceId }) {
     }
 
     function onMediaState(ev) {
-      const { serviceId, state, sender } = ev.detail || {};
+      const { serviceId, serviceName, state, sender } = ev.detail || {};
       if (!serviceId) return;
       if (!state) {
+        if (sourcesRef.current.get(serviceId)?.webview !== sender) return;
         sourcesRef.current.delete(serviceId);
+        if (activeId === serviceId) userPickedRef.current=false;
       } else {
         const prev = sourcesRef.current.get(serviceId);
         sourcesRef.current.set(serviceId, {
           state,
+          serviceName,
           webview: sender || prev?.webview,
           updatedAt: Date.now(),
           lastPlayingAt: !state.paused ? Date.now() : (prev?.lastPlayingAt || 0),
@@ -106,10 +105,10 @@ export default function MusicBar({ activeServiceId }) {
       const now = Date.now();
       let changed = false;
       for (const [id, v] of sourcesRef.current) {
-        if (now - v.updatedAt > 12_000) {
+        if (!v.webview?.isConnected || now - v.updatedAt > 12_000) {
           sourcesRef.current.delete(id);
-          changed = true;
           if (id === activeId) userPickedRef.current = false;
+          changed = true;
         }
       }
       if (changed) {
@@ -122,7 +121,14 @@ export default function MusicBar({ activeServiceId }) {
       clearInterval(gc);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId, activeServiceId]);
+  }, [activeId, activeServiceId,priority]);
+
+  useEffect(()=>{
+    window.dispatchEvent(new CustomEvent('chinazes-selected-media',{
+      detail:{serviceId:active?.id, state:active?.state},
+    }));
+  },[active?.id,active?.state?.paused,active?.state?.volume]);
+  useEffect(()=>{setSeekDraft(null);},[activeId]);
 
   // Sync volume slider when active state changes (but not while user is sliding).
   useEffect(() => {
@@ -247,7 +253,7 @@ export default function MusicBar({ activeServiceId }) {
                     <div className="mbp-row__title" title={st.title}>{st.title || src.id}</div>
                     <div className="mbp-row__sub">
                       <span className={`mbp-row__dot ${st.paused ? 'mbp-row__dot--paused' : 'mbp-row__dot--playing'}`} />
-                      {st.paused ? 'Пауза' : 'Играет'} · {src.id}
+                      {st.paused ? 'Пауза' : 'Играет'} · {src.serviceName || src.id}
                     </div>
                   </div>
                   <button
@@ -272,7 +278,7 @@ export default function MusicBar({ activeServiceId }) {
             {userPickedRef.current && (
               <button
                 className="btn btn--ghost btn--small mbp-auto"
-                onClick={() => { userPickedRef.current = false; setShowList(false); }}
+                onClick={() => { userPickedRef.current = false; setActiveId(null); setShowList(false); }}
               >Авто-выбор</button>
             )}
           </motion.div>

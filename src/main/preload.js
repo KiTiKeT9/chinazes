@@ -1,6 +1,54 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+function subscribeChez(channel, callback) {
+  const listener = (_, value) => callback(value);
+  ipcRenderer.on('chez:' + channel, listener);
+  return () => ipcRenderer.removeListener('chez:' + channel, listener);
+}
+
 contextBridge.exposeInMainWorld('chinazes', {
+  panels: {
+    open: data=>ipcRenderer.invoke('panel:open',data),
+    focus: slot=>ipcRenderer.send('panel:focus',slot),
+    notify: data=>ipcRenderer.send('panel:notify',data),
+    on: (event,callback)=>{
+      if(!['returned','notification'].includes(event))return;
+      const fn=(_,data)=>callback(data);
+      ipcRenderer.on('panel:'+event,fn);
+      return ()=>ipcRenderer.removeListener('panel:'+event,fn);
+    }
+  },
+  plugins: {
+    configure: flags => ipcRenderer.send('plugins:filter', flags),
+    status: () => ipcRenderer.invoke('plugins:status'),
+  },
+  chez: {
+    startQuick: () => ipcRenderer.invoke('chez:quick-start'),
+    startNgrok: token => ipcRenderer.invoke('chez:ngrok-start',token),
+    ngrokSite: () => ipcRenderer.invoke('chez:ngrok-site'),
+    stopQuick: () => ipcRenderer.invoke('chez:quick-stop'),
+    quickPin: () => ipcRenderer.invoke('chez:quick-pin'),
+    dotStatus: () => ipcRenderer.invoke('chez:dot-status'),
+    connectDot: credentials => ipcRenderer.invoke('chez:dot-connect',credentials),
+    forgetDot: () => ipcRenderer.invoke('chez:dot-forget'),
+    testDot: () => ipcRenderer.invoke('chez:dot-test'),
+    askDot: text => ipcRenderer.invoke('chez:dot-ask',text),
+    cancelDot: () => ipcRenderer.invoke('chez:dot-cancel'),
+    synthesize: text => ipcRenderer.invoke('chez:speak', text),
+    cancelSpeech: () => ipcRenderer.invoke('chez:stop-speech'),
+    show: () => ipcRenderer.invoke('chez:show'),
+    site: url => ipcRenderer.invoke('chez:site', url),
+    panel: open => ipcRenderer.invoke('chez:panel', open),
+    claim: active => ipcRenderer.invoke('chez:claim', active),
+    preferences: () => ipcRenderer.invoke('chez:preferences'),
+    save: values => ipcRenderer.invoke('chez:save', values),
+    onPreferences: cb => subscribeChez('preferences', cb),
+    onMic: cb => subscribeChez('mic', cb),
+    walk: enabled => ipcRenderer.invoke('chez:walk', enabled),
+    motion: action => ipcRenderer.send('chez:motion', action),
+    onPose: cb => subscribeChez('pose', cb),
+    onRestore: cb => subscribeChez('restore', cb),
+  },
   app: {
     getVersion:    () => ipcRenderer.invoke('app:get-version'),
     setUserAgent:  (ua) => ipcRenderer.invoke('app:set-user-agent', ua),

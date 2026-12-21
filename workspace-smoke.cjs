@@ -1,0 +1,282 @@
+// Run after npm run build with electron workspace-smoke.cjs.
+// Isolated partitions and fixture pages, no user accounts or real notifications.
+const { app, BrowserWindow, session, ipcMain } = require('electron');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const wait = require('node:timers/promises').setTimeout;
+app.setPath('userData', require('node:fs').mkdtempSync(path.join(app.getPath('temp'), 'workspace-test-')));
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP m.vk.com 127.0.0.1');
+app.commandLine.appendSwitch('no-proxy-server');
+app
+  .whenReady()
+  .then(async () => {
+    const server = require('node:http').createServer((req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end('<title>(7) ' + req.url + '</title><textarea></textarea><video></video>');
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    for (const id of ['vk', 'youtube', 'tiktok']) {
+      const ses = session.fromPartition('persist:' + id);
+      ses.setPermissionCheckHandler(() => false);
+      ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+      ses.setPreloads([path.resolve('src/main/webview-preload.js')]);
+    }
+    for (const channel of [
+      'plugins:status',
+      'app:get-version',
+      'app:set-user-agent',
+      'proxy:get-config',
+      'proxy:get-state',
+      'updater:get-auto-update',
+      'youtube-miniplayer:is-open',
+      'zapret-panel:status',
+    ])
+      ipcMain.handle(channel, () => (channel === 'app:get-version' ? require('./package.json').version : {}));
+    const ai = require('./src/main/ai-provider');
+    const { PROVIDERS } = require('./src/main/ai-models');
+    ai.init();
+    ai.register();
+    ipcMain.handle('chez:preferences', () => null);
+    const win = new BrowserWindow({
+      width: 1120,
+      height: 720,
+      show: false,
+      webPreferences: {
+        webviewTag: true,
+        backgroundThrottling: false,
+        preload: path.resolve('src/main/preload.js'),
+      },
+    });
+    const run = (script) => win.webContents.executeJavaScript(script);
+    const capture = async (name) => {
+      if (!process.env.CHINAZES_CAPTURE) return;
+      await win.webContents.capturePage();
+      await wait(350);
+      const page = await win.webContents.capturePage();
+      require('node:fs').writeFileSync(path.join(app.getPath('temp'), 'hub-' + name + '.png'), page.toPNG());
+    };
+    const query = (s) => 'document.querySelector(' + JSON.stringify(s) + ')';
+    const click = async (selector, split = false) => {
+      await run(
+        query(selector) + '.dispatchEvent(new MouseEvent("click",{bubbles:true,shiftKey:' + split + '}))',
+      );
+      await wait(150);
+    };
+    const guest = (selector, code) =>
+      run(query(selector) + ' .executeJavaScript(' + JSON.stringify(code) + ',true)');
+    async function check(expression, expect, timeout = 2800) {
+      let result;
+      for (const end = Date.now() + timeout; Date.now() < end; ) {
+        result = await run(expression);
+        if (JSON.stringify(result) === JSON.stringify(expect)) return;
+        await wait(100);
+      }
+      assert.deepEqual(result, expect, expression + ' returned ' + JSON.stringify(result));
+    }
+    const vk = '[data-slot="vk"] webview',
+      yt = '[data-slot="youtube"] webview',
+      tt = '[data-slot="tiktok"] webview';
+    const badge = query('.notif-bell__badge') + '?.textContent || ""';
+    const track = query('.music-bar__title') + '?.textContent || ""';
+    const ids = '[...document.querySelectorAll("webview")].map(w=>w.getWebContentsId())';
+    const base = 'http://m.vk.com:' + server.address().port;
+    const local = base.replace('m.vk.com', '127.0.0.1');
+    await win.loadFile('dist/index.html');
+    await run(
+      'Object.entries(' +
+        JSON.stringify({
+          'chinazes:launch-screen': '0',
+          'chinazes:sidebar-order': '["vk","youtube","tiktok"]',
+          'chinazes:hidden-services': '[]',
+          'chinazes:notif-sound': '0',
+          'chinazes:last-url:vk': base + '/vk',
+          'chinazes:last-url:vk:copy': base + '/copy',
+          'chinazes:last-url:tiktok': base + '/tiktok',
+          'chinazes:tabs:youtube': JSON.stringify({
+            tabs: [{ url: local + '/yt' }, { url: local + '/yt2' }],
+            activeIndex: 0,
+          }),
+        }) +
+        ').forEach(([k,v])=>localStorage.setItem(k,v))',
+    );
+    await win.loadFile('dist/index.html');
+    if(process.env.CHINAZES_HUB_ONLY || process.argv.includes('--hub')){
+      require('./src/main/panels')(()=>win,false);
+      await wait(3400);
+      await require('./hub-scenarios.cjs')({win,run,click,guest,check,capture,query,ids,vk,tt,yt,base,local,badge,track});
+      app.exit(0);
+      return;
+    }
+    await wait(3800);
+    await check('document.querySelectorAll("webview").length', 1);
+    assert.equal(await guest(vk, 'location.pathname'), '/vk');
+    await guest(vk, 'document.querySelector("textarea").value="draft"');
+    await click('[aria-label=YouTube]', true);
+    await wait(850);
+    const guests = await run(ids);
+    assert.equal(guests.length, 3);
+    await guest(yt, 'window.marker=73');
+    for (const button of ['[aria-label=YouTube]', '.pane__swap', '.pane__swap', '.pane__swap']) {
+      await click(button);
+      await check(ids, guests);
+    }
+    assert.equal(await guest(vk, 'document.querySelector("textarea").value'), 'draft');
+    assert.equal(await guest(yt, 'window.marker'), 73);
+    await check(query('.pane--primary') + '.dataset.slot', 'vk');
+    await run('window.dispatchEvent(new KeyboardEvent("keydown",{ctrlKey:true,key:"2"}))');
+    await check(query('.pane--primary') + '.dataset.slot', 'youtube');
+    await check(
+      query('.pane--primary') +
+        '.getBoundingClientRect().left < ' +
+        query('.pane--secondary') +
+        '.getBoundingClientRect().left',
+      true,
+    );
+    await click('.pane__swap');
+    await check(ids, guests);
+    console.log('PASS split swap kept all three guests and live state');
+    await check(badge, '');
+    assert.equal(await guest(yt, 'window.Notification?.__chinazesPatched'), true);
+    await run(`window.sounds=0; window.Audio=class extends EventTarget {
+    paused=true;getAttribute(){return null}play(){window.sounds++;return Promise.resolve()}pause(){}
+  }; localStorage.setItem('chinazes:notif-sound','1')`);
+    await guest(yt, 'new Notification("fixture",{silent:true});void 0');
+    await check(badge, '1');
+    await click('.notif-bell__btn');
+    await check('window.sounds', 0);
+    await check(query('.notif-row__title') + '.textContent', 'fixture');
+    await click('.notif-bell__btn');
+    const emit = (title) =>
+      guest(
+        vk,
+        'window.postMessage({__chinazesNotif:true,title:' + JSON.stringify(title) + '},location.origin)',
+      );
+    await emit('hello');
+    await emit('hello');
+    await check(badge, '1');
+    await click('.notif-bell__btn');
+    await emit('second');
+    await check('document.querySelectorAll(".notif-row").length', 3);
+    await check('window.sounds', 1);
+    await check(badge, '');
+    await capture('panes');
+    await click('.notif-row:last-child');
+    await check(query('.pane--primary') + '.dataset.slot', 'youtube');
+    await click('.pane__swap');
+    await check(ids, guests);
+    console.log('PASS initial counter, deduplication, history while open, close');
+    // Media fixture below exercises these tabs before closing them.
+    // Real silent PCM exercises the shared native media element in both JS worlds.
+    const play = `(async()=>{
+    const wav=new ArrayBuffer(240044), data=new DataView(wav);
+    for (const [i,word] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])
+      [...word].forEach((letter,j)=>data.setUint8(i+j,letter.charCodeAt(0)));
+    for (const [i,n] of [[4,240036],[16,16],[24,8000],[28,8000],[40,240000]]) data.setUint32(i,n,true);
+    for (const [i,n] of [[20,1],[22,1],[32,1],[34,8]]) data.setUint16(i,n,true);
+    new Uint8Array(wav,44).fill(128);
+    const m=document.querySelector('video');
+    m.src=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));
+    await m.play();
+  })()`;
+    await guest(yt, play);
+    await check(track, '(7) /yt');
+    await click('.music-bar__btn--play');
+    await check(query('.music-bar__btn--play') + '.title', 'Воспроизвести');
+    await click('.tab-chip--active .tab-chip__close');
+    await check(track, '');
+    await click('.pane--secondary .pane__close');
+    await check(ids, guests.slice(0, 1));
+    await click('[aria-label=VK]', true);
+    await wait(550);
+    const copies = await run(ids);
+    assert.equal(copies.length, 2);
+    await click('.pane__swap');
+    await check(query('.pane--primary') + '.dataset.slot', 'vk:copy');
+    await check(ids, copies);
+    await click('.pane--primary .pane__close');
+    await check(ids, guests.slice(0, 1));
+    await click('[aria-label=TikTok]', true);
+    await wait(600);
+    await guest(tt, 'document.querySelector("video").muted=true;' + play);
+    await wait(400);
+    await check(track, '');
+    await guest(tt, 'document.querySelector("video").muted=false');
+    await check(track, '(7) /tiktok');
+    await guest(vk, play);
+    await check(track, '(7) /vk');
+    await guest(tt, 'document.querySelector("video").pause()');
+    await check('document.querySelectorAll(".music-bar__more-badge").length', 1);
+    await click('.music-bar__art-btn');
+    await click('.mbp-row:not(.mbp-row--active) button[title="Сделать активным"]');
+    await check(track, '(7) /tiktok');
+    await click('.pane--secondary .pane__close');
+    await check(track, '(7) /vk');
+    await check('document.querySelectorAll(".music-bar__more-badge").length', 0);
+    console.log('PASS manual selection, fallback to surviving source');
+    await click('[aria-label=TikTok]');
+    await wait(650);
+    await guest(tt, play);
+    await check(track, '(7) /tiktok');
+    await click('[aria-label=VK]');
+    await check(track, '(7) /vk');
+    await check('document.querySelectorAll(".music-bar__more-badge").length', 0);
+    await guest(vk, 'document.querySelector("video").remove()');
+    await check(track, '');
+    console.log('PASS same-service swap, muted media, close, hide and removal');
+    await guest(vk, 'document.title="(2) VK"');
+    await wait(3400);
+    await check(badge, '');
+    await guest(vk, 'document.title="(3) VK"');
+    await check(badge, '1', 5500);
+    console.log('PASS title counter decrease and increase');
+
+    const messages = [{ role: 'user', content: 'hello' }];
+    const sent = [];
+    global.fetch = async (url, { body, headers }) => {
+      const params = JSON.parse(body);
+      sent.push({ url, params, headers });
+      if (params.stream) return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n');
+      if (url.includes('googleapis.com'))
+        return Response.json({ candidates: [{ content: { parts: [{ text: 'one' }, { text: 'two' }] } }] });
+      return Response.json({ choices: [{ message: { content: 'ok' } }] });
+    };
+    for (const info of Object.values(PROVIDERS)) {
+      assert.ok(info.models.includes(info.defaultModel));
+      assert.equal(new URL(info.modelsUrl).protocol, 'https:');
+    }
+    await run('window.chinazes.ai.setConfig({provider:"openai",model:"old-model",apiKey:"fixture"})');
+    ai.setRoutingConfig({ enabled: true, rules: { simple: { provider: 'groq', model: null, apiKey: '' } } });
+    await assert.rejects(ai.chat({ messages }), /key not set/);
+    assert.equal(sent.length, 0);
+    await click('[aria-label=Settings]');
+    await wait(350);
+    await run('[...document.querySelectorAll(".modal__seg-btn")].find(b=>b.textContent==="AI").click()');
+    await check(query('.model-picker select') + '.value', 'old-model');
+    await capture('catalog');
+    await run(
+      '(()=>{const select=document.querySelector(".model-picker select");select.value="gpt-5.4-mini";select.dispatchEvent(new Event("change",{bubbles:true}))})()',
+    );
+    await click('.ai-test-row button');
+    await check(query('.ai-test-msg') + '?.textContent', '✓ ok');
+    assert.equal(sent[0].url, 'https://api.openai.com/v1/chat/completions');
+    assert.equal(sent[0].params.model, 'gpt-5.4-mini');
+    assert.ok(sent[0].params.max_completion_tokens);
+    assert.ok(!('temperature' in sent[0].params || 'max_tokens' in sent[0].params));
+    const events = [];
+    await ai.chatStream(
+      { messages, provider: 'openai', model: 'gpt-6.3-astra' },
+      { send: (channel, payload) => events.push(payload) },
+    );
+    assert.equal(events[0].delta, 'ok');
+    assert.ok(!('temperature' in sent[1].params));
+    assert.equal((await ai.chat({ messages, provider: 'gemini', apiKey: 'test' })).reply, 'onetwo');
+    await run('document.querySelector(".model-picker").scrollIntoView({block:"center"})');
+    await capture('model');
+    console.log('PASS AI settings, saved model, routing isolation and simulated standard / streaming calls');
+    app.exit(0);
+  })
+  .catch((error) => {
+    console.error(error);
+    app.exit(1);
+  });
+setTimeout(() => app.exit(2), 50000);

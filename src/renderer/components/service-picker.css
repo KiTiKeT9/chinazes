@@ -1,0 +1,38 @@
+.service-picker {
+  flex:1; overflow:auto; display:flex; padding:28px;
+  background:radial-gradient(ellipse at 48% 0%, #6862db25, transparent 60%),radial-gradient(ellipse at 98% 100%, #ed907714, transparent 50%),var(--bg);
+}
+.service-picker section { width:min(900px,100%); margin:auto; }
+.service-picker header { text-align:center }
+.pick-kicker { color:#f3a08b; font-size:13px; font-weight:700; letter-spacing:3px; text-transform:uppercase }
+.service-picker h1 { margin:10px 0; font-size:clamp(26px,3vw,36px); letter-spacing:-1px; line-height:1.2 }
+.service-picker p { color:var(--fg-dim); margin:0; font-size:14px; line-height:1.5 }
+.service-picker button,.launch-manage { font:inherit; color:inherit; border:0; background:none; cursor:pointer }
+.service-picker button:focus-visible,.launch-manage:focus-visible { outline:2px solid #ffb39f; outline-offset:3px }
+.pick-tools,.service-picker footer { display:flex; align-items:center; gap:18px; font-size:14px }
+.pick-tools { justify-content:space-between; margin:32px 0 14px }
+.pick-tools button,.launch-manage { color:#ffb69e; padding:6px 0 }
+.pick-tools button:hover,.launch-manage:hover { text-decoration:underline }
+.pick-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
+.pick-grid button {
+  display:flex; align-items:center; gap:11px; padding:14px; border:1px solid var(--border);
+  border-radius:16px; background:var(--bg-2); font-size:15px; font-weight:600;
+  transition:background .16s,border-color .16s;
+}
+.pick-grid button:hover { border-color:color-mix(in srgb,var(--pick-color) 60%,var(--fg)) }
+.pick-grid button[aria-pressed=true] { background:color-mix(in srgb,var(--pick-color) 13%,var(--bg-2)); border-color:color-mix(in srgb,var(--pick-color) 70%,var(--fg)) }
+.pick-grid button>span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.pick-grid .glass-icon,.pick-grid img { flex-shrink:0 }
+.pick-grid i { margin-left:auto; font:normal 17px/20px system-ui; border:1px solid var(--border); border-radius:50%; width:22px; height:22px; color:var(--fg-dim); flex:none }
+.pick-grid [aria-pressed=true] i { background:var(--fg); color:var(--bg); font-size:14px; font-weight:bold }
+.service-picker footer { margin-top:26px }
+.service-picker footer p { margin-right:auto; font-size:13px }
+.service-picker .pick-save { background:#f5a18b; color:#271813; border-radius:13px; padding:13px 22px; font-weight:700; white-space:nowrap }
+.pick-save span { margin-left:14px }
+.pick-save:hover { filter:brightness(1.1) }
+.pick-save:disabled { opacity:.45; cursor:default }
+.launch-manage { margin-top:24px; font-size:14px }
+.launch-screen .launch-screen__grid--compact { display:flex; justify-content:center; flex-wrap:wrap; gap:16px }
+.launch-screen__grid--compact button { width:108px }
+@media(max-height:720px){.service-picker{padding:14px}.pick-grid button{padding:10px 14px}.pick-tools{margin:18px 0 10px}.service-picker footer{margin-top:16px}}
+@media(max-width:920px){.pick-grid{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}}
