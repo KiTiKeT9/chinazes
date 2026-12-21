@@ -8,7 +8,11 @@ import { dotLabel, useDotStatus } from './DotSettings.jsx';
 import ChezWalker from './ChezWalker.jsx';
 import { useChezVoice } from './useChezVoice.js';
 
-const HISTORY_KEY = 'chinazes:ai-history';
+import AssistantHost from './AssistantHost.jsx';
+import AssistantManager, { Avatar } from './AssistantManager.jsx';
+import { loadChat, storeChat, updates, selectionKey } from './assistantStore.js';
+import { memoryCommand, saveFact, systemPrompt, targetFor, visibleFacts } from './assistants.mjs';
+import { read } from '../hub.js';
 
 function MicIcon() {
   return (
@@ -37,24 +41,24 @@ function StopIcon() {
   );
 }
 
-function loadHistory() {
-  try {
-    const raw = JSON.parse(
-      localStorage.getItem(HISTORY_KEY) || localStorage.getItem(HISTORY_KEY + ':desktop') || '[]',
-    );
-    return Array.isArray(raw) ? raw : [];
-  } catch {
-    return [];
-  }
-}
-function saveHistory(arr) {
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(arr.slice(-200)));
-  } catch {}
+export default function AIChatPanel(props) {
+  return (
+    <AssistantHost {...props}>
+      {(manager) => (
+        <Conversation {...props} manager={manager} key={manager.profile.id + '/' + manager.profile.project} />
+      )}
+    </AssistantHost>
+  );
 }
 
-export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
-  const [messages, setMessages] = useState(loadHistory);
+function Conversation({ open, onClose, onOpen, desktop, manager }) {
+  const { profile } = manager;
+  const chez = profile.id === 'chez';
+  const [messages, setMessages] = useState([]);
+  const [ready, setReady] = useState(false);
+  const dirty = useRef(false);
+  const revision = useRef(0);
+  const [saving, setSaving] = useState(false);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const cancelRef = useRef(null);
@@ -63,7 +67,9 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
   const fileInputRef = useRef(null);
 
   const [notice, setNotice] = useState('');
-  const [configuring, setConfiguring] = useState(false);
+  const [page, setPage] = useState('');
+  const configuring = !!page;
+  const setConfiguring = (yes) => setPage(yes ? 'settings' : '');
   const [walking, setWalking] = useState(false);
   const composer = useRef(null);
   React.useLayoutEffect(() => {
@@ -78,9 +84,9 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
     else setGesture({ name });
   }
   const [attachedImages, setAttachedImages] = useState([]);
-  const mic = useChezVoice({ open, busy, configuring, send, setNotice });
+  const mic = useChezVoice({ open, busy: busy || saving || !ready, configuring, send, setNotice, profile });
   const { speaking, listening } = mic;
-  const isDot = mic.prefs?.provider === 'dot';
+  const isDot = chez && mic.prefs?.provider === 'dot';
   const [dot] = useDotStatus(open && isDot && !configuring);
   const [waitingDot, setWaitingDot] = useState(false);
   function stopWaiting() {
@@ -93,20 +99,39 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
     if (message) setNotice(message);
   };
   useEffect(() => {
-    if (desktop) return window.chinazes.chez.onRestore(restore);
+    if (desktop)
+      return window.chinazes.chez.onRestore(() => {
+        setPage('');
+        restore();
+      });
   }, [desktop]);
   useEffect(() => {
     if (!open) setConfiguring(false);
-    else if (!busy) setMessages(loadHistory());
   }, [open]);
   useEffect(() => {
-    if (!open || busy) return;
-    function refresh(e) {
-      if (e.key === HISTORY_KEY) setMessages(loadHistory());
+    if (!open || busy || saving || dirty.current) return;
+    let cancelled = false;
+    async function refresh() {
+      try {
+        const chat = await loadChat(profile);
+        if (cancelled || dirty.current || chat.revision < revision.current) return;
+        revision.current = chat.revision;
+        setMessages(chat.messages);
+        setReady(true);
+      } catch {
+        setNotice('Не удалось открыть историю чата.');
+      }
     }
-    window.addEventListener('storage', refresh);
-    return () => window.removeEventListener('storage', refresh);
-  }, [open, busy]);
+    function changed({ data }) {
+      if (data.action === 'chat' && data.id === profile.id && data.project === profile.project) refresh();
+    }
+    updates.addEventListener('message', changed);
+    refresh();
+    return () => {
+      cancelled = true;
+      updates.removeEventListener('message', changed);
+    };
+  }, [open, busy, saving]);
 
   function attachImage(file) {
     const reader = new FileReader();
@@ -121,11 +146,16 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
     setAttachedImages((arr) => arr.filter((_, i) => i !== idx));
   }
 
-  const dirty = useRef(false);
   useEffect(() => {
     if (!busy && dirty.current) {
-      saveHistory(messages);
       dirty.current = false;
+      setSaving(true);
+      storeChat(profile, messages, revision.current)
+        .then((next) => {
+          revision.current = next;
+        })
+        .catch((error) => setNotice(error.message))
+        .finally(() => setSaving(false));
     }
   }, [busy, messages]);
   useEffect(() => {
@@ -170,7 +200,7 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
   }, [onOpen]);
 
   function clear() {
-    if (busy) return;
+    if (busy || !ready || saving) return;
     dirty.current = true;
     setMessages([]);
   }
@@ -179,9 +209,37 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
     const spoken = typeof phrase === 'string';
     const text = spoken ? phrase : input.trim();
     const images = spoken ? [] : attachedImages;
-    if ((!text && !images.length) || busy || (!spoken && mic.enabled)) return;
+    if ((!text && !images.length) || busy || !ready || saving || (!spoken && mic.enabled)) return;
     if (!mic.prefs) {
       setNotice('Дождись загрузки настроек Чез.');
+      return;
+    }
+    const memory = memoryCommand(text);
+    if (memory) {
+      if (images.length) {
+        setNotice('Память принимает только текст. Убери вложения перед сохранением.');
+        return;
+      }
+      setBusy(true);
+      try {
+        let result;
+        if (memory.list) {
+          result =
+            visibleFacts(profile)
+              .map((f) => '• ' + f.text)
+              .join('\n') || 'В памяти пока нет записей.';
+        } else {
+          await manager.save(saveFact(profile, memory.text));
+          result = profile.project ? 'Сохранено в памяти проекта.' : 'Сохранено в общей памяти ассистента.';
+        }
+        if (!spoken) setInput('');
+        setNotice(result);
+        if (!memory.list || spoken) mic.speak(result.slice(0, 600));
+      } catch (error) {
+        setNotice(error.message);
+      } finally {
+        setBusy(false);
+      }
       return;
     }
     if (isDot && (images.length || text.length > 16000)) {
@@ -193,7 +251,8 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
       return;
     }
     dirty.current = true;
-    const { user, request } = buildMessages(mic.prefs.prompt, messages, text, images);
+    const system = isDot ? '' : systemPrompt(profile, mic.prefs.prompt, text);
+    const { user, request } = buildMessages(system, messages, text, images);
     // Keep Dot conversations out of the context sent to other providers.
     const turns = [...messages, isDot ? { ...user, local: true } : user];
     const reply = (content, local = false) =>
@@ -209,7 +268,9 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
     setNotice('');
     setBusy(true);
     try {
-      const result = images.length ? null : await command(text, window.chinazes, walking ? animate : null);
+      const result = images.length
+        ? null
+        : await command(text, window.chinazes, walking ? animate : null, profile.launch);
       if (result !== null) {
         setMessages([
           ...messages,
@@ -239,8 +300,9 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
         return;
       }
       let buffer = '';
+      const target = profile.provider ? targetFor(profile, await window.chinazes.ai.getConfig()) : {};
       cancelRef.current = window.chinazes.ai.chatStream(
-        { messages: request },
+        { messages: request, ...target },
         (delta) => {
           buffer += delta;
           reply(buffer);
@@ -299,24 +361,43 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
             transition={{ type: 'spring', stiffness: 260, damping: 30 }}
           >
             <header className="ai-chat-panel__header">
-              <div className="ai-chat-panel__title">Чез</div>
+              <button
+                className="ai-chat-panel__title as-title"
+                aria-label="Ассистенты"
+                title="Ассистенты и память"
+                disabled={busy || saving}
+                onClick={() => setPage(page === 'profiles' ? '' : 'profiles')}
+              >
+                <Avatar profile={profile} />
+                <b>{profile.name}</b>
+                <svg viewBox="0 0 12 8" aria-hidden="true">
+                  <path d="m1 1 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                </svg>
+              </button>
               {desktop ? (
-                <button
-                  className="ai-chip chez-start"
-                  onClick={() => {
-                    setConfiguring(false);
-                    setWalking(true);
-                  }}
-                >
-                  Прогулка
-                </button>
+                chez && (
+                  <button
+                    className="ai-chip chez-start"
+                    onClick={() => {
+                      setConfiguring(false);
+                      setWalking(true);
+                    }}
+                  >
+                    Прогулка
+                  </button>
+                )
               ) : (
                 <button
                   className="ai-chip"
-                  disabled={busy}
+                  disabled={busy || saving}
                   onClick={async () => {
                     try {
                       mic.stop();
+                      localStorage.setItem(selectionKey, profile.id);
+                      localStorage.setItem(
+                        selectionKey + ':handoff',
+                        JSON.stringify([profile.id, profile.project]),
+                      );
                       await window.chinazes.chez.show();
                       onClose();
                     } catch {
@@ -335,20 +416,61 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
               >
                 {mic.voice ? 'Голос вкл' : 'Голос'}
               </button>
-              <button className="ai-chip" onClick={() => setConfiguring(!configuring)}>
-                {configuring ? 'В чат' : 'Настройки'}
+              <button
+                className="ai-chip"
+                disabled={busy || saving}
+                onClick={() => setPage(configuring ? '' : chez ? 'settings' : 'edit')}
+              >
+                {configuring ? 'В чат' : chez ? 'Настройки' : 'Профиль'}
               </button>
               <button className="modal__close" onClick={onClose}>
                 ×
               </button>
             </header>
-            {configuring ? (
+            {page === 'profiles' || page === 'memory' || page === 'edit' ? (
+              <AssistantManager
+                manager={manager}
+                isDot={isDot}
+                chezUsesDot={mic.prefs?.provider === 'dot'}
+                page={page}
+                close={() => setPage('')}
+                navigate={setPage}
+              />
+            ) : configuring ? (
               <div className="chez-config-scroll">
                 <ChezSettings onDone={() => setConfiguring(false)} />
               </div>
             ) : (
               <>
-                <Chez {...{ speaking, busy, listening, desktop }} />
+                {chez ? (
+                  <Chez {...{ speaking, busy, listening, desktop }} />
+                ) : (
+                  <div className="as-context">
+                    <span>
+                      {listening
+                        ? 'Слушаю…'
+                        : speaking
+                          ? 'Говорю…'
+                          : busy
+                            ? 'Думаю…'
+                            : profile.model || 'Модель из AI'}
+                    </span>
+                    <button className="ai-chip" onClick={() => setPage('profiles')} disabled={busy || saving}>
+                      Ассистенты
+                    </button>
+                  </div>
+                )}
+                {profile.project && (
+                  <div className="as-context">
+                    <span>
+                      Проект ·{' '}
+                      {read('chinazes:workspaces', []).find((s) => s.id === profile.project)?.name || 'Архив'}
+                    </span>
+                    <button className="ai-chip" disabled={busy || saving} onClick={() => setPage('memory')}>
+                      Сменить
+                    </button>
+                  </div>
+                )}
                 {isDot && (
                   <div className="chez-listen" role="status">
                     <span className="chez-dot-state" data-on={!!dot?.available}>
@@ -367,7 +489,11 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
                     )}
                   </div>
                 )}
-                {notice && <small role="status">{notice}</small>}
+                {notice && (
+                  <small className="as-note" role="status">
+                    {notice}
+                  </small>
+                )}
                 {mic.enabled && !waitingDot && (
                   <div className="chez-listen" role="status">
                     <span>
@@ -387,10 +513,17 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
                 <div className="ai-chat-panel__body" ref={bodyRef}>
                   {messages.length === 0 && (
                     <div className="ai-chat-empty">
-                      <p>Привет, я Чез!</p>
-                      <button className="ai-chip" onClick={() => setInput('Открой YouTube')}>
-                        Открой YouTube
-                      </button>{' '}
+                      {!chez && (
+                        <div className="as-portrait">
+                          <Avatar profile={profile} />
+                        </div>
+                      )}
+                      <p>Привет, я {profile.name}!</p>
+                      {profile.launch && (
+                        <button className="ai-chip" onClick={() => setInput('Открой YouTube')}>
+                          Открой YouTube
+                        </button>
+                      )}{' '}
                       <button className="ai-chip" onClick={() => setInput('Который час?')}>
                         Который час?
                       </button>
@@ -398,13 +531,15 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
                         Для разговора нажми микрофон или <b>{mic.prefs?.hotkey}</b>.{' '}
                         {isDot
                           ? 'Текст твоих вопросов получит личный Dot.'
-                          : 'Выбери модель в Settings → AI.'}
+                          : 'Напиши «Запомни, что…», чтобы сохранить факт.'}
                       </p>
                     </div>
                   )}
                   {messages.map((m, i) => (
                     <div key={i} className={`ai-msg ai-msg--${m.role}`}>
-                      <div className="ai-msg__role">{m.role === 'user' ? 'Ты' : m.dot ? 'Dot' : '✨'}</div>
+                      <div className="ai-msg__role">
+                        {m.role === 'user' ? 'Ты' : m.dot ? 'Dot' : chez ? '✨' : profile.icon}
+                      </div>
                       <div className="ai-msg__bubble">
                         {typeof m.content === 'object' && m.content
                           ? [m.content]
@@ -447,6 +582,14 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
 
                 {/* Quick actions */}
                 <div className="ai-chat-quick-actions">
+                  <button
+                    className="ai-chip ai-chip--accent"
+                    type="button"
+                    disabled={busy || saving}
+                    onClick={() => setPage('memory')}
+                  >
+                    Память · {visibleFacts(profile).length}
+                  </button>
                   {!mic.enabled && (
                     <button className="ai-chip" type="button" disabled={busy} onClick={mic.demoVoice}>
                       {speaking ? 'Стоп' : 'Проба голоса'}
@@ -502,8 +645,8 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
                     type="button"
                     className="ai-chip"
                     onClick={clear}
-                    disabled={busy}
-                    title="Очистить историю"
+                    disabled={busy || saving || !ready}
+                    title="Очистить этот диалог. Память сохранится"
                   >
                     Очистить
                   </button>
@@ -533,9 +676,17 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
 
                   <textarea
                     ref={composer}
-                    aria-label="Сообщение для Чез"
+                    aria-label={'Сообщение для ' + profile.name}
                     className="ai-chat-textarea"
-                    placeholder={mic.enabled ? 'Говорите…' : isDot ? 'Напиши Dot…' : 'Напиши Чез…'}
+                    placeholder={
+                      mic.enabled
+                        ? 'Говорите…'
+                        : isDot
+                          ? 'Напиши Dot…'
+                          : chez
+                            ? 'Напиши Чез…'
+                            : 'Напиши сообщение…'
+                    }
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={onKey}
@@ -570,7 +721,13 @@ export default function AIChatPanel({ open, onClose, onOpen, desktop }) {
                     className="chez-tool chez-send"
                     aria-label="Отправить сообщение"
                     title="Отправить (Enter)"
-                    disabled={busy || mic.enabled || (!input.trim() && attachedImages.length === 0)}
+                    disabled={
+                      busy ||
+                      saving ||
+                      !ready ||
+                      mic.enabled ||
+                      (!input.trim() && attachedImages.length === 0)
+                    }
                   >
                     {busy ? (
                       <span className="chez-wait" />

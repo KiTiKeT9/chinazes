@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { listen, say } from './chezSpeech.js';
 
-export function useChezVoice({ open, busy, configuring, send, setNotice }) {
+export function useChezVoice({ open, busy, configuring, send, setNotice, profile }) {
   const [prefs, setPrefs] = useState(null);
   const [enabled, setEnabled] = useState(false);
-  const [voice, setVoice] = useState(() => localStorage.getItem('chez:voice') === 'yes');
+  const voiceKey = profile.id === 'chez' ? 'chez:voice' : 'chez:voice:' + profile.id;
+  const [voice, setVoice] = useState(() => localStorage.getItem(voiceKey) === 'yes');
   const [speaking, setSpeaking] = useState(false);
   const [listening, setListening] = useState(false);
   const [turn, setTurn] = useState(0);
@@ -50,10 +51,14 @@ export function useChezVoice({ open, busy, configuring, send, setNotice }) {
     if (!latest.current.open || (!demo && !latest.current.voice) || latest.current.configuring) return;
     stopOutput();
     setSpeaking(true);
-    output.current = say(text, (error) => {
-      setSpeaking(false);
-      if (error) setNotice(error);
-    });
+    output.current = say(
+      text,
+      (error) => {
+        setSpeaking(false);
+        if (error) setNotice(error);
+      },
+      profile.rate,
+    );
   }
   useEffect(() => {
     if (!open) return;
@@ -120,12 +125,11 @@ export function useChezVoice({ open, busy, configuring, send, setNotice }) {
       stopOutput();
       return;
     }
-    if (!active.current)
-      speak('Привет! Я Чез. Смотри, теперь я умею говорить и моргать. Как тебе мой новый голос?', true);
+    if (!active.current) speak('Привет! Я ' + profile.name + '. Как тебе мой голос?', true);
   }
   function toggleVoice() {
     if (voice) stopOutput();
-    localStorage.setItem('chez:voice', voice ? 'no' : 'yes');
+    localStorage.setItem(voiceKey, voice ? 'no' : 'yes');
     setVoice(!voice);
   }
   return {

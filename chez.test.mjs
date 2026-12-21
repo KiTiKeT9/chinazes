@@ -1,6 +1,67 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMessages, command } from './src/renderer/components/chezCommands.mjs';
+import {
+  firstProfile,
+  newProfile,
+  memoryCommand,
+  saveFact,
+  systemPrompt,
+  targetFor,
+  visibleFacts,
+} from './src/renderer/components/assistants.mjs';
+
+test('Only explicit memory commands are intercepted', () => {
+  assert.deepEqual(memoryCommand('Чез, запомни, что я пишу код'), { text: 'я пишу код' });
+  assert.deepEqual(memoryCommand('Что ты обо мне помнишь?'), { list: true });
+  assert.equal(memoryCommand('Как запомнить материал?'), null);
+  assert.equal(memoryCommand('Запомнил песню?'), null);
+  assert.throws(() => saveFact(firstProfile(), ' '.repeat(5)));
+  assert.throws(() => saveFact(firstProfile(), 'x'.repeat(501)));
+});
+
+test('Memory is bounded, editable, scoped to assistant and project, and can be disabled', () => {
+  let profile = saveFact(firstProfile(), 'Люблю музыку');
+  assert.throws(() => saveFact(profile, ' люблю музыку '));
+  profile = saveFact({ ...profile, project: 'one' }, 'Первый');
+  const id = profile.facts[0].id;
+  profile = saveFact(profile, 'Изменено', id);
+  assert.equal(visibleFacts(profile).length, 2);
+  assert.doesNotMatch(systemPrompt(profile, 'Чез', ''), /Первый/);
+  profile = { ...profile, project: 'two' };
+  assert.deepEqual(
+    visibleFacts(profile).map((f) => f.text),
+    ['Люблю музыку'],
+  );
+  for (let i = 0; i < 12; i++) profile = saveFact(profile, 'Факт ' + i);
+  const system = systemPrompt(profile, 'Чез', 'Включи музыку');
+  assert.match(system, /Люблю музыку/);
+  assert.doesNotMatch(system, /Изменено/);
+  assert.equal(JSON.parse(system.split('\n').at(-1)).length, 8);
+  assert.equal(systemPrompt({ ...profile, memory: false }, 'Чез', ''), 'Чез');
+  assert.doesNotMatch(systemPrompt(newProfile(1), 'Чез', 'музыка'), /Люблю|Чез/);
+});
+
+test('Pinned models never fall through to another cloud provider', async () => {
+  const p = { ...newProfile(1), provider: 'groq', model: 'test' };
+  assert.throws(() => targetFor(p, { provider: 'gemini' }));
+  assert.deepEqual(targetFor(p, { provider: 'groq' }), { provider: 'groq', model: 'test' });
+  assert.equal(targetFor({ ...p, provider: 'ollama' }, { provider: 'groq' }).provider, 'ollama');
+  assert.deepEqual(targetFor(newProfile(), {}), {});
+  assert.match(await command('Открой YouTube', {}, null, false), /отключён/);
+});
+
+test('Recent context excludes Dot replies and local actions', () => {
+  const history = Array.from({ length: 40 }, (_, i) => ({ role: 'user', content: String(i) }));
+  history.push(
+    { role: 'assistant', dot: true, content: 'private' },
+    { role: 'user', local: true, content: 'private' },
+  );
+  const { request } = buildMessages('role', history, 'current', []);
+  assert.equal(request.length, 26);
+  assert.equal(request[1].content, '16');
+  assert.doesNotMatch(JSON.stringify(request), /private/);
+});
 
 test('Latest question is included exactly once, local commands stay local', () => {
   const { request } = buildMessages(

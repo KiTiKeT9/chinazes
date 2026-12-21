@@ -7,7 +7,7 @@ const gestures = [
   [/^(?:иди дальше|продолжай прогулку|гуляй)$/i, 'resume', 'Иду дальше!'],
 ];
 
-export async function command(text, api, animate) {
+export async function command(text, api, animate, launch = true) {
   const clean = text
     .replace(/^чез[,\s]+/i, '')
     .replace(/[.!?]$/, '')
@@ -22,9 +22,15 @@ export async function command(text, api, animate) {
   if (/^(который час|сколько времени)$/i.test(clean))
     return new Date().toLocaleTimeString('ru', { timeStyle: 'short' });
   if (/^(команды|что ты умеешь)$/i.test(clean))
-    return 'Скажи «Открой YouTube», «Запусти …» с точным названием из библиотеки или «Который час?». Во время прогулки скажи «Помаши», «Прыгни», «Потанцуй», «Стой» или «Иди дальше». Остальные вопросы отправлю выбранной модели.';
+    return (
+      'Попробуй «Запомни, что я учу Python», «Что ты помнишь?» или «Который час?». ' +
+      (launch ? 'Можно сказать «Открой YouTube» или «Запусти …» с точным названием из библиотеки. ' : '') +
+      (animate ? 'Во время прогулки скажи «Помаши», «Прыгни», «Потанцуй», «Стой» или «Иди дальше». ' : '') +
+      'Остальные вопросы отправлю выбранной модели.'
+    );
   const target = clean.match(/^(?:открой|запусти)\s+(.+)$/i)?.[1];
   if (!target) return null;
+  if (!launch) return 'Запуск сайтов и приложений отключён в профиле ассистента.';
   const sites = new Map([
     ['ютуб', 'youtube.com'],
     ['youtube', 'youtube.com'],
@@ -52,7 +58,7 @@ export function buildMessages(system, history, text, images) {
   const user = { role: 'user', content: images.length ? parts : text };
   const request = [
     { role: 'system', content: system },
-    ...history.filter((m) => !m.local && m.content),
+    ...history.filter((m) => !m.local && !m.dot && m.content).slice(-24),
     user,
   ];
   return { user, request };

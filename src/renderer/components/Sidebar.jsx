@@ -257,7 +257,7 @@ export default function Sidebar({
             className="tab tab--bottom"
             onClick={onOpenAI}
             aria-label="AI Chat"
-            title="AI чат"
+            title="Ассистенты · чат и память"
           >
             <AIIcon />
           </button>

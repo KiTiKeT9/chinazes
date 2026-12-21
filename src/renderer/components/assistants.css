@@ -1,0 +1,279 @@
+.ai-chat-panel .as-title,
+.as-card button,
+.as-danger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  min-width: 0;
+}
+.ai-chat-panel .as-title {
+  font-size: 14px;
+  font-weight: 650;
+  flex: 1;
+  text-align: left;
+}
+.ai-chat-panel .as-title:disabled {
+  cursor: default;
+}
+.as-title b,
+.as-pick b,
+.as-pick em {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.as-title svg {
+  width: 12px;
+  flex: none;
+  color: #ffb49f;
+}
+.as-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: linear-gradient(140deg, #804754, #342430);
+  color: #ffc4b3;
+  font:
+    600 22px/1 'Segoe UI Symbol',
+    sans-serif;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px #ffcdb624;
+}
+.as-avatar[data-chez='true'] {
+  background: #55323c url('../chez.png') 0 0/300% auto no-repeat;
+}
+.as-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.as-title .as-avatar {
+  width: 27px;
+  height: 27px;
+  border-radius: 10px;
+  font-size: 16px;
+}
+.as-manager {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 18px 24px;
+  font:
+    14px/1.45 'Segoe UI',
+    sans-serif;
+  background: linear-gradient(160deg, #f89b8010, transparent 48%);
+}
+.as-manager small {
+  display: block;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #412831;
+  border-radius: 10px;
+}
+.as-form {
+  border: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+  padding: 0;
+  margin: 0;
+}
+.as-form h3 {
+  margin: 5px 0 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.as-form p,
+.as-card em {
+  margin: 0;
+  color: #bdb8ca;
+  line-height: 1.55;
+  font-size: 12px;
+  font-style: normal;
+}
+.as-card,
+.as-fact {
+  border-radius: 15px;
+  border: 1px solid #ffffff18;
+  background: #ffffff05;
+}
+.as-card {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-right: 8px;
+}
+.as-card[data-active='true'] {
+  background: #fb968512;
+  border-color: #fe998960;
+}
+.as-card .as-pick {
+  text-align: left;
+  flex: 1;
+  padding: 12px;
+  gap: 12px;
+}
+.as-pick span:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+.as-card .as-edit {
+  color: #ccc4d2;
+  padding: 9px;
+  border-radius: 9px;
+}
+.as-card strong,
+.as-card button:hover,
+.as-title:hover b {
+  color: #ffb9a9;
+}
+.as-card .as-edit:hover {
+  background: #ffffff10;
+}
+.as-primary {
+  cursor: pointer;
+  background: #f29886;
+  color: #261717;
+  font:
+    600 13px 'Segoe UI',
+    sans-serif;
+  padding: 11px 16px;
+  border: none;
+  border-radius: 12px;
+}
+.as-primary:hover {
+  background: #ffaf9d;
+}
+.as-primary:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.as-danger {
+  color: #ffafa1;
+  font-size: 13px;
+}
+.as-form label {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.as-form input:not([type]),
+.as-form textarea,
+.as-form select {
+  color: #f8f4fa;
+  background: #111019;
+  border: 1px solid #ffffff26;
+  border-radius: 10px;
+  padding: 10px 12px;
+  min-width: 0;
+  width: 100%;
+  font:
+    14px/1.45 'Segoe UI',
+    sans-serif;
+  resize: vertical;
+  user-select: text;
+}
+.as-form :is(select, input, textarea):focus {
+  outline: 2px solid #fa978760;
+  outline-offset: 1px;
+}
+.as-form .as-toggle,
+.as-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.as-tools {
+  flex-wrap: wrap;
+}
+.as-form .ai-chip {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.as-form a {
+  color: #ffb9a9;
+}
+.as-form [aria-pressed='true'].ai-chip {
+  border-color: #ffac98;
+  color: #ffb7a2;
+}
+.as-toggle input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: #f29886;
+}
+.as-fact {
+  padding: 12px;
+  display: grid;
+  gap: 7px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.as-context {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 15px;
+  font-size: 12px;
+  color: #c7bfce;
+  border-bottom: 1px solid #ffffff12;
+}
+.as-context span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+}
+.as-context button {
+  margin-left: auto;
+  flex: none;
+}
+.ai-chat-panel .as-note {
+  max-height: 110px;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.as-portrait {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  padding: 20px;
+  background: radial-gradient(ellipse at 50% 110%, #f3918040, transparent 70%);
+}
+.as-portrait .as-avatar {
+  width: 76px;
+  height: 76px;
+  font-size: 38px;
+  border-radius: 26px;
+}
+.chez-desktop .ai-chat-panel .as-title {
+  min-width: 0;
+}
+.chez-desktop .ai-chat-panel__header {
+  padding-left: 10px;
+  padding-right: 8px;
+}
+.ai-chat-panel .ai-chat-quick-actions {
+  gap: 4px;
+  padding: 6px 12px;
+}
+.ai-chat-panel .ai-chat-quick-actions .ai-chip {
+  padding: 5px 8px;
+}

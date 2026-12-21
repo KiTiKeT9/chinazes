@@ -77,7 +77,7 @@ export default function TitleBar({ tools, services, onOpenService, title, proxyS
       </div>
       <div className="titlebar__actions">
         {onOpenAI && (
-          <button className="wbtn" onClick={onOpenAI} aria-label="AI Chat" title="AI Assistant (✨)">
+          <button className="wbtn" onClick={onOpenAI} aria-label="AI Chat" title="Ассистенты · чат и память">
             <AIIcon />
           </button>
         )}

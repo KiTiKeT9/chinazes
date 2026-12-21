@@ -106,7 +106,7 @@ export function listen({ ready, partial, result, failed }) {
   return stop;
 }
 
-function playNative(ctx, data, next) {
+function playNative(ctx, data, next, rate) {
   const pcm = atob(data.pcm);
   const buffer = ctx.createBuffer(1, pcm.length / 2, 16000);
   const samples = buffer.getChannelData(0);
@@ -116,12 +116,13 @@ function playNative(ctx, data, next) {
   }
   const source = ctx.createBufferSource();
   source.buffer = buffer;
+  source.playbackRate.value = rate;
   source.connect(ctx.destination);
   source.onended = next;
   const start = ctx.currentTime;
   source.start(start);
   trackVoice(() => {
-    const time = Math.max(0, (ctx.getOutputTimestamp?.().contextTime ?? ctx.currentTime) - start);
+    const time = Math.max(0, (ctx.getOutputTimestamp?.().contextTime ?? ctx.currentTime) - start) * rate;
     const frame = Math.floor(time * 16000);
     let sum = 0;
     for (let i = frame; i < Math.min(frame + 480, samples.length); i += 4) sum += samples[i] * samples[i];
@@ -137,11 +138,12 @@ function playNative(ctx, data, next) {
 }
 
 // Fallback for non-Windows systems or Windows installations without a Russian SAPI voice.
-function playBrowser(text, next, error) {
+function playBrowser(text, next, error, rate) {
   const synth = window.speechSynthesis;
   if (!synth) return error();
   const speech = new SpeechSynthesisUtterance(text);
   speech.lang = 'ru-RU';
+  speech.rate = rate;
   const voices = synth.getVoices().filter((v) => /^ru/i.test(v.lang));
   speech.voice = voices.find((v) => /irina|ирина/i.test(v.name)) || voices[0] || null;
   const follow = (index) => {
@@ -161,7 +163,7 @@ function playBrowser(text, next, error) {
                 : 0,
     }));
     cues.push({ ms: cues.length * 70, id: 0 });
-    trackVoice(() => mouthAt(cues, performance.now() - start));
+    trackVoice(() => mouthAt(cues, (performance.now() - start) * rate));
   };
   speech.onstart = () => follow(0);
   speech.onboundary = (e) => follow(e.charIndex);
@@ -174,7 +176,7 @@ function playBrowser(text, next, error) {
   };
 }
 
-export function say(text, done) {
+export function say(text, done, rate = 1) {
   const clean = text
     .replace(/```[\s\S]*?```/g, ' Код в чате. ')
     .replace(/https?:\/\/\S+/g, 'ссылка в чате')
@@ -218,14 +220,14 @@ export function say(text, done) {
         ctx ||= new AudioContext();
         await ctx.resume();
         if (stopped) return;
-        cancel = playNative(ctx, data, next);
+        cancel = playNative(ctx, data, next, rate);
         if (chunks.length) pending = prepare();
         return;
       } catch {
         /* Let the platform's browser voice try this chunk. */
       }
     }
-    cancel = playBrowser(phrase, next, failed);
+    cancel = playBrowser(phrase, next, failed, rate);
   }
   next().catch(failed);
   return stop;

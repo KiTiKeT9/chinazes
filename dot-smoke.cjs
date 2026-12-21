@@ -177,6 +177,9 @@ async function test() {
     await fill('textarea', phrase);
     await run('document.querySelector("form").requestSubmit()');
   }
+  await send('Запомни, что эта фраза остаётся локально');
+  await until(async () => (await text()).includes('Память · 1'), 'local memory');
+  assert.equal(events.length, 0);
   await send('Тест Чез');
   await until(() => events.length === 1, 'first message');
   assert.deepEqual(Object.keys(events[0].data).sort(), ['request_id', 'text']);
