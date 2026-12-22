@@ -5,6 +5,7 @@ import { logKey } from './studioLog.js';
 
 export default function AssistantHost({ children, open, onClose, desktop }) {
   const [rows, setRows] = useState([]);
+  const [handoffChat, setHandoffChat] = useState(null);
   const [selected, setSelected] = useState(() => localStorage.getItem(selectionKey) || 'chez');
   const [error, setError] = useState(false);
   const reload = () =>
@@ -23,7 +24,7 @@ export default function AssistantHost({ children, open, onClose, desktop }) {
   useEffect(() => {
     reload();
     const refresh = ({ data }) => {
-      if (data.action !== 'chat') reload();
+      if (data.action !== 'chat' && data.action !== 'thread') reload();
     };
     updates.addEventListener('message', refresh);
     return () => updates.removeEventListener('message', refresh);
@@ -37,7 +38,8 @@ export default function AssistantHost({ children, open, onClose, desktop }) {
       const transfer = read(key, null);
       if (!Array.isArray(transfer)) return;
       localStorage.removeItem(key);
-      const [id, project] = transfer;
+      const [id, project, thread] = transfer;
+      setHandoffChat({ id, project, thread });
       setSelected(id);
       listProfiles()
         .then((all) => setRows(all.map((p) => (p.id === id ? { ...p, project } : p))))
@@ -82,5 +84,5 @@ export default function AssistantHost({ children, open, onClose, desktop }) {
     );
   const profile = rows.find((p) => p.id === selected) || rows[0];
   if (!profile) return null;
-  return children({ profile, rows, select, save, remove });
+  return children({ profile, rows, select, save, remove, handoffChat });
 }

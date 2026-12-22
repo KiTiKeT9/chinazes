@@ -7,8 +7,7 @@
 // Strategy: detect existing user-installed Zapret 2.
 //   - If running → mark connected (external). Do nothing else (don't double-launch).
 //   - If installed but not running → start it via Zapret.exe.
-//   - If not installed → tell user to install from
-//     https://github.com/youtubediscord/zapret/releases/latest
+//   - If not found → report that the external program is unavailable.
 //
 // We deliberately don't bundle our own winws2.exe inside Chinazes:
 //   1. Binary is large (~10 MB) and includes WinDivert kernel driver (admin install).
@@ -95,23 +94,18 @@ class ZapretEngine {
     const info = await this.detect();
     const running = info.running || [];
 
-    if (running.length > 0) {
+    if (running.some(r=>/^winws2?\.exe$/i.test(r.name))) {
       // External Zapret 2 already running → we just piggyback on its system-wide bypass.
       return {
         socksPort: null,
         proxyRules: '', // no proxy needed; zapret operates at packet level
         external: true,
-        message: `Zapret 2 уже запущен (${running.map((r) => r.name).join(', ')}). Используем существующий обход.`,
+        message: 'Обнаружен рабочий процесс Zapret. Доступность сайтов не проверялась.',
       };
     }
 
-    if (!info.installPath) {
-      throw new Error(
-        'Zapret 2 не установлен.\n' +
-        'Скачайте установщик: https://github.com/youtubediscord/zapret/releases/latest\n' +
-        'После установки запустите Zapret 2 один раз и переподключитесь.'
-      );
-    }
+    if(running.length)throw new Error('Окно Zapret открыто, но рабочий процесс не обнаружен.');
+    if (!info.installPath) throw new Error('Chinazes не обнаружил установку Zapret 2 в Windows.');
 
     // Installed but not running — try to launch the GUI in tray mode.
     const exe = path.join(info.installPath, 'Zapret.exe');
@@ -126,6 +120,10 @@ class ZapretEngine {
         detached: true,
         stdio: 'ignore',
       });
+      await new Promise((resolve,reject)=>{
+        this.proc.once('error',reject);
+        this.proc.once('spawn',resolve);
+      });
       this.proc.unref();
     } catch (e) {
       throw new Error(`Не удалось запустить Zapret 2: ${e.message}`);
@@ -134,11 +132,8 @@ class ZapretEngine {
     // Wait briefly and re-check that winws2.exe came up.
     await new Promise((r) => setTimeout(r, 2500));
     const after = await this.detectRunning();
-    if (after.length === 0) {
-      throw new Error(
-        'Zapret 2 запущен, но winws2.exe не активен.\n' +
-        'Откройте Zapret 2 вручную и нажмите «Запустить».'
-      );
+    if (!after.some(r=>/^winws2?\.exe$/i.test(r.name))) {
+      throw new Error('Рабочий процесс Zapret не обнаружен. Проверь состояние во внешней программе.');
     }
 
     return {

@@ -1,4 +1,5 @@
 import { firstProfile } from './assistants.mjs';
+import { mainThread, chatKey, indexKey, describe, findThreads } from './chatHistory.mjs';
 
 const legacy = 'chinazes:ai-history';
 export const selectionKey = 'chinazes:assistant';
@@ -52,14 +53,28 @@ export async function listProfiles() {
   const rows = await read(db.transaction('profiles').objectStore('profiles').getAll());
   return rows.sort((a, b) => a.created - b.created);
 }
-export async function loadChat({ id, project }) {
+export async function loadChat(profile, thread = mainThread) {
   const db = await database();
-  return (
-    (await read(db.transaction('chats').objectStore('chats').get([id, project]))) || {
-      messages: [],
-      revision: 0,
-    }
-  );
+  const chats = db.transaction('chats').objectStore('chats');
+  const [item, meta] = await Promise.all([
+    read(chats.get(chatKey(profile, thread))),
+    read(chats.get(indexKey(profile, thread))),
+  ]);
+  if (!item && thread !== mainThread) return null;
+  const chat = item || { messages: [], revision: 0 };
+  return { ...chat, title: meta?.title || describe(thread, chat).title };
+}
+export async function listChats(profile, includeBlank = false) {
+  const db = await database();
+  const store = db.transaction('chats').objectStore('chats');
+  const prefix = [profile.id, profile.project, 0];
+  const rows = await read(store.getAll(IDBKeyRange.bound(prefix, [...prefix, []])));
+  if (!rows.some((r) => r.thread === mainThread)) {
+    const original = await read(store.get(chatKey(profile, mainThread)));
+    if (original?.messages.length || includeBlank)
+      rows.push(describe(mainThread, original || { messages: [], revision: 0 }));
+  }
+  return findThreads(rows);
 }
 
 // Serialize writes across the main panel and the desktop window. A stale editor
@@ -76,28 +91,45 @@ async function write(profile, action, chat) {
     tx.onabort = () => reject(new Error(conflict || 'Ошибка записи. Проверь свободное место на диске.'));
   });
   const current = await read(profiles.get(id));
-  if (action === 'chat') {
-    const key = [id, project];
+  const thread = chat?.thread;
+  if (action === 'chat' || action === 'thread') {
+    const key = chatKey(profile, thread);
+    const index = indexKey(profile, thread);
     const previous = await read(chats.get(key));
+    const meta = await read(chats.get(index));
     const latest = previous?.revision || 0;
     // Two simultaneous replies may both finish. Append the second exchange
     // to the latest chat, but never append across a concurrent clear.
-    const clear = chat.messages.length === 0;
-    if (!current || (clear && latest !== chat.revision) || (previous?.clearedAt || 0) > chat.revision) {
+    const clear = chat.messages?.length === 0;
+    const op = chat.operation;
+    if (
+      !current ||
+      (op === 'create' ? !!previous : !previous && thread !== mainThread) ||
+      ((clear || op === 'delete') && latest !== chat.revision) ||
+      (previous?.clearedAt || 0) > chat.revision
+    ) {
       conflict = 'Чат изменился в другом окне. Открой его заново.';
       tx.abort();
+    } else if (op === 'delete') {
+      if (thread === mainThread)
+        chats.put({ revision: latest + 1, clearedAt: latest + 1, messages: [] }, key);
+      else chats.delete(key);
+      chats.delete(index);
+    } else if (op) {
+      const row = previous || { messages: [], revision: 0 };
+      if (!previous) chats.put(row, key);
+      const next = meta || describe(thread, row, { updated: Date.now() });
+      if (op === 'pin') next.pinned = chat.value;
+      if (op === 'rename') next.name = next.title = chat.value;
+      chats.put(next, index);
+      result = thread;
     } else {
       result = latest + 1;
       const messages =
         latest === chat.revision ? chat.messages : [...previous.messages, ...chat.messages.slice(-2)];
-      chats.put(
-        {
-          revision: result,
-          messages: messages.slice(-200),
-          clearedAt: clear ? result : previous?.clearedAt || 0,
-        },
-        key,
-      );
+      const row = { revision: result, messages, clearedAt: clear ? result : previous?.clearedAt || 0 };
+      chats.put(row, key);
+      chats.put(describe(thread, row, { ...meta, updated: Date.now() }), index);
     }
   } else if ((current ? current.revision : 0) !== revision || (!current && action === 'remove')) {
     conflict = 'Профиль изменился в другом окне. Открой редактор заново.';
@@ -110,11 +142,22 @@ async function write(profile, action, chat) {
     profiles.put(result);
   }
   await done;
-  updates.postMessage({ id, project, action });
+  updates.postMessage({ id, project, action, thread, operation: chat?.operation });
   return result;
 }
 export const storeProfile = (profile) => write(profile, 'save');
-export const storeChat = (profile, messages, revision) => write(profile, 'chat', { messages, revision });
+export const storeChat = (profile, messages, revision, thread = mainThread) =>
+  write(profile, 'chat', { messages, revision, thread });
+export const createChat = (profile) =>
+  write(profile, 'thread', { operation: 'create', thread: crypto.randomUUID() });
+export function editChat(profile, row, operation, value) {
+  if (operation === 'rename') {
+    value = value.trim();
+    if (!value || value.length > 80) throw Error('Название должно содержать от 1 до 80 символов.');
+  }
+  if (!['pin', 'rename', 'delete'].includes(operation)) throw Error('Неизвестная операция.');
+  return write(profile, 'thread', { operation, thread: row.thread, revision: row.revision, value });
+}
 export function removeProfile(profile) {
   if (profile.id === 'chez') throw new Error('Основной профиль нельзя удалить.');
   return write(profile, 'remove');

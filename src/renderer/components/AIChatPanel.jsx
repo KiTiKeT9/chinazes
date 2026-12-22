@@ -6,6 +6,9 @@ import Chez from './Chez.jsx';
 import Studio from './Studio.jsx';
 import { allowed, requireSkills, skills, suggestion } from './studioPolicy.mjs';
 import { record } from './studioLog.js';
+import ChatHistory, { ChatBar } from './ChatHistory.jsx';
+import { mainThread, threadPref, transcript } from './chatHistory.mjs';
+import { createChat, listChats } from './assistantStore.js';
 import { activeSpace, bindingKey } from './Connections.jsx';
 import { character } from './character.mjs';
 import ChezSettings from './ChezSettings.jsx';
@@ -53,14 +56,38 @@ function StopIcon() {
 export default function AIChatPanel(props) {
   return (
     <AssistantHost {...props}>
-      {(manager) => (
-        <Conversation {...props} manager={manager} key={manager.profile.id + '/' + manager.profile.project} />
-      )}
+      {(manager) => <Threads {...props} manager={manager} key={threadPref(manager.profile)} />}
     </AssistantHost>
   );
 }
 
-function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHub }) {
+function Threads(props) {
+  const { profile, handoffChat } = props.manager;
+  const pref = threadPref(profile);
+  const [thread, choose] = useState(() => localStorage.getItem(pref) || mainThread);
+  const [epoch, reset] = useState(0);
+  const drafts = useRef(new Map());
+  function select(next, force = false) {
+    localStorage.setItem(pref, next);
+    choose(next);
+    if (force) reset((n) => n + 1);
+  }
+  useEffect(() => {
+    if (handoffChat?.id === profile.id && handoffChat.project === profile.project && handoffChat.thread)
+      select(handoffChat.thread);
+  }, [handoffChat]);
+  return (
+    <Conversation
+      key={thread + '/' + epoch}
+      {...props}
+      thread={thread}
+      choose={select}
+      drafts={drafts.current}
+    />
+  );
+}
+
+function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHub, thread, choose, drafts }) {
   const { profile } = manager;
   const chez = profile.id === 'chez';
   const [messages, setMessages] = useState([]);
@@ -68,7 +95,12 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
   const dirty = useRef(false);
   const revision = useRef(0);
   const [saving, setSaving] = useState(false);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(() => drafts.get(thread)?.text || '');
+  const [title, setTitle] = useState('Новый чат');
+  const [clearPrompt, confirmClear] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
+  const [limit, expand] = useState(80);
+  const start = Math.max(0, messages.length - limit);
   const [busy, setBusy] = useState(false);
   const cancelRef = useRef(null);
   useEffect(() => () => cancelRef.current?.(), []);
@@ -121,7 +153,21 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
     if (name === 'stay' || name === 'resume') window.chinazes.chez.motion(name);
     else setGesture({ name });
   }
-  const [attachedImages, setAttachedImages] = useState([]);
+  const [attachedImages, setAttachedImages] = useState(() => drafts.get(thread)?.images || []);
+  useEffect(() => {
+    if (input || attachedImages.length) drafts.set(thread, { text: input, images: attachedImages });
+    else drafts.delete(thread);
+  }, [input, attachedImages]);
+  async function newChat() {
+    if (busy || saving || !ready) return;
+    setSaving(true);
+    try {
+      choose(await createChat(profile));
+    } catch {
+      setSaving(false);
+      setNotice('Не удалось создать чат. Проверь свободное место.');
+    }
+  }
   const mic = useChezVoice({ open, busy: busy || saving || !ready, configuring, send, setNotice, profile });
   const { speaking, listening } = mic;
   const device = isLocalModel(profile.provider);
@@ -217,13 +263,20 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
     if (!open) setConfiguring(false);
   }, [open]);
   useEffect(() => {
-    if (!open || busy || saving || dirty.current) return;
+    if (!open || busy || saving || dirty.current || unsaved) return;
     let cancelled = false;
     async function refresh() {
       try {
-        const chat = await loadChat(profile);
-        if (cancelled || dirty.current || chat.revision < revision.current) return;
+        const chat = await loadChat(profile, thread);
+        if (cancelled || dirty.current) return;
+        if (!chat) {
+          const rows = await listChats(profile);
+          if (!cancelled) choose(rows[0]?.thread || mainThread);
+          return;
+        }
+        if (chat.revision < revision.current) return;
         revision.current = chat.revision;
+        setTitle(chat.title);
         setMessages(chat.messages);
         setReady(true);
       } catch {
@@ -231,7 +284,13 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
       }
     }
     function changed({ data }) {
-      if (data.action === 'chat' && data.id === profile.id && data.project === profile.project) refresh();
+      if (
+        ['chat', 'thread'].includes(data.action) &&
+        data.id === profile.id &&
+        data.project === profile.project &&
+        (data.thread || mainThread) === thread
+      )
+        refresh();
     }
     updates.addEventListener('message', changed);
     refresh();
@@ -239,7 +298,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
       cancelled = true;
       updates.removeEventListener('message', changed);
     };
-  }, [open, busy, saving]);
+  }, [open, busy, saving, unsaved, page === 'history']);
 
   function attachImage(file) {
     const reader = new FileReader();
@@ -258,11 +317,14 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
     if (!busy && dirty.current) {
       dirty.current = false;
       setSaving(true);
-      storeChat(profile, messages, revision.current)
+      storeChat(profile, messages, revision.current, thread)
         .then((next) => {
           revision.current = next;
         })
-        .catch((error) => setNotice(error.message))
+        .catch((error) => {
+          setUnsaved(true);
+          setNotice(error.message);
+        })
         .finally(() => setSaving(false));
     }
   }, [busy, messages]);
@@ -309,6 +371,8 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
 
   function clear() {
     if (busy || !ready || saving) return;
+    confirmClear(false);
+    setHint('');
     dirty.current = true;
     setMessages([]);
   }
@@ -324,7 +388,8 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
       setNotice('Навык отключён в студии.');
       return;
     }
-    if ((!text && !images.length) || busy || !ready || saving || (!spoken && mic.enabled)) return;
+    if ((!text && !images.length) || busy || !ready || saving || unsaved || (!spoken && mic.enabled)) return;
+    confirmClear(false);
     if (!mic.prefs) {
       setNotice('Дождись загрузки настроек Чез.');
       return;
@@ -587,7 +652,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
       />
     );
   return (
-    <AnimatePresence>
+    <AnimatePresence initial={false}>
       {open && (
         <motion.div
           className="ai-chat-backdrop"
@@ -638,7 +703,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                       localStorage.setItem(selectionKey, profile.id);
                       localStorage.setItem(
                         selectionKey + ':handoff',
-                        JSON.stringify([profile.id, profile.project]),
+                        JSON.stringify([profile.id, profile.project, thread]),
                       );
                       await window.chinazes.chez.show();
                       onClose();
@@ -669,7 +734,17 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                 ×
               </button>
             </header>
-            {page === 'studio' ? (
+            {page === 'history' ? (
+              <ChatHistory
+                {...{ profile, thread, drafts }}
+                close={() => setPage('')}
+                select={(next, force) => {
+                  setPage('');
+                  choose(next, force);
+                }}
+                discard={(key) => drafts.delete(key)}
+              />
+            ) : page === 'studio' ? (
               <Studio
                 {...{ manager, send, hub, isDot }}
                 close={() => setPage('')}
@@ -865,6 +940,60 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                     </button>
                   </div>
                 )}
+                <ChatBar
+                  title={saving ? 'Сохраняю…' : title}
+                  disabled={busy || saving || !ready || unsaved}
+                  onNew={newChat}
+                  onOpen={() => {
+                    confirmClear(false);
+                    setPage('history');
+                  }}
+                />
+                {unsaved && (
+                  <div className="ch-confirm-clear">
+                    Чат не сохранён
+                    <button
+                      className="ai-chip"
+                      onClick={() => {
+                        dirty.current = true;
+                        setUnsaved(false);
+                        setMessages([...messages]);
+                      }}
+                    >
+                      Повторить
+                    </button>
+                    <button
+                      className="ai-chip"
+                      onClick={() => {
+                        navigator.clipboard
+                          .writeText(transcript(title, profile.name, messages))
+                          .catch(() => setNotice('Не удалось скопировать.'));
+                      }}
+                    >
+                      Копировать текст
+                    </button>
+                    <button
+                      className="ai-chip"
+                      onClick={() => {
+                        setNotice('');
+                        setUnsaved(false);
+                      }}
+                    >
+                      Вернуться к сохранённому
+                    </button>
+                  </div>
+                )}
+                {clearPrompt && (
+                  <div className="ch-confirm-clear">
+                    Очистить сообщения этого чата?
+                    <button className="ai-chip ch-do-clear" onClick={clear}>
+                      Да, очистить
+                    </button>
+                    <button className="ai-chip" onClick={() => confirmClear(false)}>
+                      Отмена
+                    </button>
+                  </div>
+                )}
                 {notice && (
                   <small className="as-note" role="status">
                     {notice}
@@ -908,8 +1037,23 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                       </p>
                     </div>
                   )}
-                  {messages.map((m, i) => (
-                    <div key={i} className={`ai-msg ai-msg--${m.role}`}>
+                  {start > 0 && (
+                    <button
+                      className="ai-chip ch-older"
+                      onClick={() => {
+                        const box = bodyRef.current;
+                        const before = box.scrollHeight;
+                        expand(limit + 80);
+                        requestAnimationFrame(() => {
+                          if (box.isConnected) box.scrollTop += box.scrollHeight - before;
+                        });
+                      }}
+                    >
+                      Показать предыдущие сообщения
+                    </button>
+                  )}
+                  {messages.slice(start).map((m, i) => (
+                    <div key={start + i} className={`ai-msg ai-msg--${m.role}`}>
                       <div className="ai-msg__role">
                         {m.role === 'user' ? 'Ты' : m.dot ? 'Dot' : chez ? '✨' : profile.icon}
                       </div>
@@ -929,7 +1073,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                                   part.text
                                 ),
                               )
-                          : m.content || (busy && i === messages.length - 1 ? '⏳' : '')}
+                          : m.content || (busy && start + i === messages.length - 1 ? '⏳' : '')}
                       </div>
                     </div>
                   ))}
@@ -1055,7 +1199,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                   <button
                     type="button"
                     className="ai-chip"
-                    onClick={clear}
+                    onClick={() => confirmClear(true)}
                     disabled={busy || saving || !ready}
                     title="Очистить этот диалог. Память сохранится"
                   >
@@ -1080,7 +1224,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                       ' · ' +
                       (mic.prefs?.hotkey || '')
                     }
-                    disabled={!mic.prefs}
+                    disabled={!mic.prefs || unsaved}
                   >
                     {mic.enabled ? <StopIcon /> : <MicIcon />}
                   </button>
@@ -1143,6 +1287,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                       saving ||
                       !ready ||
                       mic.enabled ||
+                      unsaved ||
                       (!input.trim() && attachedImages.length === 0)
                     }
                   >

@@ -33,9 +33,12 @@ app
       'proxy:get-state',
       'updater:get-auto-update',
       'youtube-miniplayer:is-open',
-      'zapret-panel:status',
     ])
       ipcMain.handle(channel, () => (channel === 'app:get-version' ? require('./package.json').version : {}));
+    let statusReads=0;
+    ipcMain.handle('zapret-panel:status',()=>({
+      installed:true,guiRunning:true,workerRunning:++statusReads>1,
+    }));
     const ai = require(asset('src/main/ai-provider.js'));
     const { PROVIDERS } = require(asset('src/main/ai-models.js'));
     ai.init();
@@ -114,6 +117,18 @@ app
       return;
     }
     await wait(3800);
+    if(process.argv.includes('--external')){
+      assert.equal(statusReads,0);
+      await click('[aria-label="Zapret 2"]');
+      await check('Array.from(document.querySelectorAll(".zcard__value"),el=>el.textContent)', ['Обнаружена','Не обнаружен','Запущено']);
+      assert.equal(statusReads,1);
+      await click('.zapret-panel__header button');
+      await check('Array.from(document.querySelectorAll(".zcard__value"),el=>el.textContent)', ['Обнаружена','Запущен','Запущено']);
+      await capture('external');
+      assert.equal(statusReads,2);
+      console.log('PASS manual status only, external GUI and worker shown separately');
+      app.exit(0);return;
+    }
     if (testContext) {
       await require('./context-scenarios.cjs')({win,run,click,guest,check,capture,query,ids,vk,yt,chez,asset});
       app.exit(0);

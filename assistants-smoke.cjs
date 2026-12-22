@@ -4,6 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const wait = require('node:timers/promises').setTimeout;
 const temp = fs.mkdtempSync(path.join(app.getPath('temp'), 'chinazes-profiles-'));
+const root = process.argv.includes('--packaged')
+  ? path.join(__dirname, 'release', require('./package.json').version, 'win-unpacked/resources/app.asar')
+  : __dirname;
 app.setPath('userData', temp);
 const requests = [];
 ipcMain.handle('chez:voices', () => []);
@@ -23,7 +26,7 @@ function createWindow() {
     width: 410,
     height: 690,
     frame: false,
-    webPreferences: { preload: path.resolve('src/main/preload.js'), backgroundThrottling: false },
+    webPreferences: { preload: path.join(root, 'src/main/preload.js'), backgroundThrottling: false },
   });
   win.webContents.on('console-message', (_e, level, msg) => {
     if (level >= 3) console.error(msg);
@@ -36,7 +39,7 @@ app
   .then(async () => {
     const c = createWindow();
     const run = (script) => c.executeJavaScript(script);
-    const show = (contents) => contents.loadFile('dist/index.html', { hash: 'chez' });
+    const show = (contents) => contents.loadFile(path.join(root, 'dist/index.html'), { hash: 'chez' });
     const q = (s) => 'document.querySelector(' + JSON.stringify(s) + ')';
     async function check(expr, contents = c) {
       for (let i = 0; i < 100; i++) {
@@ -88,6 +91,25 @@ app
     localStorage.setItem('chinazes:workspaces',JSON.stringify([{id:'books',name:'Учёба'}]))`);
     await show(c);
     await visible('Старый чат Чез');
+    if (process.argv.includes('--history')) {
+      await require('./history-scenarios.cjs')({
+        c,
+        run,
+        q,
+        click,
+        input,
+        send,
+        check,
+        visible,
+        shot,
+        requests,
+        createWindow,
+        show,
+        temp,
+      });
+      app.exit(0);
+      return;
+    }
     await send('Запомни, что я люблю фонк');
     await visible('Память · 1');
     await send('Моя музыка');
@@ -122,6 +144,7 @@ app
     assert.match(requests[2].messages[0].content, /Python/);
     assert.doesNotMatch(JSON.stringify(requests[2]), /Atlas|Тест кода/);
     await click('Очистить');
+    await click('.ch-do-clear');
     await check('!' + q('.ai-msg'));
     await click('Память · 2');
     await click('.as-toggle input');

@@ -68,8 +68,7 @@ export default function App() {
   const [servicesVersion, setServicesVersion] = useState(0);
   const allServices = useMemo(() => {
     const list = resolveServices();
-    // Inject the Zapret 2 "virtual service" — it's not a webview, but a host for
-    // the embedded native Zapret.exe window. Always pinned to the end.
+    // Optional native tools share the service picker with web apps.
     return [
       ...list,
       { id: 'organizer', name: 'Органайзер', icon: 'organizer', accent: '#06b6d4', virtual: 'organizer' },
@@ -181,30 +180,6 @@ export default function App() {
     const off = window.chinazes.proxy.onState(setProxyState);
     return () => off?.();
   }, []);
-
-  // Auto-detect Zapret 2 (winw.exe) in background.
-  const [zapretRunning, setZapretRunning] = useState(false);
-  useEffect(() => {
-    if (!window.chinazes?.zapret) return;
-    let cancelled = false;
-    async function poll() {
-      try {
-        const s = await window.chinazes.zapret.status();
-        if (!cancelled) setZapretRunning(!!s?.bypassActive);
-      } catch {}
-    }
-    poll();
-    const t = setInterval(poll, 3000);
-    return () => { cancelled = true; clearInterval(t); };
-  }, []);
-
-  // Merge Zapret running state into proxy state for sidear.
-  const mergedProxyState = useMemo(() => {
-    if (zapretRunning && proxyState.status === 'disconnected') {
-      return { ...proxyState, status: 'connected', message: 'Zapret 2 active' };
-    }
-    return proxyState;
-  }, [zapretRunning, proxyState]);
 
   // Track media playback for background wave animation.
   useEffect(() => {
@@ -435,8 +410,8 @@ export default function App() {
         services={sidebarServices}
         onOpenService={onSelectService}
         title={activeSvc ? (secondarySvc ? `${activeSvc.name} ⏐ ${secondarySvc.name}` : activeSvc.name) : 'Chinazes'}
-        proxyStatus={mergedProxyState.status}
-        serverName={mergedProxyState.server?.name}
+        proxyStatus={proxyState.status}
+        serverName={proxyState.server?.name}
         onReload={reloadActive}
         onOpenAI={!picker && uiPrefs.features.ai ? () => setAiChatOpen(true) : null}
         activeServiceId={currentSlot}
@@ -466,7 +441,7 @@ export default function App() {
           onOpenApps={uiPrefs.features.apps ? () => setAppsOpen(true) : null}
           onOpenCoBrowse={uiPrefs.features.cobrowse ? () => setCoBrowseOpen(true) : null}
           onOpenYouTubeMiniPlayer={hiddenIds.has('youtube') ? null : openYouTubeMiniPlayer}
-          proxyStatus={mergedProxyState.status}
+          proxyStatus={proxyState.status}
         />
         <main className={`app__content ${secondarySvc ? 'app__content--split' : ''} ${resizing ? 'app__content--resizing' : ''}`} ref={dragRef} data-axis={axis}>
           {drop!==false && <DropHint zone={drop}/>}
@@ -498,7 +473,7 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        proxyState={mergedProxyState}
+        proxyState={proxyState}
         allServices={allServices}
         hiddenIds={hiddenIds}
         onToggleHidden={onToggleHidden}

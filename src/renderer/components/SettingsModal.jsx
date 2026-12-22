@@ -16,7 +16,7 @@ const FREE_POOL_URLS = new Set(FREE_POOLS.map((p) => p.url));
 const SAFETY_ACK_KEY = 'chinazes:free-pool-safety-ack';
 
 const ENGINES = [
-  { id: 'zapret', name: '⚡ Zapret 2 (Recommended)', desc: 'Системный обход DPI на уровне пакетов через WinDivert. Требует установленный Zapret 2 (https://github.com/youtubediscord/zapret). Работает не только в Chinazes, но и во всём ПК.' },
+  { id: 'zapret', name: 'Zapret 2 · внешняя программа', desc: 'Дополнительная интеграция для Windows. Устанавливается и настраивается отдельно.' },
   { id: 'xray',   name: 'Xray / v2ray',              desc: 'VLESS/VMess/Trojan/SS/Hysteria2 + подписки. Включи фильтр «Только CDN (WS+TLS)» — TCP 443 TLS, лучше работает в РФ.' },
 ];
 
@@ -1407,20 +1407,11 @@ export default function SettingsModal({
               {engine === 'zapret' && (
                 <div className="engine-panel">
                   <p className="modal__hint">
-                    <b>⚡ Zapret 2 — системный обход DPI на уровне пакетов.</b> В отличие от
-                    SOCKS-прокси, Zapret модифицирует TCP/UDP-пакеты через драйвер WinDivert,
-                    поэтому работает <b>сразу для всего ПК</b> — Chinazes, браузер, Discord, игры.
-                    Не требует серверов, аккаунтов и подписок.
+                    <b>Zapret 2</b> работает отдельно от Chinazes. При подключении Chinazes проверяет
+                    рабочий процесс и может открыть установленную программу. Доступность сайтов зависит от её настроек.
                   </p>
-                  <ol className="steps">
-                    <li>Скачай установщик: <a href="https://github.com/youtubediscord/zapret/releases/latest" target="_blank" rel="noreferrer">github.com/youtubediscord/zapret</a> (<code>ZapretSetup.exe</code>).</li>
-                    <li>Установи и запусти приложение <b>Zapret 2</b>. В нём выбери стратегию (например «Alt 2» или «bol-van v3») и нажми <b>Запустить</b>.</li>
-                    <li>В Chinazes нажми <b>Connect</b> — мы автоматически определим запущенный Zapret и подключимся к нему.</li>
-                  </ol>
                   <p className="modal__hint muted">
-                    Если Zapret 2 уже работает на ПК, Chinazes не запускает второй экземпляр
-                    (две инстанции WinDivert конфликтуют). Управляй стратегиями и логами через
-                    стандартный GUI Zapret 2.
+                    Отключение в Chinazes оставляет внешнюю программу запущенной. Вкладку Zapret 2 можно скрыть в списке приложений.
                   </p>
                 </div>
               )}
