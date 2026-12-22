@@ -338,7 +338,7 @@ if (process.isMainFrame) {
 
   // A title counter is a fallback, not a message stream. Ignore initial
   // sync, decreases, tab title animation and unrelated product counters.
-  if (/(^|\.)(vk\.com|vk\.ru|discord\.com|web\.telegram\.org|mail\.google\.com)$/.test(location.hostname)) {
+  if (/(^|\.)(vk\.com|vk\.ru|discord\.com|lolka\.app|web\.telegram\.org|mail\.google\.com)$/.test(location.hostname)) {
     const count=()=>{
       const match=document.title.match(/^(?:\((\d+)\)|\[(\d+)\])|(?:\((\d+)\)|\[(\d+)\])$/);
       return match ? Number(match.slice(1).find(Boolean)) : 0;

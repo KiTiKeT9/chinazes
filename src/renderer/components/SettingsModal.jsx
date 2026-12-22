@@ -198,7 +198,7 @@ export default function SettingsModal({
         messages: [
           {
             role: 'system',
-            content: 'Ты генератор плагинов для Chinazes. Плагин = JSON-объект с полями: name (короткое имя), description (1 предложение), target ("*" или id сервиса: telegram, discord, youtube, twitch, vk, instagram, x, spotify, yamusic, gmail, google, steam, tiktok), css (строка CSS, может быть пустая), js (строка JS — IIFE, может быть пустая, выполняется в контексте сайта). ВЕРНИ ТОЛЬКО ВАЛИДНЫЙ JSON БЕЗ MARKDOWN-обёрток. Никаких ```json. Только {...}.',
+            content: 'Ты генератор плагинов для Chinazes. Плагин = JSON-объект с полями: name (короткое имя), description (1 предложение), target ("*" или id сервиса: telegram, discord, lolka, youtube, twitch, vk, instagram, x, spotify, yamusic, gmail, google, steam, tiktok), css (строка CSS, может быть пустая), js (строка JS — IIFE, может быть пустая, выполняется в контексте сайта). ВЕРНИ ТОЛЬКО ВАЛИДНЫЙ JSON БЕЗ MARKDOWN-обёрток. Никаких ```json. Только {...}.',
           },
           { role: 'user', content: aiGenPrompt.trim() },
         ],
@@ -1011,7 +1011,7 @@ export default function SettingsModal({
 
                 <div className="settings-section">
                   <h4 className="settings-section__title">Уведомления</h4>
-                  <p className="modal__hint muted">Настройка звука уведомлений с сайтов (VK, Telegram, Discord).</p>
+                  <p className="modal__hint muted">Настройка звука уведомлений с сайтов (VK, Telegram, Discord, Lolka).</p>
                   <div className="feature-toggles">
                     <label className="feature-toggle">
                       <span className="feature-toggle__meta">

@@ -19,7 +19,7 @@ app
       res.end('<title>(7) ' + req.url + '</title><textarea></textarea><video></video>');
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    for (const id of ['vk', 'youtube', 'tiktok']) {
+    for (const id of ['vk', 'youtube', 'tiktok', 'lolka']) {
       const ses = session.fromPartition('persist:' + id);
       ses.setPermissionCheckHandler(() => false);
       ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
@@ -91,6 +91,26 @@ app
     const base = 'http://m.vk.com:' + server.address().port;
     const local = base.replace('m.vk.com', '127.0.0.1');
     await win.loadFile(asset('dist/index.html'));
+    if (process.argv.includes('--lolka-live')) {
+      await check(query('[data-service="lolka"]') + '?.textContent.includes("Lolka")', true, 6000);
+      await wait(3500); // Finish the startup animation before inspecting the picker.
+      await click('[data-service="lolka"]');
+      await check(query('[data-service="lolka"]') + '.getAttribute("aria-pressed")', 'true');
+      await capture('lolka-picker');
+      await click('.pick-save');
+      await check(query('[aria-label="Lolka"]') + ' != null', true, 6000);
+      await click('[aria-label="Lolka"]');
+      const view = '[data-slot="lolka"] webview';
+      await check(query(view) + '?.getAttribute("src")', 'https://lolka.app/me');
+      await check(query(view) + '.isLoading()', false, 20000);
+      await wait(2500);
+      const page = await guest(view, '({host:location.hostname,login:/войти|вход|зарегистрироваться|sign in|log in/i.test(document.body.innerText)})');
+      console.log('Lolka web client',page);
+      assert.equal(page.host, 'lolka.app');
+      assert.ok(page.login);
+      app.exit(0);
+      return;
+    }
     await run(
       'Object.entries(' +
         JSON.stringify({
@@ -101,6 +121,7 @@ app
           'chinazes:last-url:vk': base + '/vk',
           'chinazes:last-url:vk:copy': base + '/copy',
           'chinazes:last-url:tiktok': base + '/tiktok',
+          'chinazes:last-url:lolka': local + '/lolka',
           'chinazes:tabs:youtube': JSON.stringify({
             tabs: [{ url: local + '/yt' }, { url: local + '/yt2' }],
             activeIndex: 0,

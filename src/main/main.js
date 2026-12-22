@@ -65,6 +65,7 @@ app.on('second-instance', () => {
 const SERVICE_PARTITIONS = [
   'persist:telegram',
   'persist:discord',
+  'persist:lolka',
   'persist:youtube',
   'persist:tiktok',
   'persist:steam',

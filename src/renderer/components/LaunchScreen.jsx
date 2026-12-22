@@ -6,7 +6,7 @@ import logo from '../chinazes.png';
 
 const CATEGORIES = [
   { id: 'tools', label: 'Инструменты', ids: ['organizer', 'zapret'] },
-  { id: 'social', label: 'Соцсети', ids: ['telegram', 'vk', 'discord'] },
+  { id: 'social', label: 'Соцсети', ids: ['telegram', 'vk', 'discord', 'lolka'] },
   { id: 'video', label: 'Видео', ids: ['youtube', 'tiktok', 'twitch'] },
   { id: 'music', label: 'Музыка', ids: ['spotify', 'yamusic'] },
   { id: 'other', label: 'Остальное', ids: ['steam', 'google', 'gmail', 'instagram', 'pinterest', 'x'] },

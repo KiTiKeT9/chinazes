@@ -32,6 +32,15 @@ export const SERVICES = [
     icon: 'discord',
   },
   {
+    id: 'lolka',
+    name: 'Lolka',
+    url: 'https://lolka.app/me',
+    partition: 'persist:lolka',
+    accent: '#FD57A8',
+    gradient: 'linear-gradient(135deg, #FF83BE 0%, #CE367D 100%)',
+    icon: 'lolka',
+  },
+  {
     id: 'youtube',
     name: 'YouTube',
     url: 'https://www.youtube.com/',

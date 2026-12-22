@@ -23,6 +23,23 @@ module.exports = async ({
   await run(
     'window.originalTimer=window.setTimeout;window.setTimeout=(f,ms,...a)=>originalTimer(f,ms===900000?450:ms,...a);void 0',
   );
+  const lolka = '[data-slot="lolka"] webview';
+  await click(sidebar('Lolka'));
+  await check(query(lolka) + '.getAttribute("partition")', 'persist:lolka');
+  await check(query(lolka) + '.isLoading()', false);
+  await guest(lolka, 'window.sessionMarker = "unchanged"');
+  await wait(3100);
+  await click(sidebar('VK'));
+  await wait(850);
+  await check(count(lolka), 1);
+  await check(query(lolka) + '.isAudioMuted()', false);
+  await click(sidebar('Lolka'));
+  assert.equal(await guest(lolka, 'window.sessionMarker'), 'unchanged');
+  await run(`localStorage.setItem('chinazes:keep-audio-bg:lolka','0');
+    window.dispatchEvent(new Event('chinazes-prefs-changed'))`);
+  await click(sidebar('VK'));
+  await check(query(lolka) + '.isAudioMuted()', true);
+  console.log('PASS Lolka isolated partition, idle protection, background sound and manual override');
   await click(sidebar('TikTok'));
   await wait(450);
   await guest(tt, 'document.querySelector("textarea").value="unfinished"');
@@ -104,8 +121,11 @@ module.exports = async ({
         query(sel) +
         '.getBoundingClientRect();return {x:Math.round(r.x+r.width*.7),y:Math.round(r.y+r.height*.5)}})()',
     );
+  await run(query(sidebar('TikTok')) + '.scrollIntoView({block:"center",behavior:"instant"})');
+  await wait(350);
   const from = await center(sidebar('TikTok')),
     to = await center('.app__content');
+  await check(query(sidebar('TikTok')) + '.contains(document.elementFromPoint(' + from.x + ',' + from.y + '))', true);
   const mouse = (type, point) =>
     win.webContents.sendInputEvent({
       type,

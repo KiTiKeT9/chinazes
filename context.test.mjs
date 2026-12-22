@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import { layoutFor, planActions } from './src/renderer/components/assistantActions.mjs';
 const services = ['VK', 'YouTube', 'Spotify'].map((name) => ({ name, id: name.toLowerCase() }));
 const plan = (text, launch = true) => planActions(text, services, launch);
+test('Чез открывает Лолку по русскому и английскому названию только из включённых приложений', () => {
+  const apps = [...services, { id: 'lolka', name: 'Lolka' }];
+  const open = planActions('Открой Lolka', apps, true);
+  assert.equal(open[0].kind, 'open');
+  assert.deepEqual(planActions('Открой Лолку', apps, true), open);
+  assert.equal(plan('открой Лолку'), null);
+});
 const layout = (left, right, text) =>
   layoutFor(
     { left, right, mounted: [left, right].filter(Boolean) },

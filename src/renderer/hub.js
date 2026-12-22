@@ -45,7 +45,8 @@ export const profiles = [
   ['balanced', 'Баланс', 'Через 15 минут'],
   ['game', 'Игровой', 'Через 1 минуту'],
 ];
-const messengers = new Set(['vk', 'telegram', 'discord', 'gmail', 'instagram', 'x']);
+const voiceChats = new Set(['discord', 'lolka', 'telegram']);
+const messengers = new Set([...voiceChats, 'vk', 'gmail', 'instagram', 'x']);
 export function isPinned(id) {
   return prefs.pinned[id] ?? messengers.has(id);
 }
@@ -56,7 +57,7 @@ export function idleDelay(id) {
 export function keepAudio(id) {
   const saved = localStorage.getItem('chinazes:keep-audio-bg:' + id);
   if (saved != null) return saved === '1';
-  return ['discord', 'telegram', 'twitch', 'spotify', 'yamusic', 'vk', 'youtube'].includes(id);
+  return voiceChats.has(id) || ['twitch', 'spotify', 'yamusic', 'vk', 'youtube'].includes(id);
 }
 
 window.addEventListener('storage', (event) => {

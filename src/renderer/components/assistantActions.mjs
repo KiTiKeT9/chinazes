@@ -7,6 +7,8 @@ const aliases = {
   телеграм: 'telegram',
   телеграмм: 'telegram',
   дискорд: 'discord',
+  лолка: 'lolka',
+  лолку: 'lolka',
   тикток: 'tiktok',
   твич: 'twitch',
   гугл: 'google',
