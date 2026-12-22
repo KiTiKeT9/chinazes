@@ -5,6 +5,7 @@ import { read } from '../hub.js';
 import { HubIcon } from './HubPopover.jsx';
 import LocalServer, { useLocalServer } from './LocalServer.jsx';
 import ModelPicker from './ModelPicker.jsx';
+import ChezSettings from './ChezSettings.jsx';
 import VoiceOptions from './VoiceOptions.jsx';
 import { isLocalModel, normalizeSpeech } from './voicePolicy.mjs';
 import './assistants.css';
@@ -28,14 +29,14 @@ function ModelChoice({ draft, change, options, secret, setSecret, chezUsesDot })
     const item = options?.[provider];
     const model = item?.local ? '' : item?.selectedModel || item?.defaultModel || '';
     setSecret('');
-    change({ provider, model, hybrid: false });
+    change({ provider, model, hybrid: false, imageModel: undefined });
   }
   const groups = [
     ['device', 'Локально'],
     ['cloud', 'Облако'],
   ];
   const inGroup = (group) => entries.filter(([, item]) => !!item.local === (group === 'device'));
-  const defaultText = draft.id === 'chez' && chezUsesDot ? 'ChatGPT Dot' : 'Как в настройках AI';
+  const defaultText = draft.id === 'chez' && chezUsesDot ? 'ChatGPT Dot' : 'Общая модель и правила';
   return (
     <section className="as-source">
       <strong>Источник ответов</strong>
@@ -96,7 +97,7 @@ function ModelChoice({ draft, change, options, secret, setSecret, chezUsesDot })
           info={info}
           local={local}
           model={draft.model}
-          onChange={(model) => change({ model })}
+          onChange={(model) => change({ model, imageModel: undefined })}
         />
       )}
       {info?.local && (
@@ -152,6 +153,7 @@ function ModelChoice({ draft, change, options, secret, setSecret, chezUsesDot })
 }
 
 function Editor({ initial, rows, save, remove, back, close, run, options, chezUsesDot }) {
+  const [preferences, showPreferences] = useState(false);
   const [secret, setSecret] = useState('');
   const [draft, set] = useState(initial);
   const [confirm, ask] = useState(false);
@@ -252,12 +254,48 @@ function Editor({ initial, rows, save, remove, back, close, run, options, chezUs
         </>
       )}
       {chez && (
-        <p>
-          Системный промпт Чез, горячая клавиша и Dot доступны в настройках чата. Закреплённая модель имеет
-          приоритет над Dot.
-        </p>
+        <details
+          className="chez-details"
+          onToggle={(e) => {
+            if (e.currentTarget.open) showPreferences(true);
+          }}
+        >
+          <summary>Промпт Чез, Dot и кнопка микрофона</summary>
+          {preferences && <ChezSettings pinned={!!draft.provider} />}
+        </details>
       )}
       <ModelChoice {...{ draft, change, options, secret, setSecret, chezUsesDot }} />
+      {chez ? (
+        <label className="as-toggle">
+          <input
+            type="checkbox"
+            checked={draft.delegate !== false}
+            onChange={(e) => change({ delegate: e.target.checked })}
+          />
+          Предлагать помощников для кода и изображений
+        </label>
+      ) : (
+        <label>
+          Специализация для Чез
+          <select
+            value={draft.specialty ?? (draft.icon === '⌘' ? 'code' : '')}
+            onChange={(e) => change({ specialty: e.target.value })}
+          >
+            <option value="">Без передачи задач</option>
+            <option value="code">Код и отладка</option>
+            <option value="vision">Изображения и экран</option>
+            <option value="both">Код и изображения</option>
+          </select>
+        </label>
+      )}
+      <label className="as-toggle">
+        <input
+          type="checkbox"
+          checked={draft.imageModel ?? !!options?.[draft.provider]?.vision}
+          onChange={(e) => change({ imageModel: e.target.checked })}
+        />
+        Модель принимает изображения
+      </label>
       <VoiceOptions draft={draft} change={change} />
       <label className="as-toggle">
         <input
@@ -464,6 +502,14 @@ export default function AssistantManager({ manager, isDot, chezUsesDot, page, cl
             </div>
             {page === 'profiles' ? (
               <>
+                <div className="as-tools">
+                  <button className="ai-chip open-connections" onClick={() => navigate('connections')}>
+                    Подключения и правила
+                  </button>
+                  <button className="ai-chip" onClick={() => navigate('skills')}>
+                    Навыки · {profile.name}
+                  </button>
+                </div>
                 <h3>Мои ассистенты</h3>
                 {rows.map((p) => (
                   <div key={p.id} className="as-card" data-active={p.id === profile.id}>
@@ -482,7 +528,7 @@ export default function AssistantManager({ manager, isDot, chezUsesDot, page, cl
                             ? 'ChatGPT Dot'
                             : p.provider
                               ? (options?.[p.provider]?.label || p.provider) + ' · ' + p.model
-                              : 'Модель из AI'}
+                              : 'Общая модель'}
                         </em>
                       </span>
                       {p.id === profile.id && <strong>✓</strong>}

@@ -62,6 +62,7 @@ app
       prompt: 'private prompt',
     }));
     ipcMain.handle('chez:voices', () => voices);
+    ipcMain.handle('chez:preferences', () => ({ provider:'dot', prompt:'', hotkey:'F9' }));
     ipcMain.handle('chez:dot-status', () => ({ available: false }));
     ipcMain.handle('chez:claim', (_e, on) => claims.push(on));
     ipcMain.handle('chez:speak', (_e, text, name) => {

@@ -117,10 +117,10 @@ function Character({ profile, commit }) {
     </>
   );
 }
-export default function Studio({ manager, close, hub, send, isDot, route }) {
+export default function Studio({ manager, close, hub, send, isDot, route, initialTab = 'character' }) {
   const { profile, save } = manager;
   const scroll = useRef(null);
-  const [tab, select] = useState('character'),
+  const [tab, select] = useState(initialTab),
     [tool, pick] = useState(''),
     [running, setRunning] = useState(false);
   const [pending, lock] = useState(false),

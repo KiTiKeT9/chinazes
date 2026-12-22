@@ -134,8 +134,14 @@ module.exports = async ({
       clickCount: 1,
       ...point,
     });
+  await run(query(sidebar('TikTok')) + '.addEventListener("gotpointercapture",e=>window.dragPointer=e.pointerId,{once:true})');
+  // Establish hover and pointer capture inside the icon before entering the guest webview.
+  win.webContents.sendInputEvent({type:'mouseMove', ...from});
+  await wait(120);
   mouse('mouseDown', from);
   await wait(100);
+  mouse('mouseMove', {x:from.x+7,y:from.y});
+  await wait(80);
   for (let i = 1; i <= 16; i++) {
     mouse('mouseMove', {
       x: Math.round(from.x + ((to.x - from.x) * i) / 16),
@@ -143,6 +149,8 @@ module.exports = async ({
     });
     await wait(32);
   }
+  await check(query('.zone--right') + '?.dataset.selected', 'true');
+  await run(query(sidebar('TikTok')) + '.releasePointerCapture(window.dragPointer)');
   mouse('mouseUp', to);
   await wait(250);
   await check(query('.pane--secondary') + '?.dataset.slot', 'tiktok');

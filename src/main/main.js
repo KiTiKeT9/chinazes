@@ -125,6 +125,7 @@ function createWindow() {
   // user-agent to strict sites.
   app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() === 'webview') {
+      if (require('./assistant-work').configureBrowser(contents)) return;
       if (contents.session !== session.defaultSession)
         adFilter.attach(contents.session, contents.session === session.fromPartition('persist:vk'));
       try { suppressSecurityPrompts(contents.session); } catch {}

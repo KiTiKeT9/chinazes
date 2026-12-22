@@ -88,6 +88,7 @@ async function test() {
     },
   );
   const parent = new BrowserWindow({ show: false });
+  ipcMain.handle('ai:providers',()=>require('./src/main/ai-models').PROVIDERS);
   const chez = installChez(() => parent, dot);
   let win;
   app.once('browser-window-created', (_, w) => {
@@ -111,7 +112,9 @@ async function test() {
     fs.writeFileSync(path.join(temp, name + '.png'), (await c.capturePage()).toPNG());
   };
   await until(async () => (await text()).includes('Проба голоса'), 'panel');
-  await click('Настройки');
+  await click('Профиль');
+  await until(async () => (await text()).includes('Промпт Чез'), 'profile');
+  await run('document.querySelector(".as-manager .chez-details").open=true');
   await until(async () => (await text()).includes('ChatGPT Dot'), 'settings');
   await click('ChatGPT Dot');
   await wait(400);
@@ -163,6 +166,8 @@ async function test() {
   assert(!sealed.includes(key) && !sealed.includes(secret));
   await click('Mouse4 · Назад');
   await click('Сохранить');
+  await until(async () => (await text()).includes('Сохранено.'), 'preferences saved');
+  await click('В чат');
   await until(async () => (await text()).includes('Проба голоса'), 'chat');
   assert.equal(await run('window.chinazes.chez.preferences().then(p=>p.hotkey)'), 'Mouse4');
   await click('Голос');

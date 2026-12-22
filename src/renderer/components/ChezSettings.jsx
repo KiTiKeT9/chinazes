@@ -8,7 +8,7 @@ function shortcut(e) {
   return [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', key].filter(Boolean).join('+');
 }
 
-export default function ChezSettings({ onDone }) {
+export default function ChezSettings({ onDone, pinned }) {
   const [values, setValues] = useState(null);
   const [record, setRecord] = useState(false);
   const [message, setMessage] = useState('');
@@ -48,7 +48,7 @@ export default function ChezSettings({ onDone }) {
   if (!values) return <p>{message || 'Загрузка…'}</p>;
   return (
     <section className="chez-settings">
-      <h3>Разговор с Чез</h3>
+      <h3>Чез · настройки по умолчанию</h3>
       <div className="chez-source" role="group" aria-label="Кто отвечает">
         <button
           type="button"
@@ -58,7 +58,7 @@ export default function ChezSettings({ onDone }) {
             update({ provider: 'ai' });
           }}
         >
-          Модель из AI
+          Модель по умолчанию
         </button>
         <button
           type="button"
@@ -113,9 +113,9 @@ export default function ChezSettings({ onDone }) {
       </p>
       <p>
         Первое нажатие начинает разговор, второе выключает микрофон. Чез отправляет фразы после паузы и снова
-        слушает после ответа. Звук распознаётся локально на русском. Фразу активации, голос и локальную модель можно выбрать в «Профиль» в чате. Закреплённая локальная модель имеет приоритет над Dot.
+        слушает после ответа. Звук распознаётся локально на русском. Фразу активации, голос и локальную модель можно выбрать в «Профиль» в чате. Закреплённая модель имеет приоритет над Dot.
       </p>
-      {values.provider !== 'dot' && (
+      {(pinned || values.provider !== 'dot') && (
         <label>
           Системный промпт
           <textarea

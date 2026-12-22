@@ -1,3 +1,6 @@
+import { useWork } from './useWork.js';
+import { Desk } from './WorkDesk.jsx';
+import ScreenReview from './ScreenReview.jsx';
 import { Reasoning, AnswerStats } from './AnswerDetails.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -12,7 +15,7 @@ import { mainThread, threadPref, transcript } from './chatHistory.mjs';
 import { createChat, listChats } from './assistantStore.js';
 import { activeSpace, bindingKey } from './Connections.jsx';
 import { character } from './character.mjs';
-import ChezSettings from './ChezSettings.jsx';
+import ModelConnections from './ModelConnections.jsx';
 import { dotLabel, useDotStatus } from './DotSettings.jsx';
 import ChezWalker from './ChezWalker.jsx';
 import { useChezVoice } from './useChezVoice.js';
@@ -27,6 +30,19 @@ import { read } from '../hub.js';
 import { actionCandidate } from './assistantActions.mjs';
 import { desktopHub } from './assistantHub.js';
 import TabContext, { ActionPlan } from './TabContext.jsx';
+
+function AnswerBody({ text }) {
+  if (typeof text !== 'string' || !text.includes('```')) return text;
+  return text.split('```').map((block, i) =>
+    i % 2 ? (
+      <code key={i} className="wd-chat-code">
+        {block.replace(/^[^\n]*\n/, '')}
+      </code>
+    ) : (
+      block
+    ),
+  );
+}
 
 function MicIcon() {
   return (
@@ -89,7 +105,18 @@ function Threads(props) {
   );
 }
 
-function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHub, thread, choose, drafts }) {
+function Conversation({
+  assistantRequest,
+  open,
+  onClose,
+  onOpen,
+  desktop,
+  manager,
+  hub = desktopHub,
+  thread,
+  choose,
+  drafts,
+}) {
   const { profile } = manager;
   const chez = profile.id === 'chez';
   const [messages, setMessages] = useState([]);
@@ -111,6 +138,13 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
 
   const [notice, setNotice] = useState('');
   const [page, setPage] = useState('');
+  const lastRequest = useRef(assistantRequest);
+  useEffect(() => {
+    if (open && assistantRequest !== lastRequest.current && !busy && !saving) {
+      lastRequest.current = assistantRequest;
+      setPage('profiles');
+    }
+  }, [assistantRequest, open, busy, saving]);
   const [hint, setHint] = useState('');
   const [spaceId, setSpaceId] = useState(() => localStorage.getItem(activeSpace));
   const [binding, setBinding] = useState(() => localStorage.getItem(bindingKey(spaceId)));
@@ -141,7 +175,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
     }
   }, [vision, page]);
   useEffect(() => setHint(''), [profile.provider, profile.model, profile.memory, profile.suggest]);
-  const setConfiguring = (yes) => setPage(yes ? 'settings' : '');
+  const setConfiguring = (yes) => setPage(yes ? 'edit' : '');
   const [walking, setWalking] = useState(false);
   const composer = useRef(null);
   React.useLayoutEffect(() => {
@@ -174,6 +208,30 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
   const { speaking, listening } = mic;
   const device = isLocalModel(profile.provider);
   const isDot = usesDot(profile, mic.prefs?.provider === 'dot');
+  const work = useWork({
+    manager,
+    hub,
+    open,
+    desktop,
+    page,
+    setPage,
+    busy,
+    setBusy,
+    saving,
+    ready,
+    vision,
+    isDot,
+    mic,
+    setNotice,
+    messages,
+    setMessages,
+    dirty,
+    setInput,
+    setAttachedImages,
+    cancelRef,
+    walking,
+    restore,
+  });
   const [cloud, setCloud] = useState(null);
   async function previewCloud() {
     if (!device || !profile.hybrid || !input.trim() || attachedImages.length || mic.enabled) return;
@@ -185,7 +243,9 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
       ]);
       const info = providers[cfg.provider];
       if (!info || info.local || !cfg.hasKey)
-        throw Error('Для разового запроса настрой облачного провайдера и ключ в настройках AI.');
+        throw Error(
+          'Для разового запроса настрой облачного провайдера и ключ в разделе «Ассистенты → Подключения и правила».',
+        );
       const target = { provider: cfg.provider, model: cfg.model || info.defaultModel };
       setCloud({
         label: info.label + ' · ' + target.model,
@@ -210,7 +270,8 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
       ]);
       const provider = profile.provider || config.provider;
       const model = (profile.provider ? profile.model : config.model) || providers[provider]?.defaultModel;
-      if (!model || !providers[provider]) throw Error('Выбери модель в настройках AI.');
+      if (!model || !providers[provider])
+        throw Error('Выбери модель в разделе «Ассистенты → Подключения и правила».');
       targetFor(profile, config);
       setDestination({ provider, model, label: providers[provider].label + ' · ' + model });
       setPage('tabs');
@@ -249,11 +310,11 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
     mic.stop();
     window.chinazes.chez.cancelDot().catch(() => {});
   }
-  const restore = (message) => {
+  function restore(message) {
     setGesture(null);
     setWalking(false);
     if (message) setNotice(message);
-  };
+  }
   useEffect(() => {
     if (desktop)
       return window.chinazes.chez.onRestore(() => {
@@ -338,7 +399,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
     if (!open || desktop) return;
     const onDoc = (e) => {
       const panel = document.querySelector('.ai-chat-panel');
-      if (panel && !panel.contains(e.target)) onClose?.();
+      if (panel && !panel.contains(e.target) && !e.target.closest('.wd-desk,.wd-divider')) onClose?.();
     };
     document.addEventListener('mousedown', onDoc, true);
     return () => document.removeEventListener('mousedown', onDoc, true);
@@ -445,6 +506,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
       }
       return;
     }
+    if (!once && !sources && (await work.prepare(text, images, undefined, spoken))) return;
     if (!once && !sources && !images.length && actionCandidate(text)) {
       if (!profile.launch && /^(?:чез[,\s]+)?(?:открой|запусти)\s/i.test(text)) {
         setNotice('Запуск сайтов и приложений отключён в профиле ассистента.');
@@ -626,7 +688,9 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
               reply(
                 '⚠ ' +
                   (res?.error || 'Пустой ответ') +
-                  (profile.provider && !once ? ' Проверь подключение в профиле.' : ' Проверь Settings → AI.'),
+                  (profile.provider && !once
+                    ? ' Проверь подключение в профиле.'
+                    : ' Проверь Ассистенты → Подключения и правила.'),
                 true,
               );
           } else {
@@ -681,7 +745,10 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
     <AnimatePresence initial={false}>
       {open && (
         <motion.div
-          className="ai-chat-backdrop"
+          className={
+            'ai-chat-backdrop' + (work.wide ? ' wd-wide' : '') + (work.wide && work.mode ? ' wd-split' : '')
+          }
+          style={{ '--wd-ratio': work.ratio + '%' }}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -707,6 +774,16 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                   <path d="m1 1 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5" />
                 </svg>
               </button>
+              {!desktop && (
+                <button
+                  className="ai-chip wd-expand"
+                  aria-label={work.wide ? 'Свернуть чат' : 'Развернуть чат'}
+                  title={work.wide ? 'Свернуть чат' : 'Развернуть чат'}
+                  onClick={() => work.expand(!work.wide)}
+                >
+                  {work.wide ? '↙' : '↗'}
+                </button>
+              )}
               {desktop ? (
                 <button
                   className="ai-chip chez-start"
@@ -752,15 +829,49 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
               <button
                 className="ai-chip"
                 disabled={busy || saving}
-                onClick={() => setPage(configuring ? '' : chez ? 'settings' : 'edit')}
+                onClick={() => setPage(configuring ? '' : 'profiles')}
               >
-                {configuring ? 'В чат' : chez ? 'Настройки' : 'Профиль'}
+                {configuring ? 'В чат' : 'Ассистенты'}
               </button>
               <button className="modal__close" onClick={onClose}>
                 ×
               </button>
             </header>
-            {page === 'history' ? (
+            {work.wide && (
+              <div className="wd-bar wd-tools">
+                <button aria-pressed={!work.mode} onClick={() => work.setMode('')}>
+                  Чат
+                </button>
+                <button aria-pressed={work.mode === 'browser'} onClick={() => work.show('browser')}>
+                  Браузер
+                </button>
+                <button aria-pressed={work.mode === 'code'} onClick={() => work.show('code')}>
+                  Код
+                </button>
+              </div>
+            )}
+            {work.watch && (
+              <div role="status" className="wd-bar wd-live">
+                <span>
+                  ● {work.watch.selected.label} · {work.watch.target.name} ·{' '}
+                  {work.watch.target.local ? 'локально' : 'облако'}
+                </span>
+                <button onClick={work.stop}>Остановить</button>
+              </div>
+            )}
+            {busy && !waitingDot && !work.watch && (cancelRef.current || work.working) && (
+              <div className="wd-bar">
+                <button onClick={work.stop}>Остановить ответ</button>
+              </div>
+            )}
+            {page === 'review' && work.proposal ? (
+              <ScreenReview
+                proposal={work.proposal}
+                hub={hub}
+                approve={work.execute}
+                cancel={() => setPage('')}
+              />
+            ) : page === 'history' ? (
               <ChatHistory
                 {...{ profile, thread, drafts }}
                 close={() => setPage('')}
@@ -770,8 +881,9 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                 }}
                 discard={(key) => drafts.delete(key)}
               />
-            ) : page === 'studio' ? (
+            ) : page === 'studio' || page === 'skills' ? (
               <Studio
+                initialTab={page === 'skills' ? 'skills' : 'character'}
                 {...{ manager, send, hub, isDot }}
                 close={() => setPage('')}
                 route={(key, command) => {
@@ -845,9 +957,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                 navigate={setPage}
               />
             ) : configuring ? (
-              <div className="chez-config-scroll">
-                <ChezSettings onDone={() => setConfiguring(false)} />
-              </div>
+              <ModelConnections back={() => setPage('profiles')} />
             ) : (
               <>
                 {chez || profile.character ? (
@@ -865,7 +975,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                           ? 'Говорю…'
                           : busy
                             ? 'Думаю…'
-                            : profile.model || 'Модель из AI'}
+                            : profile.model || 'Общая модель'}
                     </span>
                     <button className="ai-chip" onClick={() => setPage('profiles')} disabled={busy || saving}>
                       Ассистенты
@@ -1089,6 +1199,11 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                         {m.role === 'user' ? 'Ты' : m.dot ? 'Dot' : chez ? '✨' : profile.icon}
                       </div>
                       <div className="ai-msg__bubble">
+                        {m.author && (
+                          <div className="wd-author">
+                            {m.author} · {m.reason}
+                          </div>
+                        )}
                         <Reasoning
                           text={m.thought}
                           stats={m.stats}
@@ -1109,7 +1224,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                                   part.text
                                 ),
                               )
-                          : m.content ||
+                          : (m.content && <AnswerBody text={m.content} />) ||
                             (busy && !m.thought && start + i === messages.length - 1 ? '⏳' : '')}
                         <AnswerStats stats={m.stats} />
                       </div>
@@ -1153,6 +1268,14 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                     onClick={() => setPage('edit')}
                   >
                     Профиль
+                  </button>
+                  <button
+                    type="button"
+                    className="ai-chip wd-screen"
+                    disabled={busy || saving || !ready || !vision || !mic.prefs || !!attachedImages.length}
+                    onClick={() => work.prepare(input.trim() || 'Опиши, что видишь на экране.', [], 'screen')}
+                  >
+                    Экран
                   </button>
                   <button
                     type="button"
@@ -1289,14 +1412,8 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                     type="button"
                     className="chez-tool ai-chat-img-btn"
                     onClick={() => fileInputRef.current?.click()}
-                    title={
-                      !vision
-                        ? 'Включи «Зрение» в студии'
-                        : isDot
-                          ? 'Dot пока принимает только текст'
-                          : 'Прикрепить фото'
-                    }
-                    disabled={busy || isDot || !vision}
+                    title={!vision ? 'Включи «Зрение» в студии' : 'Прикрепить фото'}
+                    disabled={busy || !vision}
                   >
                     <ImageIcon />
                   </button>
@@ -1349,6 +1466,33 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
               </>
             )}
           </motion.aside>
+          {!desktop && (
+            <>
+              {work.wide && work.mode && (
+                <div
+                  className="wd-divider"
+                  role="separator"
+                  tabIndex={0}
+                  aria-label="Ширина чата"
+                  aria-valuenow={work.ratio}
+                  aria-valuemin="35"
+                  aria-valuemax="65"
+                  onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+                  onPointerMove={(e) => {
+                    if (e.currentTarget.hasPointerCapture(e.pointerId))
+                      work.resize(
+                        Math.max(35, Math.min(65, Math.round((100 * e.clientX) / window.innerWidth))),
+                      );
+                  }}
+                  onKeyDown={(e) => {
+                    if (['ArrowLeft', 'ArrowRight'].includes(e.key))
+                      work.resize(Math.max(35, Math.min(65, work.ratio + (e.key === 'ArrowLeft' ? -2 : 2))));
+                  }}
+                />
+              )}
+              <Desk {...work} mode={work.wide ? work.mode : ''} busy={busy} />
+            </>
+          )}
         </motion.div>
       )}
     </AnimatePresence>

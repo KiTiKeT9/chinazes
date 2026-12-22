@@ -3,7 +3,7 @@
 const { app, BrowserWindow, session, ipcMain } = require('electron');
 const path = require('node:path');
 const root = process.argv.includes('--packaged')
-  ? path.join(__dirname, 'release', require('./package.json').version, 'win-unpacked', 'resources', 'app.asar')
+  ? path.join(__dirname, 'release', require('./package.json').version + (process.argv.includes('--work') ? '-work' : ''), 'win-unpacked', 'resources', 'app.asar')
   : __dirname;
 const asset = name => path.join(root, name);
 const assert = require('node:assert/strict');
@@ -41,10 +41,23 @@ app
     }));
     const ai = require(asset('src/main/ai-provider.js'));
     const { PROVIDERS } = require(asset('src/main/ai-models.js'));
+    if (process.argv.includes('--work')) {
+      const file=path.join(app.getPath('userData'),'ai-routing-config.json');
+      const fs=require('node:fs');
+      fs.writeFileSync(file,JSON.stringify({enabled:true,rules:{reasoning:{provider:'openai',model:'test-only',apiKey:'legacy-fixture'}}}));
+      ai.init();
+      assert.ok(!fs.readFileSync(file,'utf8').includes('legacy-fixture'));
+      ai.init();
+      assert.deepEqual(ai.getRoutingConfig().rules.reasoning,{provider:'openai',model:'test-only',hasKey:true});
+      ai.setRoutingConfig({enabled:false,rules:{reasoning:{provider:null}}});
+    }
     ai.init();
     ai.register();
     const testContext = process.argv.includes('--context');
-    if (!testContext) ipcMain.handle('chez:preferences', () => null);
+    if (!testContext) {
+      ipcMain.handle('chez:preferences', () => null);
+      ipcMain.handle('chez:panel', () => ({provider:'ai',hotkey:'F9',prompt:''}));
+    }
     const win = new BrowserWindow({
       width: 1120,
       height: 720,
@@ -151,7 +164,7 @@ app
       app.exit(0);return;
     }
     if (testContext) {
-      await require('./context-scenarios.cjs')({win,run,click,guest,check,capture,query,ids,vk,yt,chez,asset});
+      await require('./context-scenarios.cjs')({win,run,click,guest,check,capture,query,ids,vk,yt,chez,asset,local});
       app.exit(0);
       return;
     }
@@ -293,11 +306,13 @@ app
     }
     await run('window.chinazes.ai.setConfig({provider:"openai",model:"old-model",apiKey:"fixture"})');
     ai.setRoutingConfig({ enabled: true, rules: { simple: { provider: 'groq', model: null, apiKey: '' } } });
-    await assert.rejects(ai.chat({ messages }), /key not set/);
+    await assert.rejects(ai.chat({ messages }), /Добавь ключ/);
     assert.equal(sent.length, 0);
     await click('[aria-label=Settings]');
     await wait(350);
-    await run('[...document.querySelectorAll(".modal__seg-btn")].find(b=>b.textContent==="AI").click()');
+    await run('[...document.querySelectorAll(".modal__seg-btn")].find(b=>b.textContent==="Ассистенты").click()');
+    await check('!!document.querySelector(".open-connections")',true);
+    await click('.open-connections');
     await check(query('.model-picker select') + '.value', 'old-model');
     await capture('catalog');
     await run(

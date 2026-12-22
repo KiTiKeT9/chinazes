@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { app, ipcMain } = require('electron');
 const wait = require('node:timers/promises').setTimeout;
 
-module.exports = async function ({ run, click, guest, check, capture, query: q, ids, vk, yt, chez,asset }) {
+module.exports = async function ({ run, click, guest, check, capture, query: q, ids, vk, yt, chez,asset,local }) {
   const requests = [];
   const notes = require(asset('src/main/notes.js'));
   notes.init();
@@ -45,6 +45,7 @@ module.exports = async function ({ run, click, guest, check, capture, query: q, 
   await guest(yt, 'document.body.insertAdjacentHTML("beforeend","<p>Вторая панель</p>");void 0');
   await click('[aria-label="AI Chat"]');
   await ready();
+  if(process.argv.includes('--work'))return require('./work-scenarios.cjs')({run,click,check,capture,q,fill,send,ready,exists,asset,local});
   if(process.argv.includes('--studio'))return require('./studio-smoke.cjs')({run,click,check,capture,q,fill,send,requests,prefs,ready,exists,chez});
   await send('Запомни, что секретный факт');
   await ready();

@@ -72,8 +72,43 @@ function SidebarAvatar({ playing, accent }) {
 }
 
 function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDragging, index, dragService, playing }) {
-  const start = useRef(null);
+  const pendingDrag = useRef(null);
   const moved = useRef(false);
+  useEffect(() => () => pendingDrag.current?.(), []);
+
+  function beginDrag(e) {
+    if (e.button !== 0 || !e.isPrimary) return;
+    pendingDrag.current?.();
+    moved.current = false;
+    const { pointerId, clientX, clientY } = e;
+    const controller = new AbortController();
+    const options = { capture: true, signal: controller.signal };
+    const finish = (event) => {
+      if (event?.pointerId != null && event.pointerId !== pointerId) return;
+      controller.abort();
+      pendingDrag.current = null;
+      if (event?.type === 'pointerup' && moved.current)
+        dragService.end(svc.id, { x: event.clientX, y: event.clientY });
+      else dragService.cancel();
+    };
+    pendingDrag.current = finish;
+    // Reordering can release pointer capture just before pointerup reaches the drop overlay.
+    window.addEventListener('pointerup', finish, options);
+    window.addEventListener('pointercancel', finish, options);
+    window.addEventListener('blur', finish, { signal: controller.signal });
+    window.addEventListener('keydown', event => {
+      if (event.key === 'Escape') finish();
+    }, options);
+    window.addEventListener('pointermove', event => {
+      if (event.pointerId !== pointerId) return;
+      if (!(event.buttons & 1)) return finish();
+      if (!moved.current && Math.hypot(event.clientX - clientX, event.clientY - clientY) < 6) return;
+      moved.current = true;
+      dragService.move({ x: event.clientX, y: event.clientY });
+    }, options);
+    try { e.currentTarget.setPointerCapture(pointerId); } catch {}
+    dragService.start();
+  }
 
   return (
     <Reorder.Item
@@ -87,27 +122,7 @@ function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDraggin
     >
       <button
         className={`tab ${isActive ? 'tab--active tab--glass' : ''} ${isSecondary ? 'tab--secondary' : ''} ${dragging ? 'tab--dragging' : ''}`}
-        onPointerDown={e=>{
-          moved.current=false;
-          if(e.button!==0)return;
-          start.current={x:e.clientX,y:e.clientY};
-          if(e.currentTarget.hasPointerCapture?.(e.pointerId)===false){
-            try{e.currentTarget.setPointerCapture(e.pointerId);}catch{}
-          }
-          dragService.start();
-        }}
-        onPointerMove={e=>{
-          const point={x:e.clientX,y:e.clientY};
-          if(!start.current || Math.hypot(point.x-start.current.x,point.y-start.current.y)<6)return;
-          moved.current=true;
-          dragService.move(point);
-        }}
-        onPointerUp={e=>{
-          if(start.current && moved.current)dragService.end(svc.id,{x:e.clientX,y:e.clientY});
-          start.current=null;
-        }}
-        onLostPointerCapture={()=>{if(start.current)dragService.cancel();start.current=null;}}
-        onPointerCancel={()=>{start.current=null;dragService.cancel();}}
+        onPointerDown={beginDrag}
         onClick={(e) => {
           if (moved.current && e.detail) return;
           onSelect(svc.id, { split: e.shiftKey || e.altKey });

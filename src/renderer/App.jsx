@@ -127,6 +127,7 @@ export default function App() {
   const [resizing, setResizing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(location.search === '?demo=plugins');
   const [notesOpen, setNotesOpen] = useState(false);
+  const [assistantRequest, requestAssistants] = useState(0);
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [appsOpen, setAppsOpen] = useState(false);
   const [coBrowseOpen, setCoBrowseOpen] = useState(false);
@@ -471,6 +472,7 @@ export default function App() {
       )}
       {panelError && <button className="hub-error" onClick={()=>setPanelError('')}>{panelError} ×</button>}
       <SettingsModal
+        onAssistants={() => {setNotesOpen(false);setAiChatOpen(true);requestAssistants(n=>n+1);}}
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         proxyState={proxyState}
@@ -482,7 +484,7 @@ export default function App() {
       />
       <NotesPanel open={notesOpen} onClose={() => setNotesOpen(false)} />
       <AssistantTimers />
-      <AIChatPanel hub={assistantHub} onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
+      <AIChatPanel assistantRequest={assistantRequest} hub={assistantHub} onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
       <AppsLauncher open={appsOpen} onClose={() => setAppsOpen(false)} />
       <CoBrowse open={coBrowseOpen} onClose={() => setCoBrowseOpen(false)} getActiveWebview={getActiveWebview} />
       <UpdateToast />

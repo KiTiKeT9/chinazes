@@ -305,7 +305,7 @@ export const BUILTIN_PLUGINS = [
             });
             popup.textContent = r.reply || '(пусто)';
           } catch (e) {
-            popup.textContent = '⚠ ' + (e?.message || 'ошибка') + '\\n\\nНастрой Settings → AI.';
+            popup.textContent = '⚠ ' + (e?.message || 'ошибка') + '\\n\\nНастрой Ассистенты → Подключения и правила.';
           }
           setTimeout(() => {
             popup.onclick = () => popup.remove();
@@ -320,7 +320,7 @@ export const BUILTIN_PLUGINS = [
   {
     id: 'global-ai-ask',
     name: 'Глобально · спросить AI',
-    description: 'Выдели текст → кнопка ✨ AI: меню «Объяснить / Перевести / Суммаризировать / Свой запрос». Требует настроенного AI в Settings → AI.',
+    description: 'Выдели текст → кнопка ✨ AI: меню «Объяснить / Перевести / Суммаризировать / Свой запрос». Требует настроенного AI в Ассистенты → Подключения и правила.',
     target: '*',
     css: `
       .__chinazes-ai-btn {
@@ -455,7 +455,7 @@ export const BUILTIN_PLUGINS = [
               (res) => {
                 setBusy(false);
                 cancelStream = null;
-                if (res?.error) body.textContent = '⚠ ' + res.error + '\\n\\nНастрой Settings → AI.';
+                if (res?.error) body.textContent = '⚠ ' + res.error + '\\n\\nНастрой Ассистенты → Подключения и правила.';
                 else if (!buf) body.textContent = '(пусто)';
               }
             );

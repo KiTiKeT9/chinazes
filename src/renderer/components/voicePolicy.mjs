@@ -31,7 +31,7 @@ export const isLocalModel = (provider) => ['ollama', 'lmstudio', 'lmstudio_tools
 // One explicit request. Never reuse the original conversation, attachments or profile.
 export function cloudRequest(text, destination) {
   if (!text.trim() || !destination?.model || !destination.provider || isLocalModel(destination.provider))
-    throw Error('Проверь облачную модель в настройках AI.');
+    throw Error('Проверь облачную модель в разделе «Ассистенты → Подключения и правила».');
   return {
     provider: destination.provider,
     model: destination.model,

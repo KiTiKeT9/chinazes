@@ -116,6 +116,10 @@ contextBridge.exposeInMainWorld('chinazes', {
     },
   },
   ai: {
+    screens: () => ipcRenderer.invoke('ai:screen-list'),
+    frame: id => ipcRenderer.invoke('ai:screen-frame', id),
+    checkCode: (name,text) => ipcRenderer.invoke('ai:check-code',name,text),
+    saveCode: (name,text) => ipcRenderer.invoke('ai:save-code',name,text),
     getConfig:  ()      => ipcRenderer.invoke('ai:get-config'),
     setConfig:  (patch) => ipcRenderer.invoke('ai:set-config', patch),
     providers:  ()      => ipcRenderer.invoke('ai:providers'),
@@ -125,7 +129,6 @@ contextBridge.exposeInMainWorld('chinazes', {
     localServer: (provider, action, value) => ipcRenderer.invoke('ai:local-server', provider, action, value),
     chat:       (args)  => ipcRenderer.invoke('ai:chat', args),
     getRouting: ()      => ipcRenderer.invoke('ai:get-routing'),
-    getRoutingFull: ()  => ipcRenderer.invoke('ai:get-routing-full'),
     setRouting: (patch) => ipcRenderer.invoke('ai:set-routing', patch),
     // Streaming: returns a function `cancel`. onChunk(delta), onDone({error?})
     chatStream: (args, onChunk, onDone) => {
@@ -141,6 +144,7 @@ contextBridge.exposeInMainWorld('chinazes', {
       ipcRenderer.on('ai:stream-done', doneFn);
       ipcRenderer.send('ai:chat-stream', { requestId, ...args });
       return () => {
+        ipcRenderer.send('ai:cancel', requestId);
         ipcRenderer.removeListener('ai:stream-chunk', chunkFn);
         ipcRenderer.removeListener('ai:stream-done', doneFn);
       };

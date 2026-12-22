@@ -1,10 +1,6 @@
 import ResourceSettings from './ResourceSettings.jsx';
 import {keepAudio as loadKeepAudio} from '../hub.js';
-import { providerCatalog } from './providerCatalog.js';
-import LocalServer, { useLocalServer } from './LocalServer.jsx';
-import ModelPicker from './ModelPicker.jsx';
-import ChezSettings from './ChezSettings.jsx';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldIcon, BrandIcon } from './Icons.jsx';
 import { loadPlugins, setEnabled as setPluginEnabled, addCustomPlugin, removePlugin, updateCustomPlugin } from '../plugins.js';
@@ -25,6 +21,7 @@ const ENGINES = [
 export default function SettingsModal({
   open,
   onClose,
+  onAssistants,
   proxyState,
   allServices = [],
   hiddenIds = new Set(),
@@ -35,99 +32,6 @@ export default function SettingsModal({
   const [tab, setTab] = useState(location.search === '?demo=plugins' ? 'plugins' : 'connection'); // 'connection' | 'appearance' | 'services' | 'plugins' | 'ai'
   const [audioBump, setAudioBump] = useState(0); // bump on bg-audio toggle to re-render rows
 
-  // AI config state
-  const [aiProviders, setAiProviders] = useState({});
-  const [aiCfg, setAiCfg] = useState({ provider: 'groq', apiKey: '', model: '' });
-  const [aiTestStatus, setAiTestStatus] = useState(''); // '' | 'busy' | 'ok' | 'err'
-  const [aiTestMsg, setAiTestMsg] = useState('');
-  const serverControl = useLocalServer(open && aiProviders[aiCfg.provider]?.local ? aiCfg.provider : null);
-  const [routingCfg, setRoutingCfg] = useState({ enabled: false, rules: {} });
-  const [routingModels, setRoutingModels] = useState({});
-  const fetchRoutingModels = async (provider) => {
-    if (!provider || !aiProviders[provider]?.local) return;
-    setRoutingModels(prev => ({ ...prev, [provider]: { state: 'busy', models: [], error: '' } }));
-    try {
-      const res = await window.chinazes?.ai?.listLocalModels?.(provider);
-      if (res?.ok) setRoutingModels(prev => ({ ...prev, [provider]: { state: 'ok', models: res.models || [], error: '' } }));
-      else setRoutingModels(prev => ({ ...prev, [provider]: { state: 'err', models: [], error: res?.error || 'no response' } }));
-    } catch (e) {
-      setRoutingModels(prev => ({ ...prev, [provider]: { state: 'err', models: [], error: e?.message || String(e) } }));
-    }
-  };
-  const testRequest = useRef(0);
-  useEffect(() => {
-    if (!open || !window.chinazes?.ai) return;
-    (async () => {
-      try {
-        const provs = await providerCatalog();
-        setAiProviders(provs);
-        const full = await window.chinazes.ai.getConfig();
-        setAiCfg({ provider: full.provider || 'groq', apiKey: '', model: full.model || '' });
-        // Load routing config
-        const routing = await window.chinazes.ai.getRouting();
-        setRoutingCfg(routing);
-      } catch (e) { console.error(e); }
-    })();
-  }, [open]);
-  function resetAiTest() {
-    testRequest.current++;
-    setAiTestStatus('');
-    setAiTestMsg('');
-  }
-  async function persistAi(patch) {
-    resetAiTest();
-    const next = { ...aiCfg, ...patch, apiKey: '' };
-    setAiCfg(next);
-    if (aiProviders[next.provider]?.local && next.model) localStorage.setItem('chinazes:local-model:' + next.provider, next.model);
-    try {
-      const result = await window.chinazes.ai.setConfig({
-        provider: next.provider, model: next.model,
-        ...(patch.apiKey !== undefined && { apiKey: patch.apiKey })
-      });
-      setAiProviders(prev => ({...prev, [next.provider]: {...prev[next.provider], hasKey:result.hasKey, selectedModel:next.model}}));
-    } catch {
-      setAiTestStatus('err');
-      setAiTestMsg('Не удалось сохранить настройки подключения.');
-    }
-  }
-  function switchProvider(id) {
-    if (id === aiCfg.provider) return;
-    const info = aiProviders[id];
-    persistAi({ provider: id, model: info?.selectedModel || (info?.local && localStorage.getItem('chinazes:local-model:' + id)) || info?.defaultModel || '' });
-  }
-  async function testAi() {
-    const request = ++testRequest.current;
-    setAiTestStatus('busy'); setAiTestMsg('');
-    try {
-      const r = await window.chinazes.ai.chat({
-        ...aiCfg,
-        messages: [{ role: 'user', content: 'Say "ok" in one word.' }],
-      });
-      if (request !== testRequest.current) return;
-      if (!r.reply?.trim()) throw new Error('Модель вернула пустой ответ. Проверь ID модели и лимиты.');
-      setAiTestStatus('ok');
-      setAiTestMsg(`✓ ${r.reply.slice(0, 80)}`);
-    } catch (e) {
-      if (request !== testRequest.current) return;
-      setAiTestStatus('err');
-      setAiTestMsg(e.message || String(e));
-    }
-  }
-  async function persistRouting(patch) {
-    const next = { ...routingCfg, ...patch };
-    setRoutingCfg(next);
-    await window.chinazes.ai.setRouting(next);
-  }
-  function updateRoutingRule(type, patch) {
-    const rules = { ...routingCfg.rules };
-    rules[type] = { ...(rules[type] || {}), ...patch };
-    persistRouting({ rules });
-    // Auto-fetch live models if the selected provider is local
-    const newProvider = patch.provider || rules[type].provider;
-    if (newProvider && aiProviders[newProvider]?.local) {
-      fetchRoutingModels(newProvider);
-    }
-  }
   const [newSvcName, setNewSvcName] = useState('');
   const [newSvcUrl, setNewSvcUrl] = useState('');
   const [svcError, setSvcError] = useState('');
@@ -535,139 +439,13 @@ export default function SettingsModal({
               >Plugins <span className="beta-tag">beta</span></button>
               <button
                 className={`modal__seg-btn ${tab === 'ai' ? 'modal__seg-btn--active' : ''}`}
-                onClick={() => setTab('ai')}
-              >AI</button>
+                onClick={() => {onClose();onAssistants();}}
+              >Ассистенты</button>
               <button
                 className={`modal__seg-btn ${tab === 'appearance' ? 'modal__seg-btn--active' : ''}`}
                 onClick={() => setTab('appearance')}
               >Appearance</button>
             </div>
-
-            {tab === 'ai' && (
-              <section className="modal__body">
-                <p className="modal__hint">
-                  Здесь выбирается общая модель. Чтобы создать ассистента или закрепить за ним другую модель, нажми на имя вверху чата.
-                  Ключи сохраняются локально. Для ChatGPT Dot есть отдельные настройки.
-                </p>
-
-                  <details className="chez-details"><summary>Чез · ChatGPT Dot, голос, горячая клавиша и системный промпт</summary>
-                  <ChezSettings />
-                </details>
-                <h4 className="modal__subtitle">Провайдер</h4>
-                <div className="ai-providers">
-                  {Object.entries(aiProviders).map(([id, info]) => (
-                    <button
-                      key={id}
-                      className={`ai-provider ${aiCfg.provider === id ? 'ai-provider--active' : ''}`}
-                      aria-pressed={aiCfg.provider === id}
-                      onClick={() => switchProvider(id)}
-                      title={info.desc || ''}
-                    >
-                      <div className="ai-provider__name">{info.label}</div>
-                      <div className="ai-provider__model">{(aiCfg.provider === id && aiCfg.model) || info.defaultModel}</div>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="ai-provider__desc">
-                  {aiProviders[aiCfg.provider]?.vision && <span className="ai-provider__badge">Изображения</span>}
-                  {aiProviders[aiCfg.provider]?.desc}
-                </div>
-                {!aiProviders[aiCfg.provider]?.local && (
-                  <>
-                    <h4 className="modal__subtitle">{aiCfg.provider === 'gigachat' ? 'Токен доступа' : 'API-ключ'}</h4>
-                    <input
-                      type="password"
-                      className="input input--dark"
-                      placeholder={aiProviders[aiCfg.provider]?.hasKey ? 'Ключ сохранён · введи новый для замены' : aiCfg.provider === 'gigachat' ? 'Токен доступа GigaChat' : 'API-ключ провайдера'}
-                      value={aiCfg.apiKey}
-                      onChange={(e) => { resetAiTest(); setAiCfg({ ...aiCfg, apiKey: e.target.value.trim() }); }}
-                      onBlur={() => { if (aiCfg.apiKey) persistAi({ apiKey: aiCfg.apiKey }); }}
-                    />
-                    {aiProviders[aiCfg.provider]?.hasKey && (
-                      <button type="button" className="ai-chip" onClick={() => {
-                        if (window.confirm('Удалить ключ для всех ассистентов этого провайдера?')) persistAi({ apiKey: '' });
-                      }}>Удалить ключ подключения</button>
-                    )}
-                  </>
-                )}
-
-                {aiProviders[aiCfg.provider]?.local && <LocalServer control={serverControl} />}
-
-                <h4 className="modal__subtitle">Модель</h4>
-                <ModelPicker key={aiCfg.provider} info={aiProviders[aiCfg.provider] || {}}
-                  model={aiCfg.model} local={serverControl.local} onChange={model => persistAi({ model })} />
-
-                <div className="ai-test-row">
-                  <button
-                    className="btn btn--primary"
-                    onClick={testAi}
-                    disabled={aiTestStatus === 'busy' || (!aiCfg.apiKey && !aiProviders[aiCfg.provider]?.hasKey && !aiProviders[aiCfg.provider]?.local)}
-                  >
-                    {aiTestStatus === 'busy' ? 'Тестирую...' : 'Проверить подключение'}
-                  </button>
-                  {aiTestMsg && (
-                    <span className={`ai-test-msg ai-test-msg--${aiTestStatus}`}>{aiTestMsg}</span>
-                  )}
-                </div>
-
-                <hr className="modal__divider" />
-                <h4 className="modal__subtitle">Модели для разных задач</h4>
-                <p className="modal__hint">
-                  Можно назначить отдельные модели для общения, анализа кода и изображений.
-                  Если модель не выбрана, используется основная.
-                </p>
-
-                <div className="ai-routing-header">
-                  <label className="switch">
-                    <input type="checkbox" checked={!!routingCfg.enabled}
-                      onChange={(e) => persistRouting({ enabled: e.target.checked, rules: routingCfg.rules || {} })} />
-                    <span className="switch__slider" />
-                  </label>
-                  <span className="ai-routing-header__label">{routingCfg.enabled ? 'Автовыбор включён' : 'Автовыбор выключен'}</span>
-                </div>
-
-                {routingCfg.enabled && ['simple', 'reasoning', 'vision'].map(type => {
-                  const rule = routingCfg.rules?.[type] || {};
-                  const chosenProvider = rule.provider;
-                  const provInfo = aiProviders[chosenProvider] || {};
-                  return (
-                    <div key={type} className="ai-routing-rule">
-                      <h5 className="modal__subtitle ai-routing-rule__title">
-                        {type === 'simple' ? '💬 Повседневные' : type === 'reasoning' ? '🧠 Код / Анализ' : '👁 Vision'}
-                      </h5>
-
-                      <div className="ai-providers ai-providers--compact">
-                        {Object.entries(aiProviders).map(([id, info]) => (
-                          <button key={id}
-                            className={`ai-provider ai-provider--tiny ${chosenProvider === id ? 'ai-provider--active' : ''}`}
-                            onClick={() => id !== chosenProvider && updateRoutingRule(type, { provider: id, model: info.defaultModel, apiKey: '', hasKey: false })}
-                            title={info.desc || ''}
-                          >
-                            <span className="ai-provider__name">{info.label}</span>
-                          </button>
-                        ))}
-                      </div>
-
-                      {chosenProvider && (
-                        <>
-                          <ModelPicker key={chosenProvider} info={provInfo} model={rule.model}
-                            local={routingModels[chosenProvider]} onChange={model => updateRoutingRule(type, { model })} />
-
-                          {!provInfo.local && (
-                            <input type="password" className="input input--dark"
-                              placeholder={rule.hasKey ? 'Ключ сохранён' : chosenProvider === aiCfg.provider ? 'По умолчанию используется основной ключ' : 'Ключ для ' + provInfo.label}
-                              value={rule.apiKey || ''}
-                              onChange={(e) => updateRoutingRule(type, { apiKey: e.target.value.trim(), hasKey: false })}
-                            />
-                          )}
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </section>
-            )}
 
             {tab === 'plugins' && (
               <section className="modal__body">

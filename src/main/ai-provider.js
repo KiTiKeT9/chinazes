@@ -122,7 +122,22 @@ function loadRoutingConfig() {
     const raw = fs.readFileSync(routingConfigPath, 'utf8');
     const loaded = JSON.parse(raw);
     if (loaded && typeof loaded === 'object') {
-      Object.assign(ROUTING_CONFIG, loaded);
+      ROUTING_CONFIG.enabled=!!loaded.enabled;
+      for(const type of ['simple','reasoning','vision']){
+        const rule=loaded.rules?.[type];
+        if(!rule)continue;
+        let apiKey=rule.apiKey||'';
+        if(rule.encryptedKey) apiKey=safeStorage.decryptString(Buffer.from(rule.encryptedKey,'base64'));
+        ROUTING_CONFIG.rules[type]={provider:rule.provider,model:rule.model,apiKey};
+      }
+      if(Object.values(loaded.rules || {}).some(rule=>rule?.apiKey)){
+        for(const rule of Object.values(ROUTING_CONFIG.rules)){
+          if(!rule.apiKey||!PROVIDERS[rule.provider]||PROVIDERS[rule.provider].local)continue;
+          // Distinct legacy credentials remain scoped to their original rule.
+          if(connections.keyFor(rule.provider)===rule.apiKey)rule.apiKey='';
+        }
+        saveRoutingConfig();
+      }
     }
   } catch {}
 }
@@ -130,7 +145,13 @@ function loadRoutingConfig() {
 function saveRoutingConfig() {
   try {
     fs.mkdirSync(path.dirname(routingConfigPath), { recursive: true });
-    fs.writeFileSync(routingConfigPath, JSON.stringify(ROUTING_CONFIG, null, 2), 'utf8');
+    const output=JSON.parse(JSON.stringify(ROUTING_CONFIG));
+    for(const rule of Object.values(output.rules)){
+      if(rule.apiKey)rule.encryptedKey=safeStorage.encryptString(rule.apiKey).toString('base64');
+      delete rule.apiKey;
+    }
+    fs.writeFileSync(routingConfigPath+'.tmp', JSON.stringify(output,null,2),'utf8');
+    fs.renameSync(routingConfigPath+'.tmp',routingConfigPath);
   } catch (e) {
     console.error('[ai] save routing config failed:', e?.message);
   }
@@ -146,17 +167,17 @@ function getRoutingConfig() {
   return safe;
 }
 
-function getFullRoutingConfig() {
-  return JSON.parse(JSON.stringify(ROUTING_CONFIG));
-}
-
 function setRoutingConfig(patch) {
   if (patch.enabled !== undefined) ROUTING_CONFIG.enabled = !!patch.enabled;
   if (patch.rules) {
     for (const [type, rule] of Object.entries(patch.rules)) {
-      if (ROUTING_CONFIG.rules[type]) {
-        Object.assign(ROUTING_CONFIG.rules[type], rule);
+      if (!Object.hasOwn(ROUTING_CONFIG.rules,type)) continue;
+      const prev=ROUTING_CONFIG.rules[type];
+      if(rule.provider!==undefined && rule.provider!==prev.provider){
+        prev.provider=rule.provider;prev.model=null;prev.apiKey='';
       }
+      if(rule.model!==undefined)prev.model=rule.model;
+      if(typeof rule.apiKey==='string')prev.apiKey=rule.apiKey;
     }
   }
   saveRoutingConfig();
@@ -202,7 +223,7 @@ function resolveTarget(messages, provider, apiKey, model, trusted) {
   const selected = route.provider ? route.model : model;
   return {
     p,
-    key: key || (same || (trusted && provider) ? connections.keyFor(p) : ''),
+    key: key || (same || (trusted && (provider || route.provider)) ? connections.keyFor(p) : ''),
     m: selected || (same && config.model) || PROVIDERS[p]?.defaultModel,
   };
 }
@@ -218,7 +239,7 @@ async function chat({ messages, provider, apiKey, model, skipCompression }, opti
 
   if (!PROVIDERS[p]) throw new Error('Unknown AI provider: ' + p);
   if (PROVIDERS[p].local && /[:-]cloud$/i.test(m)) throw new Error('Выбери скачанную локальную модель без пометки cloud.');
-  if (!key && !PROVIDERS[p].local) throw new Error('AI API key not set. Open Settings → AI.');
+  if (!key && !PROVIDERS[p].local) throw new Error('Добавь ключ в разделе «Ассистенты → Подключения и правила».');
   if (PROVIDERS[p].local && options.trusted !== false) await localAI?.ensure(p);
   if (p === 'gemini') return chatGemini({ messages, key, model: m, options });
   return chatOpenAICompatible({ messages, key: key || 'local', model: m, provider: p, options });
@@ -343,10 +364,12 @@ async function chatGemini({ messages, key, model }) {
 
 // Streaming chat. Sends incremental tokens to the renderer via ai:stream-chunk
 // (channel keyed by request id) and a final ai:stream-done.
-async function chatStream({ requestId, messages, provider, apiKey, model, skipCompression }, sender, trusted = true) {
+async function chatStream({ requestId, messages, provider, apiKey, model, skipCompression, rule }, sender, trusted = true, signal) {
   // TokenJuice compression
   if (!skipCompression && messages) messages = compressMessages(messages);
 
+  const explicitRule = trusted && rule && Object.hasOwn(ROUTING_CONFIG.rules,rule) && getRouteForTask(rule);
+  if(explicitRule?.provider===provider && explicitRule?.apiKey)apiKey=explicitRule.apiKey;
   const { p, key, m } = resolveTarget(messages, provider, apiKey, model, trusted);
   const send = (channel, payload) => {
     try { sender.send(channel, { requestId, ...payload }); } catch {}
@@ -363,8 +386,8 @@ async function chatStream({ requestId, messages, provider, apiKey, model, skipCo
     if (PROVIDERS[p].local && trusted) await localAI?.ensure(p);
     const onChunk = chunk => send('ai:stream-chunk', chunk);
     const stats = p === 'gemini'
-      ? await streamGemini({ messages, key, model: m }, onChunk)
-      : await streamOpenAICompat({ messages, key: key || 'local', model: m, provider: p }, onChunk);
+      ? await streamGemini({ messages, key, model: m, signal }, onChunk)
+      : await streamOpenAICompat({ messages, key: key || 'local', model: m, provider: p, signal }, onChunk);
     if (PROVIDERS[p].local) stats.limit = await contextLimit(p, m);
     send('ai:stream-done', { stats });
   } catch (e) {
@@ -372,7 +395,7 @@ async function chatStream({ requestId, messages, provider, apiKey, model, skipCo
   }
 }
 
-async function streamOpenAICompat({ messages, key, model, provider }, onChunk) {
+async function streamOpenAICompat({ messages, key, model, provider, signal }, onChunk) {
   const prov = PROVIDERS[provider] || {};
   const native = provider === 'ollama';
   const url = native ? new URL('/api/chat', prov.baseUrl).href : prov.baseUrl + '/chat/completions';
@@ -380,6 +403,7 @@ async function streamOpenAICompat({ messages, key, model, provider }, onChunk) {
   const params = generationParams(provider, model, {}, true);
   const includeUsage = prov.local || provider === 'openai';
   const res = await fetch(url, {
+    signal,
     method: 'POST',
     ...(prov.local && {redirect: 'error'}),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
@@ -393,9 +417,10 @@ async function streamOpenAICompat({ messages, key, model, provider }, onChunk) {
   return readStream(res.body, { provider, messages: normalized, onChunk });
 }
 
-async function streamGemini({ messages, key, model }, onChunk) {
+async function streamGemini({ messages, key, model, signal }, onChunk) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`;
   const res = await fetch(url, {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(geminiBody(messages)),
@@ -430,6 +455,7 @@ function register() {
     });
   }
 
+  require('./assistant-work').installWork(panelOnly);
   panelOnly('ai:set-config', patch =>
     connections.update(patch.provider || getConfig().provider, patch.apiKey, true, patch.model));
   panelOnly('ai:providers', () => connections.catalog());
@@ -445,10 +471,21 @@ function register() {
     throw Error('Неизвестная команда сервера');
   });
   ipcMain.handle('ai:chat',         (e, args) => chat(args || {}, {trusted: trustedPanel(e)}));
-  ipcMain.on('ai:chat-stream', (e, args) => chatStream(args || {}, e.sender, trustedPanel(e)));
+  const streams=new Map();
+  ipcMain.on('ai:cancel', (e,id)=>streams.get(e.sender.id+'/'+id)?.abort());
+  ipcMain.on('ai:chat-stream', (e,args)=>{
+    const key=e.sender.id+'/'+args?.requestId;
+    const ctrl=new AbortController();
+    const stop=()=>ctrl.abort();
+    streams.set(key,ctrl);
+    e.sender.once('destroyed',stop);
+    chatStream(args || {},e.sender,trustedPanel(e),ctrl.signal).finally(()=>{
+      streams.delete(key);
+      e.sender.removeListener('destroyed',stop);
+    });
+  });
   ipcMain.handle('ai:get-routing',  ()      => getRoutingConfig());
-  ipcMain.handle('ai:get-routing-full', ()  => getFullRoutingConfig());
-  ipcMain.handle('ai:set-routing',  (_e, p) => setRoutingConfig(p));
+  panelOnly('ai:set-routing', setRoutingConfig);
 }
 
-module.exports = { init, register, startLocalServers, buildTools, chat, chatStream, toolRegistry, classifyTask, getProviderConfig, ROUTING_CONFIG, getRoutingConfig, getFullRoutingConfig, setRoutingConfig };
+module.exports = { init, register, startLocalServers, buildTools, chat, chatStream, toolRegistry, classifyTask, getProviderConfig, ROUTING_CONFIG, getRoutingConfig, setRoutingConfig };

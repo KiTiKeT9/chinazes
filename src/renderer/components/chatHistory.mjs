@@ -42,6 +42,6 @@ export function findThreads(rows, term = '') {
 export function transcript(title, assistant, messages) {
   return [
     title,
-    ...messages.map((m) => (m.role === 'user' ? 'Вы' : m.dot ? 'Dot' : assistant) + '\n' + messageText(m)),
+    ...messages.map((m) => (m.role === 'user' ? 'Вы' : m.dot ? 'Dot' : m.author || assistant) + '\n' + messageText(m)),
   ].join('\n\n');
 }
