@@ -34,7 +34,8 @@ function saveIndex() {
   try {
     const data = JSON.stringify({ index, categories }, null, 2);
     fs.writeFileSync(indexPath, data, 'utf8');
-  } catch (e) { console.error('[notes] saveIndex failed:', e?.message); }
+    return true;
+  } catch (e) { console.error('[notes] saveIndex failed:', e?.message); return false; }
 }
 
 function detectType(mime, name) {
@@ -136,7 +137,10 @@ function add({ type, mime, name, dataBase64, text, label, category }) {
   }
   if (category) entry.category = category;
   index.unshift(entry);
-  saveIndex();
+  if (!saveIndex()) {
+    index.shift();
+    throw new Error('Не удалось записать заметку на диск.');
+  }
   return publicNote(entry);
 }
 

@@ -42,6 +42,11 @@ export default function NotesPanel({ open, onClose }) {
   }, []);
 
   useEffect(() => { if (open) reload(); }, [open, reload]);
+  useEffect(() => {
+    if (!open) return;
+    window.addEventListener('chinazes:notes-changed', reload);
+    return () => window.removeEventListener('chinazes:notes-changed', reload);
+  }, [open, reload]);
 
   useEffect(() => {
     if (!window.chinazes?.notes?.onDownloadProgress) return;

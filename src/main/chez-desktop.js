@@ -50,6 +50,27 @@ function installChez(getMain, dot = createDot(require('electron'))) {
       return callback(e.sender, ...args);
     });
   }
+  // Only the trusted companion can request the main window's visible panels.
+  const hubRequests = new Map();
+  handle('hub-request', (sender, data) => {
+    const main = getMain()?.webContents;
+    if (sender !== companion?.webContents || !panels.has(sender) || !main || main.isDestroyed() ||
+        !trusted(main) || hubRequests.size >= 5) return { error: 'Главное окно недоступно.' };
+    const key = require('node:crypto').randomUUID();
+    return new Promise(resolve => {
+      const timeout = setTimeout(() => finish({ error: 'Главное окно не ответило.' }), 12000);
+      function finish(result) {
+        clearTimeout(timeout);
+        hubRequests.delete(key);
+        resolve(result);
+      }
+      hubRequests.set(key, finish);
+      main.send('chez:hub-request', { key, data });
+    });
+  });
+  handle('hub-result', (sender, key, result) => {
+    if (sender === getMain()?.webContents) hubRequests.get(key)?.(result);
+  });
   app.whenReady().then(() => dot.configure('resume'));
   app.on('before-quit', dot.stop);
   handle('quick-start', () => dot.configure('quick'));

@@ -12,6 +12,8 @@ import UpdateToast from './components/UpdateToast.jsx';
 import ScreenSharePicker from './components/ScreenSharePicker.jsx';
 import DownloadToast from './components/DownloadToast.jsx';
 import AIChatPanel from './components/AIChatPanel.jsx';
+import { useAssistantHub } from './components/assistantHub.js';
+import AssistantTimers from './components/AssistantTimers.jsx';
 import AppsLauncher from './components/AppsLauncher.jsx';
 import CoBrowse from './components/CoBrowse.jsx';
 import AIriIntegration from './components/AIriIntegration.jsx';
@@ -154,6 +156,8 @@ export default function App() {
   }, []);
 
   const webviewRefs = useRef({});
+  const assistantHub = useAssistantHub({ panes, focus, axis, ratio: splitRatio, applyLayout, setFocus,
+    views: webviewRefs, services: sidebarServices, dispatch, detached });
   const dragRef = useRef(null);
 
   useEffect(() => {
@@ -502,7 +506,8 @@ export default function App() {
         onRemoveCustom={onRemoveCustom}
       />
       <NotesPanel open={notesOpen} onClose={() => setNotesOpen(false)} />
-      <AIChatPanel onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
+      <AssistantTimers />
+      <AIChatPanel hub={assistantHub} onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
       <AppsLauncher open={appsOpen} onClose={() => setAppsOpen(false)} />
       <CoBrowse open={coBrowseOpen} onClose={() => setCoBrowseOpen(false)} getActiveWebview={getActiveWebview} />
       <UpdateToast />

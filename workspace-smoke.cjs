@@ -36,7 +36,8 @@ app
     const { PROVIDERS } = require('./src/main/ai-models');
     ai.init();
     ai.register();
-    ipcMain.handle('chez:preferences', () => null);
+    const testContext = process.argv.includes('--context');
+    if (!testContext) ipcMain.handle('chez:preferences', () => null);
     const win = new BrowserWindow({
       width: 1120,
       height: 720,
@@ -47,6 +48,7 @@ app
         preload: path.resolve('src/main/preload.js'),
       },
     });
+    const chez = testContext && require('./src/main/chez-desktop').installChez(() => win);
     const run = (script) => win.webContents.executeJavaScript(script);
     const capture = async (name) => {
       if (!process.env.CHINAZES_CAPTURE) return;
@@ -108,6 +110,11 @@ app
       return;
     }
     await wait(3800);
+    if (testContext) {
+      await require('./context-scenarios.cjs')({win,run,click,guest,check,capture,query,ids,vk,yt,chez});
+      app.exit(0);
+      return;
+    }
     await check('document.querySelectorAll("webview").length', 1);
     assert.equal(await guest(vk, 'location.pathname'), '/vk');
     await guest(vk, 'document.querySelector("textarea").value="draft"');

@@ -28,7 +28,7 @@ function timeAgo(ts) {
 }
 
 export default function NotificationsBell({ onOpenService, services }) {
-  const { dnd } = useHub();
+  const { dnd, dndUntil, timerAt } = useHub();
   const [settings, setSettings] = useState(false);
   const [filter, setFilter] = useState('');
   const [items, setItems] = useState(loadHistory);
@@ -181,9 +181,21 @@ export default function NotificationsBell({ onOpenService, services }) {
             )}
           </div>
           <label className="hub-setting alert-dnd">
-            Не беспокоить
-            <input type="checkbox" checked={dnd} onChange={(e) => updateHub({ dnd: e.target.checked })} />
+            Не беспокоить {dnd && dndUntil > 0 ? 'до ' + new Date(dndUntil).toLocaleTimeString('ru') : ''}
+            <input
+              type="checkbox"
+              checked={dnd}
+              onChange={(e) => updateHub({ dnd: e.target.checked, dndUntil: 0 })}
+            />
           </label>
+          {timerAt > 0 && (
+            <div className="hub-setting">
+              Таймер до {new Date(timerAt).toLocaleTimeString('ru')}
+              <button className="ai-chip" onClick={() => updateHub({ timerAt: 0 })}>
+                Остановить таймер
+              </button>
+            </div>
+          )}
           {settings ? (
             <div className="notif-popup__list alert-sources">
               <p className="hub-help">

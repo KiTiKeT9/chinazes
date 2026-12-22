@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('chinazes', {
     status: () => ipcRenderer.invoke('plugins:status'),
   },
   chez: {
+    hubRequest: data => ipcRenderer.invoke('chez:hub-request', data),
+    onHubRequest: cb => subscribeChez('hub-request', cb),
+    hubResult: (key, result) => ipcRenderer.invoke('chez:hub-result', key, result),
     startQuick: () => ipcRenderer.invoke('chez:quick-start'),
     startNgrok: token => ipcRenderer.invoke('chez:ngrok-start',token),
     ngrokSite: () => ipcRenderer.invoke('chez:ngrok-site'),

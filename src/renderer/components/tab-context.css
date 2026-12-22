@@ -1,0 +1,141 @@
+.as-manager.ctx {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+.ctx > * {
+  flex: none;
+}
+.ctx h3,
+.ctx p,
+.ctx-steps {
+  margin: 0;
+}
+.ctx-head,
+.ctx-source,
+.as-alarm {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ctx-head {
+  justify-content: space-between;
+}
+.ctx-source {
+  text-align: left;
+  padding: 12px;
+  cursor: pointer;
+  background: #ffffff05;
+  border: 1px solid #ffffff20;
+  color: inherit;
+  border-radius: 14px;
+  font: inherit;
+}
+.ctx-source span:first-child {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border: 1px solid #ffffff35;
+  border-radius: 7px;
+}
+.ctx-source[aria-pressed='true'],
+.ctx .ai-chip[aria-pressed='true'] {
+  background: #f4947c16;
+  border-color: #fb9e86a8;
+}
+.ctx-source[aria-pressed='true'] span:first-child {
+  background: #fa9a87;
+  color: #251620;
+}
+.ctx-source em,
+.ctx p {
+  display: block;
+  color: #ccc3d3;
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.5;
+}
+.ctx .chez-source {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ctx .ai-chip {
+  font-size: 12px;
+  padding: 7px 10px;
+}
+.ctx .ctx-read {
+  color: #ffb9a7;
+  font-weight: 600;
+  border-radius: 12px;
+  padding: 10px;
+}
+.ctx label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ctx,
+.ctx-steps li {
+  overflow-wrap: anywhere;
+}
+.ctx img,
+.ctx label textarea {
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+  margin-top: 6px;
+}
+.ctx textarea {
+  background: #0d0c13;
+  border: 1px solid #ffffff26;
+  font:
+    14px/1.45 'Segoe UI',
+    sans-serif;
+  color: inherit;
+  resize: vertical;
+  user-select: text;
+  padding: 10px;
+  border-radius: 10px;
+}
+.ctx textarea:focus {
+  outline: 2px solid #fa97876b;
+  outline-offset: 1px;
+}
+.ctx-steps {
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.ctx-steps li {
+  counter-increment: step;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid #ffffff14;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.ctx-steps li:before {
+  content: counter(step);
+  background: #f998801e;
+  color: #ffb099;
+  border-radius: 10px;
+  text-align: center;
+  line-height: 27px;
+  flex: 0 0 27px;
+}
+.as-alarm {
+  position: fixed;
+  z-index: 99999;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 14px 22px;
+  border: 1px solid #feac9860;
+  border-radius: 16px;
+  background: #251d26;
+  color: #ffe0d8;
+  box-shadow: 0 10px 30px #0006;
+}
