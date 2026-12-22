@@ -1,9 +1,13 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { rig } from './chezRig.js';
+import { dress, orbit } from './orbit.js';
+import { defaults } from './character.mjs';
 import url from '../chez.glb?url';
 
 export function mount(canvas, state, fail) {
+  const config = state.current.character || defaults;
+  const extra = config.model !== 'orbit' && config.accessory !== 'none' ? 0.072 : 0;
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new T.Scene();
@@ -15,9 +19,9 @@ export function mount(canvas, state, fail) {
   const observer = new ResizeObserver(() => {
     const { clientWidth: w, clientHeight: h } = canvas;
     if (!w || !h) return;
-    camera.top = state.current.walking ? 0.97 : 0.91;
+    camera.top = state.current.walking ? 0.97 : 0.91 + extra / 2;
     camera.bottom = -camera.top;
-    camera.position.y = state.current.walking ? 0.942 : 1.78 - 0.895 / camera.zoom;
+    camera.position.y = state.current.walking ? 0.942 : 1.78 + extra - (0.895 + extra / 2) / camera.zoom;
     camera.right = (camera.top * w) / h;
     camera.left = -camera.right;
     camera.updateProjectionMatrix();
@@ -73,31 +77,35 @@ export function mount(canvas, state, fail) {
       m.material?.dispose();
     });
   }
-  new GLTFLoader().load(
-    url,
-    ({ scene: avatar }) => {
-      if (dead) return dispose(avatar);
-      model = avatar;
-      scene.add(model);
-      body = rig(model);
-      state.current.onReady?.();
-      renderer.setAnimationLoop((ms) => {
-        if (ms - last < 14) return;
-        const dt = Math.min(0.07, (ms - last) / 1000);
-        last = ms;
-        yaw = T.MathUtils.damp(yaw, spin, drag === null ? 14 : 28, dt);
-        if (Math.abs(camera.zoom - targetZoom) > 0.0001) {
-          camera.zoom = T.MathUtils.damp(camera.zoom, targetZoom, 13, dt);
-          camera.position.y = 1.78 - 0.895 / camera.zoom;
-          camera.updateProjectionMatrix();
-        }
-        body.animate(ms / 1000, state.current, look, yaw);
-        renderer.render(scene, camera);
-      });
-    },
-    undefined,
-    fail,
-  );
+  function loaded(avatar, bot) {
+    if (dead) return dispose(avatar);
+    model = avatar;
+    scene.add(model);
+    body = bot || rig(model);
+    if (bot) {
+      const tone = { night: 0x7170ae, mint: 0x89ebce }[config.outfit];
+      if (tone) bot.hull.material.color.setHex(tone);
+    }
+    dress(model, bot?.head || model.getObjectByName('Head'), config, !!bot);
+    state.current.onReady?.();
+    renderer.setAnimationLoop((ms) => {
+      if (ms - last < 14) return;
+      const dt = Math.min(0.07, (ms - last) / 1000);
+      last = ms;
+      yaw = T.MathUtils.damp(yaw, spin, drag === null ? 14 : 28, dt);
+      if (Math.abs(camera.zoom - targetZoom) > 0.0001) {
+        camera.zoom = T.MathUtils.damp(camera.zoom, targetZoom, 13, dt);
+        camera.position.y = 1.78 + extra - (0.895 + extra / 2) / camera.zoom;
+        camera.updateProjectionMatrix();
+      }
+      body.animate(ms / 1000, state.current, look, yaw);
+      renderer.render(scene, camera);
+    });
+  }
+  if (config.model === 'orbit') {
+    const bot = orbit();
+    loaded(bot.model, bot);
+  } else new GLTFLoader().load(url, ({ scene }) => loaded(scene), undefined, fail);
   return () => {
     dead = true;
     canvas.onpointerdown =

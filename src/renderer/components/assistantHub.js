@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { useAudio } from '../audio.js';
+import { stepSkills, parseRecipe } from './studioPolicy.mjs';
 import { getHub, updateHub } from '../hub.js';
 import { serviceOf } from '../panes.js';
 import { layoutFor, planActions } from './assistantActions.mjs';
@@ -126,6 +128,21 @@ async function apply(steps, state) {
 }
 
 export function useAssistantHub(state) {
+  const { playing, calls } = useAudio();
+  const signals = useRef(null);
+  useEffect(() => {
+    const channel = new BroadcastChannel('chinazes:character');
+    signals.current = channel;
+    return () => channel.close();
+  }, []);
+  const appKey = [state.panes.left, state.panes.right].filter(Boolean).map(serviceOf).join(',');
+  useEffect(() => {
+    if (appKey) signals.current.postMessage('apps');
+  }, [appKey]);
+  const music = playing.length > 0 && !calls.length;
+  useEffect(() => {
+    if (music) signals.current.postMessage('music');
+  }, [music]);
   const current = useRef(state);
   current.current = state;
   const pending = useRef(new Map());
@@ -140,6 +157,27 @@ export function useAssistantHub(state) {
       );
       if (chosen.some((v) => !v)) throw Error('Вкладка изменилась. Обнови список.');
       return Promise.all(chosen.map((v) => capture(v, mode, current)));
+    }
+    if (type === 'scenario') {
+      const recipe = parseRecipe(text);
+      let panes = state.panes,
+        axis = state.axis,
+        actions = 0;
+      return recipe.steps.map((line) => {
+        const steps = planActions(line, state.services, launch);
+        if (!steps?.length) throw Error('В сценарии можно открывать только включённые вкладки.');
+        actions += steps.length;
+        if (actions > 8) throw Error('В сценарии допускается до восьми действий суммарно.');
+        const layout = layoutFor(panes, steps, axis, serviceOf);
+        panes = { ...panes, left: layout.slots[0], right: layout.slots[1] };
+        axis = layout.axis;
+        return {
+          line,
+          labels: steps.map((s) => s.label),
+          required: stepSkills(steps),
+          spec: JSON.stringify(steps),
+        };
+      });
     }
     if (type === 'plan') {
       const steps = planActions(text, state.services, launch);
@@ -159,7 +197,7 @@ export function useAssistantHub(state) {
         timerAt: getHub().timerAt,
         expires: Date.now() + 120000,
       });
-      return { token: key, labels };
+      return { token: key, labels, required: stepSkills(steps), spec: JSON.stringify(steps) };
     }
     if (type === 'apply') {
       const plan = pending.current.get(client);

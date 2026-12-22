@@ -7,7 +7,7 @@ const { gunzipSync } = require('node:zlib');
 const yaml = require('js-yaml');
 const asar = require('@electron/asar');
 const {version, build} = require('../package.json');
-const root = path.resolve(__dirname, '../release');
+const root = process.argv[2]?path.resolve(process.argv[2]):path.resolve(__dirname, '../release');
 const resources = path.join(root, 'win-unpacked/resources');
 const load = file => yaml.load(fs.readFileSync(file,'utf8'));
 const manifest = load(path.join(root,'latest.yml'));

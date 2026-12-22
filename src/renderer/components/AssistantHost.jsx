@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { listProfiles, removeProfile, selectionKey, storeProfile, updates } from './assistantStore.js';
 import { read } from '../hub.js';
+import { logKey } from './studioLog.js';
 
 export default function AssistantHost({ children, open, onClose, desktop }) {
   const [rows, setRows] = useState([]);
@@ -61,6 +62,12 @@ export default function AssistantHost({ children, open, onClose, desktop }) {
     setRows((all) => all.filter((p) => p.id !== profile.id));
     if (selected === profile.id) select('chez');
     localStorage.removeItem('chez:voice:' + profile.id);
+    localStorage.removeItem('chez:3d:' + profile.id);
+    for (const space of read('chinazes:workspaces', [])) {
+      const key = 'chinazes:space-profile:' + space.id;
+      if (localStorage.getItem(key) === profile.id) localStorage.removeItem(key);
+    }
+    localStorage.removeItem(logKey(profile.id));
   }
   if (error && open)
     return (

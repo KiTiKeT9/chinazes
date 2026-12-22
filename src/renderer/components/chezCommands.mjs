@@ -52,7 +52,7 @@ export async function command(text, api, animate, launch = true) {
   return (await api.apps.launch(matches[0].id)) ? 'Запускаю ' + target : 'Не удалось запустить приложение.';
 }
 
-export function buildMessages(system, history, text, images, device = false) {
+export function buildMessages(system, history, text, images, device = false, vision = true) {
   const parts = text ? [{ type: 'text', text }] : [];
   for (const image of images) parts.push({ type: 'image_url', image_url: { url: image.base64 } });
   const user = { role: 'user', content: images.length ? parts : text };
@@ -60,6 +60,7 @@ export function buildMessages(system, history, text, images, device = false) {
     { role: 'system', content: system },
     ...history
       .filter((m) => !m.local && !m.dot && (!m.device || device) && m.content)
+      .filter((m) => vision || typeof m.content === 'string')
       .slice(-24)
       .map(({ role, content }) => ({ role, content })),
     user,

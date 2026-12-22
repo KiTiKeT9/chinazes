@@ -69,13 +69,16 @@ export function rig(model) {
     const dt = Math.min(0.07, Math.max(0, t - previous));
     previous = t;
     const { pose = {}, reaction, listening, busy, walking } = state;
-    const jaw = face(t, dt);
     const age = reaction ? Math.max(0, t - reaction.start) : 0;
     const blend = (key, value, speed = 11) => (blends[key] = damp(blends[key] || 0, value, speed, dt));
     const envelope = reaction
       ? smoothstep(age, 0, 0.37) * (1 - smoothstep(age, reaction.duration - 0.42, reaction.duration))
       : 0;
     const action = (name) => blend(name, reaction?.name === name ? envelope : 0, 18);
+    const sleep = action('sleep'),
+      joy = action('joy'),
+      curious = action('curious');
+    const jaw = face(t, dt, sleep);
     const wave = action('wave'),
       bow = action('bow'),
       dance = action('dance');
@@ -101,11 +104,16 @@ export function rig(model) {
     torso.position.y = 0.995 + 0.0025 * breathe;
     torso.rotation.y = 0.048 * swing + 0.17 * dance * sin(age * 5.5 - 0.22);
     torso.rotation.z = 0.017 * sin(stride) * amplitude + 0.083 * dance * sway + held * 0.052 * sin(t * 5);
-    torso.rotation.x = 0.25 * bow + 0.03 * amplitude - 0.004 * breathe + 0.9 * squat;
+    torso.rotation.x = 0.25 * bow + 0.03 * amplitude - 0.004 * breathe + 0.9 * squat + 0.085 * sleep;
     head.rotation.y = damp(head.rotation.y, 0.17 * look - 0.18 * facing - 0.032 * swing, 7, dt);
     head.rotation.z = damp(
       head.rotation.z,
-      0.025 * sin(t * 1.6) + listeningTilt + wave * 0.12 + dance * 0.095 * sin(age * 5.5 - 0.38),
+      0.025 * sin(t * 1.6) +
+        listeningTilt +
+        wave * 0.12 +
+        dance * 0.095 * sin(age * 5.5 - 0.38) +
+        0.23 * curious +
+        0.12 * sleep,
       11,
       dt
     );
@@ -114,7 +122,9 @@ export function rig(model) {
       0.064 * jaw +
         thought * sin(t * 2.3) +
         0.014 * cos(t * 2) +
-        0.18 * bow -
+        0.18 * bow +
+        0.29 * sleep -
+        0.08 * joy -
         0.019 * amplitude * cos(2 * stride - 0.25),
       12,
       dt
@@ -131,9 +141,7 @@ export function rig(model) {
         0.736 - drop - lift + Math.min(0, bounce) - 0.008 * dance * (1 - cos(age * 11)) - 0.04 * flight;
       const a = 0.313,
         b = 0.425;
-      const knee = Math.acos(
-        T.MathUtils.clamp((reach * reach + y * y - a * a - b * b) / (2 * a * b), -1, 1)
-      );
+      const knee = Math.acos(T.MathUtils.clamp((reach * reach + y * y - a * a - b * b) / (2 * a * b), -1, 1));
       const hip = -Math.atan2(reach, y) - Math.atan2(b * sin(knee), a + b * cos(knee));
       leg.upper.rotation.x = hip;
       leg.lower.rotation.x = knee;
@@ -144,8 +152,15 @@ export function rig(model) {
         0.215 * side * cos(stride - 0.13) * amplitude - 0.29 * bow - 0.35 * flight - 0.025 * breathe;
       arm.lower.rotation.x = -0.088 * amplitude - 0.075 - 0.035 * sin(t * 2.1) - 0.18 * greeting;
       arm.upper.rotation.z =
-        side * (0.015 + 0.98 * greeting + 0.45 * flight + 0.25 * held + dance * (0.7 + 0.3 * sway * side));
-      arm.lower.rotation.z = side * (greeting * (1.56 + 0.31 * beat) + 0.26 * flight + 0.4 * dance);
+        side *
+        (0.015 +
+          0.98 * greeting +
+          0.45 * flight +
+          0.25 * held +
+          joy * 1.26 +
+          dance * (0.7 + 0.3 * sway * side));
+      arm.lower.rotation.z =
+        side * (greeting * (1.56 + 0.31 * beat) + 0.26 * flight + 0.4 * dance + joy * 0.91);
       arm.tip.rotation.z =
         side * (0.24 * greeting * sin(age * 9.2 - 0.53) + 0.16 * dance * sin(age * 5.5 - 0.45));
       strap.rotation.x = damp(strap.rotation.x, side * swing * 0.23 + 0.18 * flight - 0.21 * bow, 9, dt);

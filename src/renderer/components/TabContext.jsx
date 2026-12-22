@@ -8,7 +8,7 @@ const tasks = [
   ['Сравнение', 'Сравни две страницы. Укажи сходства и различия, приведи аргументы из каждой.'],
 ];
 
-export default function TabContext({ hub, send, model, initial, close }) {
+export default function TabContext({ hub, send, model, initial, close, translate = true }) {
   const [tabs, setTabs] = useState([]);
   const [selected, choose] = useState([]);
   const [mode, setMode] = useState('text');
@@ -133,23 +133,26 @@ export default function TabContext({ hub, send, model, initial, close }) {
         </label>
       ))}
       <div className="as-tools">
-        {tasks.map(([label, prompt], i) => (
-          <button
-            key={label}
-            className="ai-chip"
-            aria-pressed={question === prompt}
-            onClick={() => {
-              ask(prompt);
-              if (i === 3 && selected.length !== 2) {
-                reset();
-                choose(tabs);
-              }
-            }}
-            disabled={loading || (i === 3 && tabs.length < 2)}
-          >
-            {label}
-          </button>
-        ))}
+        {tasks.map(
+          ([label, prompt], i) =>
+            (i !== 1 || translate) && (
+              <button
+                key={label}
+                className="ai-chip"
+                aria-pressed={question === prompt}
+                onClick={() => {
+                  ask(prompt);
+                  if (i === 3 && selected.length !== 2) {
+                    reset();
+                    choose(tabs);
+                  }
+                }}
+                disabled={loading || (i === 3 && tabs.length < 2)}
+              >
+                {label}
+              </button>
+            ),
+        )}
       </div>
       <textarea
         aria-label="Вопрос по вкладкам"

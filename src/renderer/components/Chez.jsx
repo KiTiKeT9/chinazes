@@ -22,7 +22,7 @@ export function useAvatar(three, values) {
       disposed = true;
       release?.();
     };
-  }, [three]);
+  }, [three, values.character?.model, values.character?.outfit, values.character?.accessory]);
   return canvas;
 }
 
@@ -44,13 +44,15 @@ function Portrait() {
   return <div ref={portrait} className="chez-face" style={{ backgroundImage: 'url(' + sheet + ')' }} />;
 }
 
-export default function Chez({ speaking, busy, listening, desktop }) {
+export const modelKey = (id) => (id === 'chez' ? 'chez:3d' : 'chez:3d:' + id);
+export default function Chez({ speaking, busy, listening, desktop, character, profileId = 'chez' }) {
   const [three, setThree] = useState(
-    () => location.search === '?portrait=1' || localStorage.getItem('chez:3d') === 'yes'
+    () => location.search === '?portrait=1' || localStorage.getItem(modelKey(profileId)) === 'yes'
   );
   const [failed, setFailed] = useState(false);
   const [reaction, setReaction] = useState(null);
   const canvas = useAvatar(three, {
+    character,
     speaking,
     busy,
     listening,
@@ -61,15 +63,15 @@ export default function Chez({ speaking, busy, listening, desktop }) {
     },
   });
   useEffect(() => {
-    localStorage.setItem('chez:3d', three ? 'yes' : 'no');
-  }, [three]);
+    localStorage.setItem(modelKey(profileId), three ? 'yes' : 'no');
+  }, [three, profileId]);
   return (
     <section className="chez">
       {three ? (
         <canvas
           ref={canvas}
           title="Потяни, чтобы повернуть. Колесо — масштаб. Двойной щелчок — портрет или полный рост."
-          aria-label="Чез в 3D"
+          aria-label={character?.model === 'orbit' ? 'Орби в 3D' : 'Чез в 3D'}
         />
       ) : (
         <Portrait />

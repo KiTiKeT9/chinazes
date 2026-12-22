@@ -2,6 +2,10 @@
 // Isolated partitions and fixture pages, no user accounts or real notifications.
 const { app, BrowserWindow, session, ipcMain } = require('electron');
 const path = require('node:path');
+const root = process.argv.includes('--packaged')
+  ? path.join(__dirname, 'release', require('./package.json').version, 'win-unpacked', 'resources', 'app.asar')
+  : __dirname;
+const asset = name => path.join(root, name);
 const assert = require('node:assert/strict');
 const wait = require('node:timers/promises').setTimeout;
 app.setPath('userData', require('node:fs').mkdtempSync(path.join(app.getPath('temp'), 'workspace-test-')));
@@ -19,7 +23,7 @@ app
       const ses = session.fromPartition('persist:' + id);
       ses.setPermissionCheckHandler(() => false);
       ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-      ses.setPreloads([path.resolve('src/main/webview-preload.js')]);
+      ses.setPreloads([asset('src/main/webview-preload.js')]);
     }
     for (const channel of [
       'plugins:status',
@@ -32,8 +36,8 @@ app
       'zapret-panel:status',
     ])
       ipcMain.handle(channel, () => (channel === 'app:get-version' ? require('./package.json').version : {}));
-    const ai = require('./src/main/ai-provider');
-    const { PROVIDERS } = require('./src/main/ai-models');
+    const ai = require(asset('src/main/ai-provider.js'));
+    const { PROVIDERS } = require(asset('src/main/ai-models.js'));
     ai.init();
     ai.register();
     const testContext = process.argv.includes('--context');
@@ -45,10 +49,10 @@ app
       webPreferences: {
         webviewTag: true,
         backgroundThrottling: false,
-        preload: path.resolve('src/main/preload.js'),
+        preload: asset('src/main/preload.js'),
       },
     });
-    const chez = testContext && require('./src/main/chez-desktop').installChez(() => win);
+    const chez = testContext && require(asset('src/main/chez-desktop.js')).installChez(() => win);
     const run = (script) => win.webContents.executeJavaScript(script);
     const capture = async (name) => {
       if (!process.env.CHINAZES_CAPTURE) return;
@@ -83,7 +87,7 @@ app
     const ids = '[...document.querySelectorAll("webview")].map(w=>w.getWebContentsId())';
     const base = 'http://m.vk.com:' + server.address().port;
     const local = base.replace('m.vk.com', '127.0.0.1');
-    await win.loadFile('dist/index.html');
+    await win.loadFile(asset('dist/index.html'));
     await run(
       'Object.entries(' +
         JSON.stringify({
@@ -101,9 +105,9 @@ app
         }) +
         ').forEach(([k,v])=>localStorage.setItem(k,v))',
     );
-    await win.loadFile('dist/index.html');
+    await win.loadFile(asset('dist/index.html'));
     if(process.env.CHINAZES_HUB_ONLY || process.argv.includes('--hub')){
-      require('./src/main/panels')(()=>win,false);
+      require(asset('src/main/panels.js'))(()=>win,false);
       await wait(3400);
       await require('./hub-scenarios.cjs')({win,run,click,guest,check,capture,query,ids,vk,tt,yt,base,local,badge,track});
       app.exit(0);
@@ -111,7 +115,7 @@ app
     }
     await wait(3800);
     if (testContext) {
-      await require('./context-scenarios.cjs')({win,run,click,guest,check,capture,query,ids,vk,yt,chez});
+      await require('./context-scenarios.cjs')({win,run,click,guest,check,capture,query,ids,vk,yt,chez,asset});
       app.exit(0);
       return;
     }

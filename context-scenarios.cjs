@@ -2,9 +2,9 @@ const assert = require('node:assert/strict');
 const { app, ipcMain } = require('electron');
 const wait = require('node:timers/promises').setTimeout;
 
-module.exports = async function ({ run, click, guest, check, capture, query: q, ids, vk, yt, chez }) {
+module.exports = async function ({ run, click, guest, check, capture, query: q, ids, vk, yt, chez,asset }) {
   const requests = [];
-  const notes = require('./src/main/notes');
+  const notes = require(asset('src/main/notes.js'));
   notes.init();
   notes.register();
   ipcMain.removeAllListeners('ai:chat-stream');
@@ -45,6 +45,7 @@ module.exports = async function ({ run, click, guest, check, capture, query: q, 
   await guest(yt, 'document.body.insertAdjacentHTML("beforeend","<p>Вторая панель</p>");void 0');
   await click('[aria-label="AI Chat"]');
   await ready();
+  if(process.argv.includes('--studio'))return require('./studio-smoke.cjs')({run,click,check,capture,q,fill,send,requests,prefs,ready,exists,chez});
   await send('Запомни, что секретный факт');
   await ready();
   await capture('ctx-chat');

@@ -41,7 +41,7 @@ jobs:
           npm run setup:quick
 
       - name: Run unit tests
-        run: node --test dot.test.cjs quick.test.cjs chez.test.mjs context.test.mjs voice.test.mjs
+        run: node --test dot.test.cjs quick.test.cjs chez.test.mjs context.test.mjs voice.test.mjs studio.test.mjs
 
       - name: Build and check Windows release
         shell: pwsh

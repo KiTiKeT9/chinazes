@@ -249,7 +249,7 @@ function installChez(getMain, dot = createDot(require('electron'))) {
   }
   handle('walk', (sender, enabled) => {
     if (sender !== companion?.webContents) return;
-    if (enabled && !walker) walker = startWalk(companion);
+    if (enabled && !walker) walker = startWalk(companion,getMain);
     if (!enabled) {
       walker?.stop();
       walker = null;

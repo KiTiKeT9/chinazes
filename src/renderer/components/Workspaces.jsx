@@ -77,10 +77,15 @@ export function useWorkspaces({ panes, dispatch, services, ratio, axis, applyLay
     applyLayout(item.axis, item.ratio);
     updateHub({ mixer: { ...getHub().mixer, ...item.mixer } });
     dispatch({ type: 'workspace', slots });
+    localStorage.setItem('chinazes:space-current',item.id);
+    window.dispatchEvent(new Event('chinazes:space'));
     return true;
   }
   function remove(item) {
     if (!write(items.filter((v) => v.id !== item.id))) return;
+    localStorage.removeItem('chinazes:space-profile:'+item.id);
+    if(localStorage.getItem('chinazes:space-current')===item.id)localStorage.removeItem('chinazes:space-current');
+    window.dispatchEvent(new Event('chinazes:space'));
     for (const e of item.entries)
       if (!panes.mounted.includes(scoped(e, item.id)))
         localStorage.removeItem(storage(scoped(e, item.id), e.tabbed));

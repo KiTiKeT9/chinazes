@@ -10,7 +10,7 @@ function fit(area, box) {
 }
 
 // A small moving window leaves the rest of the desktop clickable.
-function startWalk(win) {
+function startWalk(win, getMain) {
   const prior = { ...win.getBounds(), width: 410 };
   let area = screen.getDisplayMatching(prior).workArea;
   prior.height = Math.min(690, area.height);
@@ -26,7 +26,9 @@ function startWalk(win) {
     paused = false,
     drag = null,
     ignored = false;
-  let velocity = 0;
+  let velocity = 0,
+    ledge = false,
+    onLedge = false;
   let waitUntil = Date.now() + 1200,
     nextRest = Date.now() + 8800;
   let last = Date.now(),
@@ -61,6 +63,30 @@ function startWalk(win) {
       x = box.x;
       win.setBounds(box);
     }
+    let left = area.x,
+      right = area.x + area.width - box.width;
+    if (!drag && (ledge || onLedge)) {
+      const main = ledge && getMain?.();
+      const bounds =
+        main && !main.isDestroyed() && main.isVisible() && !main.isMinimized() && main.getBounds();
+      const low = bounds && Math.max(left, bounds.x - box.width / 2 + 40);
+      const high = bounds && Math.min(right, bounds.x + bounds.width - box.width / 2 - 40);
+      const usable =
+        !!bounds && high > low && bounds.y >= area.y + box.height - 6 && bounds.y < area.y + area.height;
+      if (usable || onLedge) {
+        if (usable) {
+          left = low;
+          right = high;
+        }
+        const y = usable ? bounds.y - box.height + 6 : area.y + area.height - box.height;
+        x = Math.max(left, Math.min(right, x));
+        if (box.y !== y || box.x !== Math.round(x)) {
+          box = { ...box, x: Math.round(x), y };
+          win.setBounds(box);
+        }
+      }
+      onLedge = usable;
+    }
     if (over || drag) waitUntil = Math.max(waitUntil, now + 650);
     if (!paused && now >= nextRest && now >= waitUntil && !drag && !over) {
       waitUntil = now + 3000;
@@ -71,12 +97,12 @@ function startWalk(win) {
     velocity += ((moving ? direction * 75 : 0) - velocity) * (1 - Math.exp(-dt * 11));
     if (paused || drag || over) velocity = 0;
     if (Math.abs(velocity) > 0.2) {
-      const end = area.x + area.width - box.width;
+      const end = right;
       x += velocity * dt;
-      if (x <= area.x || x >= end) {
+      if (x <= left || x >= end) {
         velocity = 0;
         direction *= -1;
-        x = Math.max(area.x, Math.min(end, x));
+        x = Math.max(left, Math.min(end, x));
         waitUntil = now + 750;
       }
       if (box.x !== Math.round(x)) {
@@ -93,7 +119,11 @@ function startWalk(win) {
   const timer = setInterval(tick, 16);
   return {
     action(action) {
+      if (action === 'ledge') ledge = true;
+      if (action === 'floor') ledge = false;
+      if (action === 'sleep') waitUntil = Date.now() + 7500;
       if (action === 'pick') {
+        ledge = onLedge = false;
         const p = screen.getCursorScreenPoint();
         drag = { dx: p.x - box.x, dy: p.y - box.y };
       }

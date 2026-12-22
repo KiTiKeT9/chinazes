@@ -84,9 +84,9 @@ export function expressionFor(head) {
     `,
       );
   };
-  return (time, dt) => {
+  return (time, dt, sleepy=0) => {
     const [opening, width] = voiceShape();
-    values.x = blink(time);
+    values.x = Math.max(sleepy,blink(time));
     values.y = T.MathUtils.damp(values.y, opening, opening > values.y ? 38 : 29, dt);
     values.z = T.MathUtils.damp(values.z, width, 24, dt);
     return values.y;

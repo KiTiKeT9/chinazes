@@ -1,16 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAvatar } from './Chez.jsx';
 import { voiceStatus } from './voicePolicy.mjs';
+import { character, quiet, idleReaction, conversationStarter } from './character.mjs';
+import { getHub } from '../hub.js';
 
 const reactions = {
   wave: ['Привет! Я здесь.', 2.2],
   jump: ['Ура!', 1.05],
   bow: ['Спасибо, приятно!', 1.7],
   dance: ['Потанцуем?', 3.2],
+  curious: ['Что там?', 2.1],
+  joy: ['Здорово!', 2.25],
+  sleep: ['Тихонько подремлю…', 7.3],
 };
 const actions = Object.keys(reactions);
 
 export default function ChezWalker({
+  profile,
+  answer,
   mic,
   busy,
   notice,
@@ -21,28 +28,40 @@ export default function ChezWalker({
   stopWaiting,
 }) {
   const api = window.chinazes.chez;
+  const config = character(profile);
+  const activeAt = useRef(Date.now()),
+    nextAt = useRef(Date.now() + config.interval * 60000),
+    lastAuto = useRef(0);
+  const live = useRef();
   const [pose, setPose] = useState({});
   const [ready, setReady] = useState(false);
   const [reaction, setReaction] = useState(null);
+  const [question, setQuestion] = useState('');
   const [bubble, setBubble] = useState('Нажми на меня или перетащи. Правый клик — танец.');
   const pointer = useRef(null);
   const order = useRef(0);
   const timer = useRef(null);
   function show(text, ms) {
     clearTimeout(timer.current);
+    setQuestion('');
     setBubble(text);
-    timer.current = setTimeout(() => setBubble(''), ms);
+    timer.current = setTimeout(() => {
+      setBubble('');
+      setQuestion('');
+    }, ms);
   }
-  function react(name) {
+  function react(name, automatic = false) {
+    if (!automatic) activeAt.current = Date.now();
     const [text, duration] = reactions[name];
     setReaction({ name, duration, start: performance.now() / 1000 });
     show(text, duration * 1000);
-    api.motion(name === 'dance' ? 'dance' : 'react');
+    api.motion(['dance', 'sleep'].includes(name) ? name : 'react');
   }
   useEffect(() => {
     if (gesture) react(gesture.name);
   }, [gesture]);
   const canvas = useAvatar(true, {
+    character: config,
     walking: true,
     pose,
     reaction,
@@ -52,11 +71,55 @@ export default function ChezWalker({
     onReady: () => setReady(true),
     onFail: () => restore('Для прогулки нужен WebGL. Не удалось загрузить 3D-модель.'),
   });
+  live.current = (event) => {
+    const now = Date.now();
+    if (
+      mic.enabled ||
+      busy ||
+      mic.speaking ||
+      pointer.current ||
+      pose.paused ||
+      getHub().dnd ||
+      quiet(new Date(), config)
+    )
+      return;
+    if (event === 'prompt') {
+      if (!config.interval || now < nextAt.current || now - activeAt.current < 30000) return;
+      nextAt.current = now + config.interval * 60000;
+      react('curious', true);
+      const line = conversationStarter(config, order.current++);
+      show(line, 15000);
+      setQuestion(line);
+    } else {
+      if (question || now - lastAuto.current < 5500 || now - activeAt.current < 3500) return;
+      if (event === 'idle') react(idleReaction(config, (now - activeAt.current) / 1000), true);
+      else if (event === 'music' && config.music) react('dance', true);
+      else if (event === 'apps' && config.apps) react('joy', true);
+      else return;
+    }
+    lastAuto.current = now;
+  };
+  useEffect(() => {
+    nextAt.current = Date.now() + config.interval * 60000;
+    const channel = new BroadcastChannel('chinazes:character');
+    channel.onmessage = (e) => live.current(e.data);
+    const pulse = setInterval(() => live.current('prompt'), 10000);
+    return () => {
+      channel.close();
+      clearInterval(pulse);
+    };
+  }, [config.interval]);
+  useEffect(() => {
+    if (pose.over || busy || mic.enabled || mic.speaking) {
+      activeAt.current = Date.now();
+      setReaction((r) => (r?.name === 'sleep' ? null : r));
+    }
+  }, [pose.over, busy, mic.enabled, mic.speaking]);
   useEffect(() => {
     timer.current = setTimeout(() => setBubble(''), 6000);
     const off = api.onPose((value) => {
       if (value.idle) {
-        if (!pointer.current) setReaction({ name: 'wave', duration: 2.1, start: performance.now() / 1000 });
+        live.current('idle');
       } else setPose(value);
     });
     const drop = () => {
@@ -64,7 +127,12 @@ export default function ChezWalker({
       api.motion('drop');
     };
     window.addEventListener('blur', drop);
-    api.walk(true).catch(() => restore('Не удалось запустить прогулку.'));
+    api
+      .walk(true)
+      .then(() => {
+        if (config.ledge) api.motion('ledge');
+      })
+      .catch(() => restore('Не удалось запустить прогулку.'));
     return () => {
       clearTimeout(timer.current);
       off();
@@ -94,7 +162,7 @@ export default function ChezWalker({
     react((e.clientY - rect.top) / rect.height < 0.2 ? 'bow' : actions[order.current++ % actions.length]);
   }
   const status = mic.listening
-    ? voiceStatus(mic,busy)
+    ? voiceStatus(mic, busy)
     : busy
       ? waitingDot
         ? 'Жду ответ Dot…'
@@ -136,7 +204,11 @@ export default function ChezWalker({
       <div className="chez-shadow" />
       {pose.over && !pose.dragging && (
         <nav aria-label="Прогулка">
-          <button onClick={() => restore()}>Чат</button>
+          {question && answer && !mic.enabled ? (
+            <button onClick={() => answer(question)}>Ответить</button>
+          ) : (
+            <button onClick={() => restore()}>Чат</button>
+          )}
           {mic.speaking && <button onClick={mic.stopOutput}>Прервать</button>}
           {waitingDot ? (
             <button onClick={stopWaiting}>Отменить ожидание</button>
