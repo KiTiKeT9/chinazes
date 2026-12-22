@@ -73,7 +73,7 @@
     sans-serif;
   background: linear-gradient(160deg, #f89b8010, transparent 48%);
 }
-.as-manager small {
+.as-manager > small {
   display: block;
   position: sticky;
   top: 0;
@@ -169,6 +169,52 @@
   gap: 7px;
   font-size: 13px;
   font-weight: 600;
+}
+.as-source {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  font-size: 13px;
+}
+.as-source__modes {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  background: #0e0d14;
+  padding: 4px;
+  gap: 3px;
+  border-radius: 12px;
+}
+.as-source__modes button {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-dim);
+  padding: 9px 3px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+}
+.as-source__modes button:hover {
+  color: #fff;
+}
+.as-source__modes button[aria-pressed='true'] {
+  color: #ffb7a2;
+  border-color: #fa97875c;
+  background: #fa97871f;
+}
+.as-source .model-picker__links a {
+  color: #ffb9a9;
+}
+.as-source label small {
+  color: var(--fg-dim);
+  line-height: 1.5;
+  font-weight: normal;
+}
+.as-source .voice-options {
+  margin: 0;
 }
 .as-form input:not([type]),
 .as-form textarea,

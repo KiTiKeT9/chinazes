@@ -104,6 +104,24 @@ app
       await wait(80);
     }
     await c.loadFile('dist/index.html', { hash: 'chez' });
+    if (process.argv.includes('--profiles')) {
+      await require('./profile-scenarios.cjs')({
+        ai,
+        app,
+        c,
+        run,
+        q,
+        input,
+        click,
+        check,
+        visible,
+        requests,
+        offline: () => {
+          offline = true;
+        },
+      });
+      return;
+    }
     await run("window.chinazes.ai.setConfig({provider:'groq',model:'cloud-test',apiKey:'fixture'})");
     await click('.voice-profile');
     await check(q('.as-form option[value="ollama"]'));

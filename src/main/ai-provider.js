@@ -1,9 +1,8 @@
-// AI provider abstraction. Stores config (provider + apiKey + model) in
-// userData/ai-config.json and exposes a unified `chat(messages)` API.
+// Shared provider connections and model routing for chat and app services.
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, ipcMain } = require('electron');
+const { app, ipcMain, safeStorage } = require('electron');
 const { compressMessages } = require('./tokenjuice.js');
 
 const { PROVIDERS, generationParams } = require('./ai-models');
@@ -11,44 +10,17 @@ const { PROVIDERS, generationParams } = require('./ai-models');
 const { createLocalAI, contextLimit } = require('./local-ai');
 const { readStream, ollamaMessages } = require('./ai-stream');
 let localAI;
-let configPath;
-let config = { provider: 'groq', apiKey: '', model: '' };
+const { createConnections } = require('./ai-connections');
+let connections;
 
 function init() {
-  localAI = createLocalAI(app.getPath('userData'));
-  configPath = path.join(app.getPath('userData'), 'ai-config.json');
-  try {
-    const raw = fs.readFileSync(configPath, 'utf8');
-    const loaded = JSON.parse(raw);
-    if (loaded && typeof loaded === 'object') config = { ...config, ...loaded };
-  } catch {}
+  const dir = app.getPath('userData');
+  localAI = createLocalAI(dir);
+  connections = createConnections(dir, safeStorage);
   loadRoutingConfig();
 }
 
-function save() {
-  try {
-    fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
-  } catch (e) {
-    console.error('[ai] save config failed:', e?.message);
-  }
-}
-
-function getConfig() {
-  // Don't expose the API key to non-privileged callers; settings UI gets full
-  // config through a separate channel. Renderer needs to know provider + model
-  // for UI rendering only.
-  const { apiKey, ...publicConfig } = config;
-  return { ...publicConfig, hasKey: !!apiKey };
-}
-
-function getFullConfig() { return { ...config }; }
-
-function setConfig(patch) {
-  config = { ...config, ...patch };
-  save();
-  return getConfig();
-}
+function getConfig() { return connections.config(); }
 
 // ---------------------- Tool Registry ----------------------
 
@@ -221,7 +193,8 @@ function getRouteForTask(taskType) {
 
 // An explicit provider (e.g. the Settings connection test) takes precedence.
 // Neither credentials nor model IDs may leak into a different provider's route.
-function resolveTarget(messages, provider, apiKey, model) {
+function resolveTarget(messages, provider, apiKey, model, trusted) {
+  const config = getConfig();
   const route = provider ? {} : getRouteForTask(classifyTask(messages));
   const p = provider || route.provider || config.provider;
   const same = p === config.provider;
@@ -229,7 +202,7 @@ function resolveTarget(messages, provider, apiKey, model) {
   const selected = route.provider ? route.model : model;
   return {
     p,
-    key: key || (same ? config.apiKey : ''),
+    key: key || (same || (trusted && provider) ? connections.keyFor(p) : ''),
     m: selected || (same && config.model) || PROVIDERS[p]?.defaultModel,
   };
 }
@@ -241,19 +214,20 @@ async function chat({ messages, provider, apiKey, model, skipCompression }, opti
   if (!skipCompression && messages) messages = compressMessages(messages);
 
   // Model Routing: определяем тип задачи и выбираем модель/провайдер/key
-  const { p, key, m } = resolveTarget(messages, provider, apiKey, model);
+  const { p, key, m } = resolveTarget(messages, provider, apiKey, model, options.trusted !== false);
 
   if (!PROVIDERS[p]) throw new Error('Unknown AI provider: ' + p);
   if (PROVIDERS[p].local && /[:-]cloud$/i.test(m)) throw new Error('Выбери скачанную локальную модель без пометки cloud.');
   if (!key && !PROVIDERS[p].local) throw new Error('AI API key not set. Open Settings → AI.');
-  if (PROVIDERS[p].local && options.allowStart !== false) await localAI?.ensure(p);
+  if (PROVIDERS[p].local && options.trusted !== false) await localAI?.ensure(p);
   if (p === 'gemini') return chatGemini({ messages, key, model: m, options });
   return chatOpenAICompatible({ messages, key: key || 'local', model: m, provider: p, options });
 }
 
 /** Вернуть сконфигурированного провайдера (для внешних вызовов) */
 function getProviderConfig() {
-  return { ...config };
+  const {provider,model} = getConfig();
+  return {provider,model,apiKey:connections.keyFor(provider)};
 }
 
 function normalizeOpenAIMessages(messages) {
@@ -369,11 +343,11 @@ async function chatGemini({ messages, key, model }) {
 
 // Streaming chat. Sends incremental tokens to the renderer via ai:stream-chunk
 // (channel keyed by request id) and a final ai:stream-done.
-async function chatStream({ requestId, messages, provider, apiKey, model, skipCompression }, sender, allowStart = true) {
+async function chatStream({ requestId, messages, provider, apiKey, model, skipCompression }, sender, trusted = true) {
   // TokenJuice compression
   if (!skipCompression && messages) messages = compressMessages(messages);
 
-  const { p, key, m } = resolveTarget(messages, provider, apiKey, model);
+  const { p, key, m } = resolveTarget(messages, provider, apiKey, model, trusted);
   const send = (channel, payload) => {
     try { sender.send(channel, { requestId, ...payload }); } catch {}
   };
@@ -383,10 +357,10 @@ async function chatStream({ requestId, messages, provider, apiKey, model, skipCo
     send('ai:stream-done', { error: 'Выбери скачанную локальную модель без пометки cloud.' });
     return;
   }
-  if (!key && !PROVIDERS[p].local) { send('ai:stream-done', { error: 'AI API key not set. Open Settings → AI.' }); return; }
+  if (!key && !PROVIDERS[p].local) { send('ai:stream-done', { error: 'Не настроен ключ для ' + PROVIDERS[p].label + '.' }); return; }
 
   try {
-    if (PROVIDERS[p].local && allowStart) await localAI?.ensure(p);
+    if (PROVIDERS[p].local && trusted) await localAI?.ensure(p);
     const onChunk = chunk => send('ai:stream-chunk', chunk);
     const stats = p === 'gemini'
       ? await streamGemini({ messages, key, model: m }, onChunk)
@@ -449,20 +423,28 @@ function startLocalServers() {
 
 function register() {
   ipcMain.handle('ai:get-config',   ()      => getConfig());
-  ipcMain.handle('ai:get-full',     ()      => getFullConfig());
-  ipcMain.handle('ai:set-config',   (_e, p) => setConfig(p));
-  ipcMain.handle('ai:providers',    ()      => PROVIDERS);
-  ipcMain.handle('ai:list-local-models', (e, provider) => {
-    if (!trustedPanel(e)) throw Error('Только для интерфейса Chinazes');
-    return localAI.list(provider);
+  function panelOnly(channel, fn) {
+    ipcMain.handle(channel, (e,...args) => {
+      if (!trustedPanel(e)) throw Error('Только для интерфейса Chinazes');
+      return fn(...args);
+    });
+  }
+
+  panelOnly('ai:set-config', patch =>
+    connections.update(patch.provider || getConfig().provider, patch.apiKey, true, patch.model));
+  panelOnly('ai:providers', () => connections.catalog());
+  panelOnly('ai:import-connections', entries => connections.importKeys(entries));
+  panelOnly('ai:set-connection', (id,key) => {
+    connections.update(id,key);
+    return connections.catalog()[id].hasKey;
   });
-  ipcMain.handle('ai:local-server', async (e, provider, action, value) => {
-    if (!trustedPanel(e)) throw Error('Только для интерфейса Chinazes');
+  panelOnly('ai:list-local-models', provider => localAI.list(provider));
+  panelOnly('ai:local-server', async (provider, action, value) => {
     if (action === 'auto') return localAI.setAuto(provider, value);
     if (action === 'start') return localAI.start(provider);
     throw Error('Неизвестная команда сервера');
   });
-  ipcMain.handle('ai:chat',         (e, args) => chat(args || {}, {allowStart: trustedPanel(e)}));
+  ipcMain.handle('ai:chat',         (e, args) => chat(args || {}, {trusted: trustedPanel(e)}));
   ipcMain.on('ai:chat-stream', (e, args) => chatStream(args || {}, e.sender, trustedPanel(e)));
   ipcMain.handle('ai:get-routing',  ()      => getRoutingConfig());
   ipcMain.handle('ai:get-routing-full', ()  => getFullRoutingConfig());

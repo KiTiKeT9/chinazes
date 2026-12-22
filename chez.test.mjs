@@ -8,6 +8,7 @@ import {
   saveFact,
   systemPrompt,
   targetFor,
+  usesDot,
   visibleFacts,
 } from './src/renderer/components/assistants.mjs';
 
@@ -44,7 +45,10 @@ test('Memory is bounded, editable, scoped to assistant and project, and can be d
 
 test('Pinned models never fall through to another cloud provider', async () => {
   const p = { ...newProfile(1), provider: 'groq', model: 'test' };
-  assert.throws(() => targetFor(p, { provider: 'gemini' }));
+  assert.deepEqual(targetFor(p, { provider: 'gemini' }), { provider: 'groq', model: 'test' });
+  assert.equal(usesDot({ id: 'chez', provider: 'openai' }, true), false);
+  assert.equal(usesDot({ id: 'chez', provider: '' }, true), true);
+  assert.equal(usesDot(p, true), false);
   assert.deepEqual(targetFor(p, { provider: 'groq' }), { provider: 'groq', model: 'test' });
   assert.equal(targetFor({ ...p, provider: 'ollama' }, { provider: 'groq' }).provider, 'ollama');
   assert.deepEqual(targetFor(newProfile(), {}), {});

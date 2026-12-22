@@ -21,7 +21,8 @@ import { cloudRequest, isLocalModel, voiceStatus } from './voicePolicy.mjs';
 import AssistantHost from './AssistantHost.jsx';
 import AssistantManager, { Avatar } from './AssistantManager.jsx';
 import { loadChat, storeChat, updates, selectionKey } from './assistantStore.js';
-import { memoryCommand, saveFact, systemPrompt, targetFor, visibleFacts } from './assistants.mjs';
+import { providerCatalog } from './providerCatalog.js';
+import { memoryCommand, saveFact, systemPrompt, targetFor, usesDot, visibleFacts } from './assistants.mjs';
 import { read } from '../hub.js';
 import { actionCandidate } from './assistantActions.mjs';
 import { desktopHub } from './assistantHub.js';
@@ -172,7 +173,7 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
   const mic = useChezVoice({ open, busy: busy || saving || !ready, configuring, send, setNotice, profile });
   const { speaking, listening } = mic;
   const device = isLocalModel(profile.provider);
-  const isDot = !device && chez && mic.prefs?.provider === 'dot';
+  const isDot = usesDot(profile, mic.prefs?.provider === 'dot');
   const [cloud, setCloud] = useState(null);
   async function previewCloud() {
     if (!device || !profile.hybrid || !input.trim() || attachedImages.length || mic.enabled) return;
@@ -574,13 +575,16 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
         }
         return;
       }
+      if (profile.provider && !device && localStorage.getItem('chinazes:ai-keys-per-provider')) {
+        await providerCatalog();
+      }
       let buffer = '';
       const target = once
         ? {}
         : sources
           ? { provider: receiver.provider, model: receiver.model, skipCompression: true }
           : profile.provider
-            ? targetFor(profile, await window.chinazes.ai.getConfig())
+            ? targetFor(profile)
             : {};
       cancelRef.current = window.chinazes.ai.chatStream(
         once ? once.request : { messages: request, ...target },
@@ -618,7 +622,13 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                 true,
               );
               if (!sources && !images.length) setInput(text);
-            } else reply('⚠ ' + (res?.error || 'Пустой ответ') + ' Проверь Settings → AI.', true);
+            } else
+              reply(
+                '⚠ ' +
+                  (res?.error || 'Пустой ответ') +
+                  (profile.provider && !once ? ' Проверь подключение в профиле.' : ' Проверь Settings → AI.'),
+                true,
+              );
           } else {
             stats = res?.stats || stats;
             reply(buffer);
@@ -860,6 +870,11 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                     <button className="ai-chip" onClick={() => setPage('profiles')} disabled={busy || saving}>
                       Ассистенты
                     </button>
+                  </div>
+                )}
+                {!device && profile.provider && (chez || profile.character) && (
+                  <div className="as-context device-state">
+                    <span title={profile.model}>Облако · {profile.model}</span>
                   </div>
                 )}
                 {device && (
@@ -1130,17 +1145,15 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                   >
                     Студия
                   </button>
-                  {chez && (
-                    <button
-                      type="button"
-                      className="ai-chip voice-profile"
-                      disabled={busy || saving}
-                      title="Модель, голос и фраза активации"
-                      onClick={() => setPage('edit')}
-                    >
-                      Профиль
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="ai-chip voice-profile"
+                    disabled={busy || saving}
+                    title="Модель, голос и фраза активации"
+                    onClick={() => setPage('edit')}
+                  >
+                    Профиль
+                  </button>
                   <button
                     type="button"
                     className="ai-chip ctx-open"

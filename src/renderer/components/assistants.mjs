@@ -98,11 +98,12 @@ export function systemPrompt(profile, base, question) {
   );
 }
 
-export function targetFor(profile, config) {
+export function usesDot(profile, dotEnabled) {
+  return profile.id === 'chez' && !profile.provider && !!dotEnabled;
+}
+
+export function targetFor(profile) {
   if (!profile.provider) return {};
-  if (!isLocalModel(profile.provider) && config.provider !== profile.provider)
-    throw new Error(
-      'Сменился провайдер. Выбери модель в профиле ассистента или верни прежнего провайдера в настройках AI.',
-    );
+  if (!profile.model) throw new Error('Выбери модель в профиле ассистента.');
   return { provider: profile.provider, model: profile.model };
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { templates, newProfile, saveFact, visibleFacts } from './assistants.mjs';
+import { templates, newProfile, saveFact, visibleFacts, usesDot } from './assistants.mjs';
+import { providerCatalog } from './providerCatalog.js';
 import { read } from '../hub.js';
 import { HubIcon } from './HubPopover.jsx';
 import LocalServer, { useLocalServer } from './LocalServer.jsx';
@@ -16,43 +17,79 @@ export function Avatar({ profile }) {
   );
 }
 
-function ModelChoice({ draft, change }) {
-  const [options, setOptions] = useState(null);
-  const ai = window.chinazes.ai;
-  useEffect(() => {
-    Promise.all([ai.getConfig(), ai.providers()])
-      .then(([config, providers]) =>
-        setOptions(Object.entries(providers).filter(([key, info]) => info.local || key === config.provider)),
-      )
-      .catch(() => setOptions([]));
-  }, []);
-  const info = options?.find(([key]) => key === draft.provider)?.[1];
+function ModelChoice({ draft, change, options, secret, setSecret, chezUsesDot }) {
+  const info = options?.[draft.provider];
   const control = useLocalServer(info?.local ? draft.provider : null);
   const { local } = control;
+  const entries = Object.entries(options || {});
+  const current = !draft.provider ? 'default' : info?.local ? 'device' : 'cloud';
+  function pick(provider) {
+    if (draft.provider === provider) return;
+    const item = options?.[provider];
+    const model = item?.local ? '' : item?.selectedModel || item?.defaultModel || '';
+    setSecret('');
+    change({ provider, model, hybrid: false });
+  }
+  const groups = [
+    ['device', 'Локально'],
+    ['cloud', 'Облако'],
+  ];
+  const inGroup = (group) => entries.filter(([, item]) => !!item.local === (group === 'device'));
+  const defaultText = draft.id === 'chez' && chezUsesDot ? 'ChatGPT Dot' : 'Как в настройках AI';
   return (
-    <>
-      <label>
-        Источник ответов
-        <select
-          value={draft.provider}
-          onChange={(e) => {
-            const provider = e.target.value;
-            change({
-              provider,
-              model: options.find(([k]) => k === provider)?.[1].defaultModel || '',
-              hybrid: false,
-            });
-          }}
-        >
-          <option value="">Как в настройках AI</option>
-          {options?.map(([key, item]) => (
-            <option key={key} value={key}>
-              {item.label}
-            </option>
-          ))}
-          {!info && draft.provider && <option value={draft.provider}>{draft.provider} · не подключён</option>}
-        </select>
-      </label>
+    <section className="as-source">
+      <strong>Источник ответов</strong>
+      <div className="as-source__modes" role="group" aria-label="Тип подключения">
+        <button type="button" aria-pressed={current === 'default'} onClick={() => pick('')}>
+          По умолчанию
+        </button>
+        {groups.map(([group, label]) => {
+          const items = inGroup(group);
+          const first = items.find(([, item]) => item.hasKey) || items[0];
+          return (
+            <button
+              type="button"
+              key={group}
+              disabled={!first}
+              aria-pressed={current === group}
+              onClick={() => {
+                if (current !== group) pick(first[0]);
+              }}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      <select
+        aria-label="Провайдер ассистента"
+        disabled={!options}
+        value={draft.provider}
+        onChange={(e) => pick(e.target.value)}
+      >
+        <option value="">{options ? defaultText : 'Загружаю подключения…'}</option>
+        {groups.map(([group, label]) => (
+          <optgroup key={group} label={label}>
+            {inGroup(group).map(([id, item]) => (
+              <option key={id} value={id}>
+                {item.label}
+                {item.local ? '' : item.hasKey ? ' · ключ сохранён' : ' · нужен ключ'}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+        {!info && draft.provider && <option value={draft.provider}>{draft.provider} · недоступен</option>}
+      </select>
+      {!draft.provider && (
+        <p>
+          {draft.id === 'chez' && chezUsesDot
+            ? 'Сейчас отвечает Dot. Выбери локальную или облачную модель, чтобы закрепить её за Чез.'
+            : 'Сейчас действуют общие настройки AI и правила выбора модели.'}
+        </p>
+      )}
+      {options && !entries.length && (
+        <p role="alert">Не удалось получить список подключений. Открой профиль снова.</p>
+      )}
       {info && (
         <ModelPicker
           key={draft.provider}
@@ -65,7 +102,7 @@ function ModelChoice({ draft, change }) {
       {info?.local && (
         <div className="voice-options">
           <LocalServer control={control} />
-          {local?.state === 'ok' && !local.models.includes(draft.model) && (
+          {draft.model && local?.state === 'ok' && !local.models.includes(draft.model) && (
             <p>Выбранной модели нет в списке сервера. Выбери установленную модель.</p>
           )}
           {local?.state === 'ok' && local.models.length > 0 && !local.models.includes(draft.model) && (
@@ -89,17 +126,33 @@ function ModelChoice({ draft, change }) {
           </p>
         </div>
       )}
-      {draft.provider && !info?.local && (
-        <p>
-          Закреплённая модель используется вместо автоматического выбора. Для облачных моделей нужен ключ в
-          настройках AI.
-        </p>
-      )}
-    </>
+      {info &&
+        !info.local &&
+        (info.hasKey ? (
+          <p>Ключ {info.label} сохранён. Выбор модели действует только для этого ассистента.</p>
+        ) : (
+          <label>
+            {draft.provider === 'gigachat' ? 'Токен доступа' : 'API-ключ'} · {info.label}
+            <input
+              className="input input--dark"
+              type="password"
+              autoComplete="off"
+              value={secret}
+              placeholder="Вставь ключ для подключения"
+              onChange={(e) => setSecret(e.target.value.trim())}
+            />
+            <small>
+              При сохранении ключ станет доступен другим ассистентам для этого провайдера. Основная модель AI
+              не изменится.
+            </small>
+          </label>
+        ))}
+    </section>
   );
 }
 
-function Editor({ initial, rows, save, remove, back, close, run }) {
+function Editor({ initial, rows, save, remove, back, close, run, options, chezUsesDot }) {
+  const [secret, setSecret] = useState('');
   const [draft, set] = useState(initial);
   const [confirm, ask] = useState(false);
   const change = (patch) => set((old) => ({ ...old, ...patch }));
@@ -127,6 +180,17 @@ function Editor({ initial, rows, save, remove, back, close, run }) {
       throw new Error('Введи фразу активации русскими буквами, минимум три символа.');
     if (isLocalModel(draft.provider) && /[:\-]cloud$/i.test(draft.model))
       throw new Error('Выбери скачанную модель без пометки cloud.');
+    if (draft.provider) {
+      if (!options?.[draft.provider]) throw Error('Выбери доступного провайдера.');
+      if (!draft.model?.trim()) throw Error('Выбери модель из списка или введи её ID.');
+      if (!isLocalModel(draft.provider)) {
+        const current = (await providerCatalog())[draft.provider];
+        if (!current?.hasKey) {
+          if (!secret) throw Error('Добавь ключ для ' + current.label + ' в разделе «Источник ответов».');
+          await window.chinazes.ai.setConnection(draft.provider, secret);
+        } else if (secret) throw Error('Подключение уже обновлено. Открой профиль заново.');
+      }
+    }
     await save({ ...draft, name, wake: draft.wake == null ? null : normalizeSpeech(draft.wake) }, true);
     close();
   }
@@ -189,11 +253,11 @@ function Editor({ initial, rows, save, remove, back, close, run }) {
       )}
       {chez && (
         <p>
-          Системный промпт Чез, горячая клавиша и Dot доступны в настройках чата. Закреплённая локальная
-          модель имеет приоритет над Dot.
+          Системный промпт Чез, горячая клавиша и Dot доступны в настройках чата. Закреплённая модель имеет
+          приоритет над Dot.
         </p>
       )}
-      <ModelChoice draft={draft} change={change} />
+      <ModelChoice {...{ draft, change, options, secret, setSecret, chezUsesDot }} />
       <VoiceOptions draft={draft} change={change} />
       <label className="as-toggle">
         <input
@@ -339,6 +403,20 @@ function Memory({ profile, save, run, isDot }) {
 export default function AssistantManager({ manager, isDot, chezUsesDot, page, close, navigate }) {
   const { profile, rows, select, save } = manager;
   const [draft, edit] = useState(page === 'edit' ? profile : null);
+  const [options, setOptions] = useState(null);
+  useEffect(() => {
+    let current = true;
+    providerCatalog()
+      .then((items) => {
+        if (current) setOptions(items);
+      })
+      .catch(() => {
+        if (current) setOptions({});
+      });
+    return () => {
+      current = false;
+    };
+  }, [draft?.id]);
   const [error, report] = useState('');
   const [pending, setPending] = useState(false);
   async function run(fn) {
@@ -363,6 +441,8 @@ export default function AssistantManager({ manager, isDot, chezUsesDot, page, cl
         {draft ? (
           <Editor
             initial={draft}
+            options={options}
+            chezUsesDot={chezUsesDot}
             {...manager}
             run={run}
             back={() => {
@@ -398,9 +478,11 @@ export default function AssistantManager({ manager, isDot, chezUsesDot, page, cl
                       <span>
                         <b>{p.name}</b>
                         <em>
-                          {p.id === 'chez' && chezUsesDot && !isLocalModel(p.provider)
+                          {usesDot(p, chezUsesDot)
                             ? 'ChatGPT Dot'
-                            : p.model || 'Модель из AI'}
+                            : p.provider
+                              ? (options?.[p.provider]?.label || p.provider) + ' · ' + p.model
+                              : 'Модель из AI'}
                         </em>
                       </span>
                       {p.id === profile.id && <strong>✓</strong>}

@@ -16,7 +16,7 @@ app.whenReady().then(async () => {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   ipcMain.on('plugins:filter', (_, flags) => filter.configure(flags));
   ipcMain.handle('plugins:status', () => filter.status());
-  for (const channel of ['ai:providers','ai:get-full','ai:get-routing','app:get-version','app:set-user-agent','proxy:get-config',
+  for (const channel of ['ai:providers','ai:get-config','ai:get-routing','app:get-version','app:set-user-agent','proxy:get-config',
     'proxy:get-state','updater:get-auto-update','youtube-miniplayer:is-open','zapret-panel:status'])
     ipcMain.handle(channel, () => channel === 'ai:providers' ? [] : channel === 'app:get-version' ? '1.20.0' : {});
   const win = new BrowserWindow({width:1100,height:720,show:false,webPreferences:{

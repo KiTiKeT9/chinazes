@@ -1,5 +1,6 @@
 import ResourceSettings from './ResourceSettings.jsx';
 import {keepAudio as loadKeepAudio} from '../hub.js';
+import { providerCatalog } from './providerCatalog.js';
 import LocalServer, { useLocalServer } from './LocalServer.jsx';
 import ModelPicker from './ModelPicker.jsx';
 import ChezSettings from './ChezSettings.jsx';
@@ -37,7 +38,6 @@ export default function SettingsModal({
   // AI config state
   const [aiProviders, setAiProviders] = useState({});
   const [aiCfg, setAiCfg] = useState({ provider: 'groq', apiKey: '', model: '' });
-  const [aiKeysPerProvider, setAiKeysPerProvider] = useState({}); // separate keys per provider
   const [aiTestStatus, setAiTestStatus] = useState(''); // '' | 'busy' | 'ok' | 'err'
   const [aiTestMsg, setAiTestMsg] = useState('');
   const serverControl = useLocalServer(open && aiProviders[aiCfg.provider]?.local ? aiCfg.provider : null);
@@ -59,17 +59,10 @@ export default function SettingsModal({
     if (!open || !window.chinazes?.ai) return;
     (async () => {
       try {
-        const provs = await window.chinazes.ai.providers();
+        const provs = await providerCatalog();
         setAiProviders(provs);
-        const full = await window.chinazes.ai.getFull();
-        // Load provider-specific keys from localStorage
-        const savedKeys = JSON.parse(localStorage.getItem('chinazes:ai-keys-per-provider') || '{}');
-        setAiKeysPerProvider(savedKeys);
-        setAiCfg({
-          provider: full.provider || 'groq',
-          apiKey: savedKeys[full.provider || 'groq'] || full.apiKey || '',
-          model: full.model || ''
-        });
+        const full = await window.chinazes.ai.getConfig();
+        setAiCfg({ provider: full.provider || 'groq', apiKey: '', model: full.model || '' });
         // Load routing config
         const routing = await window.chinazes.ai.getRouting();
         setRoutingCfg(routing);
@@ -83,22 +76,24 @@ export default function SettingsModal({
   }
   async function persistAi(patch) {
     resetAiTest();
-    const next = { ...aiCfg, ...patch };
+    const next = { ...aiCfg, ...patch, apiKey: '' };
     setAiCfg(next);
     if (aiProviders[next.provider]?.local && next.model) localStorage.setItem('chinazes:local-model:' + next.provider, next.model);
-    // Save key for current provider separately
-    if (patch.apiKey !== undefined) {
-      const updatedKeys = { ...aiKeysPerProvider, [next.provider]: patch.apiKey };
-      setAiKeysPerProvider(updatedKeys);
-      localStorage.setItem('chinazes:ai-keys-per-provider', JSON.stringify(updatedKeys));
+    try {
+      const result = await window.chinazes.ai.setConfig({
+        provider: next.provider, model: next.model,
+        ...(patch.apiKey !== undefined && { apiKey: patch.apiKey })
+      });
+      setAiProviders(prev => ({...prev, [next.provider]: {...prev[next.provider], hasKey:result.hasKey, selectedModel:next.model}}));
+    } catch {
+      setAiTestStatus('err');
+      setAiTestMsg('Не удалось сохранить настройки подключения.');
     }
-    await window.chinazes.ai.setConfig({ provider: next.provider, apiKey: next.apiKey, model: next.model });
   }
   function switchProvider(id) {
     if (id === aiCfg.provider) return;
     const info = aiProviders[id];
-    const savedKey = aiKeysPerProvider[id] || '';
-    persistAi({ provider: id, apiKey: savedKey, model: (info?.local && localStorage.getItem('chinazes:local-model:' + id)) || info?.defaultModel || '' });
+    persistAi({ provider: id, model: info?.selectedModel || (info?.local && localStorage.getItem('chinazes:local-model:' + id)) || info?.defaultModel || '' });
   }
   async function testAi() {
     const request = ++testRequest.current;
@@ -584,11 +579,16 @@ export default function SettingsModal({
                     <input
                       type="password"
                       className="input input--dark"
-                      placeholder={aiCfg.provider === 'gigachat' ? 'Токен доступа GigaChat' : 'API-ключ провайдера'}
+                      placeholder={aiProviders[aiCfg.provider]?.hasKey ? 'Ключ сохранён · введи новый для замены' : aiCfg.provider === 'gigachat' ? 'Токен доступа GigaChat' : 'API-ключ провайдера'}
                       value={aiCfg.apiKey}
                       onChange={(e) => { resetAiTest(); setAiCfg({ ...aiCfg, apiKey: e.target.value.trim() }); }}
-                      onBlur={() => persistAi({ apiKey: aiCfg.apiKey })}
+                      onBlur={() => { if (aiCfg.apiKey) persistAi({ apiKey: aiCfg.apiKey }); }}
                     />
+                    {aiProviders[aiCfg.provider]?.hasKey && (
+                      <button type="button" className="ai-chip" onClick={() => {
+                        if (window.confirm('Удалить ключ для всех ассистентов этого провайдера?')) persistAi({ apiKey: '' });
+                      }}>Удалить ключ подключения</button>
+                    )}
                   </>
                 )}
 
@@ -602,7 +602,7 @@ export default function SettingsModal({
                   <button
                     className="btn btn--primary"
                     onClick={testAi}
-                    disabled={aiTestStatus === 'busy' || (!aiCfg.apiKey && !aiProviders[aiCfg.provider]?.local)}
+                    disabled={aiTestStatus === 'busy' || (!aiCfg.apiKey && !aiProviders[aiCfg.provider]?.hasKey && !aiProviders[aiCfg.provider]?.local)}
                   >
                     {aiTestStatus === 'busy' ? 'Тестирую...' : 'Проверить подключение'}
                   </button>

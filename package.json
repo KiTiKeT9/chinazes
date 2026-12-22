@@ -13,7 +13,7 @@
     "setup:quick": "node scripts/quick-runtime.cjs",
     "preview:quick": "vite build && electron quick-preview.cjs",
     "test:workspace": "vite build && electron workspace-smoke.cjs && electron workspace-smoke.cjs --hub",
-    "test:assistants": "node --test chez.test.mjs && vite build && electron assistants-smoke.cjs",
+    "test:assistants": "node --test chez.test.mjs && vite build && electron assistants-smoke.cjs && electron voice-smoke.cjs --profiles",
     "test:context": "node --test context.test.mjs && vite build && electron workspace-smoke.cjs --context",
     "test:voice": "node --test voice.test.mjs && vite build && electron voice-smoke.cjs",
     "test:studio": "node --test studio.test.mjs && vite build && electron workspace-smoke.cjs --context --studio",

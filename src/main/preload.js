@@ -117,9 +117,10 @@ contextBridge.exposeInMainWorld('chinazes', {
   },
   ai: {
     getConfig:  ()      => ipcRenderer.invoke('ai:get-config'),
-    getFull:    ()      => ipcRenderer.invoke('ai:get-full'),
     setConfig:  (patch) => ipcRenderer.invoke('ai:set-config', patch),
     providers:  ()      => ipcRenderer.invoke('ai:providers'),
+    importConnections: (entries) => ipcRenderer.invoke('ai:import-connections', entries),
+    setConnection: (provider, key) => ipcRenderer.invoke('ai:set-connection', provider, key),
     listLocalModels: (provider) => ipcRenderer.invoke('ai:list-local-models', provider),
     localServer: (provider, action, value) => ipcRenderer.invoke('ai:local-server', provider, action, value),
     chat:       (args)  => ipcRenderer.invoke('ai:chat', args),

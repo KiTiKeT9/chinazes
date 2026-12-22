@@ -18,7 +18,7 @@ export function ProviderLink({ href, children }) {
 export default function ModelPicker({ info, model, local, onChange }) {
   const [custom, setCustom] = useState(false);
   const [draft, setDraft] = useState('');
-  const selected = model || info.defaultModel || '';
+  const selected = model || (info.local ? '' : info.defaultModel) || '';
   const installed = info.local && local?.state === 'ok' ? local.models : [];
   const models = info.local ? installed : info.models || [];
   const other = selected && !models.includes(selected);
@@ -41,6 +41,11 @@ export default function ModelPicker({ info, model, local, onChange }) {
           else onChange(id);
         }}
       >
+        {!selected && (
+          <option value="" disabled>
+            Выбери скачанную модель
+          </option>
+        )}
         {other && (
           <option value={selected}>
             {info.local && selected === info.defaultModel
