@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { listen, say } from './chezSpeech.js';
+import { wakeInput, isStop } from './voicePolicy.mjs';
+import { duckForAssistant } from '../audio.js';
 
 export function useChezVoice({ open, busy, configuring, send, setNotice, profile }) {
   const [prefs, setPrefs] = useState(null);
@@ -10,7 +12,17 @@ export function useChezVoice({ open, busy, configuring, send, setNotice, profile
   const [listening, setListening] = useState(false);
   const [turn, setTurn] = useState(0);
   const [partial, setPartial] = useState('');
+  const [armed, setArmed] = useState(0);
+  const wake = profile.wake || '';
+  const interrupt = !!profile.interrupt;
+  const gateUntil = useRef(0);
+  function resetGate() {
+    gateUntil.current = 0;
+    setArmed(0);
+  }
   const active = useRef(false);
+  const session = useRef(0);
+  const currentSession = session.current;
   const output = useRef(null);
   const capture = useRef(null);
   const latest = useRef({});
@@ -23,8 +35,12 @@ export function useChezVoice({ open, busy, configuring, send, setNotice, profile
     setSpeaking(false);
   }
   function stop() {
-    if (active.current) api.claim(false).catch(() => {});
+    if (active.current) {
+      session.current++;
+      api.claim(false).catch(() => {});
+    }
     active.current = false;
+    resetGate();
     capture.current?.();
     stopOutput();
     setEnabled(false);
@@ -48,6 +64,8 @@ export function useChezVoice({ open, busy, configuring, send, setNotice, profile
     });
   }
   function speak(text, demo = false) {
+    // Ignore late responses after the user ended a voice session.
+    if (!demo && currentSession !== session.current) return;
     if (!latest.current.open || (!demo && !latest.current.voice) || latest.current.configuring) return;
     stopOutput();
     setSpeaking(true);
@@ -58,6 +76,8 @@ export function useChezVoice({ open, busy, configuring, send, setNotice, profile
         if (error) setNotice(error);
       },
       profile.rate,
+      profile.engine === 'browser' ? profile.browserVoice : profile.voiceName,
+      profile.engine,
     );
   }
   useEffect(() => {
@@ -89,29 +109,73 @@ export function useChezVoice({ open, busy, configuring, send, setNotice, profile
   useEffect(() => {
     if (configuring) stop();
   }, [configuring]);
-
-  // A voice session is half-duplex: close the input during inference and playback.
   useEffect(() => {
-    if (!open || configuring || !enabled || busy || speaking) return;
-    const timer = setTimeout(() => {
-      if (!active.current) return;
-      capture.current = listen({
-        ready: () => setListening(true),
-        partial: setPartial,
-        result: (phrase) => {
-          setListening(false);
-          setPartial('');
-          if (active.current) {
-            setTurn((n) => n + 1);
-            latest.current.send(phrase);
-          }
-        },
-        failed: (message) => {
-          stop();
-          setNotice(message);
-        },
-      });
-    }, 350);
+    if (active.current) stop();
+  }, [profile.provider, profile.model]);
+
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(resetGate, Math.max(0, gateUntil.current - Date.now()));
+    return () => clearTimeout(timer);
+  }, [armed, turn]);
+  const duck =
+    profile.duckVoice !== false && (speaking || (enabled && (!wake || !!armed || busy || !!partial)));
+  useEffect(() => {
+    if (open && duck) return duckForAssistant();
+  }, [open, duck]);
+  // During speech the recognizer only accepts a stop command. Never pass
+  // other speech (including the assistant's own audio) to the conversation.
+  useEffect(() => {
+    if (!open || configuring || !enabled || busy || (speaking && !interrupt)) return;
+    const timer = setTimeout(
+      () => {
+        if (!active.current) return;
+        capture.current = listen({
+          ready: () => setListening(!speaking),
+          grammar: speaking
+            ? ['стоп', 'замолчи', 'хватит', ...(wake ? [wake + ' стоп'] : []), '[unk]']
+            : undefined,
+          pause: speaking ? 0 : profile.pauseMs || 0,
+          partial: (line) => {
+            if (speaking) {
+              if (isStop(line, wake)) {
+                capture.current?.();
+                stopOutput();
+              }
+              return;
+            }
+            setPartial(wakeInput(line, wake, Date.now() < gateUntil.current) || '');
+          },
+          result: (phrase) => {
+            if (!active.current) return;
+            if (speaking) {
+              if (!isStop(phrase, wake)) return false;
+              stopOutput();
+              return;
+            }
+            const accepted = wakeInput(phrase, wake, Date.now() < gateUntil.current);
+            if (accepted === null) return false;
+            if (!accepted) {
+              gateUntil.current = Date.now() + 10000;
+              setArmed(gateUntil.current);
+              return false;
+            }
+            resetGate();
+            setListening(false);
+            setPartial('');
+            if (active.current) {
+              setTurn((n) => n + 1);
+              latest.current.send(accepted);
+            }
+          },
+          failed: (message) => {
+            stop();
+            setNotice(message);
+          },
+        });
+      },
+      speaking ? 50 : 280,
+    );
     return () => {
       clearTimeout(timer);
       capture.current?.();
@@ -119,7 +183,10 @@ export function useChezVoice({ open, busy, configuring, send, setNotice, profile
       setListening(false);
       setPartial('');
     };
-  }, [open, enabled, busy, speaking, configuring, turn]);
+  }, [open, enabled, busy, speaking, configuring, turn, interrupt, wake, profile.pauseMs]);
+  useEffect(() => {
+    resetGate();
+  }, [wake]);
   function demoVoice() {
     if (speaking) {
       stopOutput();
@@ -139,6 +206,10 @@ export function useChezVoice({ open, busy, configuring, send, setNotice, profile
     speaking,
     listening,
     partial,
+    armed,
+    wake,
+    interrupt,
+    stopOutput,
     stop,
     toggle,
     speak,

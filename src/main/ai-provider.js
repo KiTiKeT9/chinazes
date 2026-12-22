@@ -240,6 +240,7 @@ async function chat({ messages, provider, apiKey, model, skipCompression }, opti
   const { p, key, m } = resolveTarget(messages, provider, apiKey, model);
 
   if (!PROVIDERS[p]) throw new Error('Unknown AI provider: ' + p);
+  if (PROVIDERS[p].local && /[:-]cloud$/i.test(m)) throw new Error('Выбери скачанную локальную модель без пометки cloud.');
   if (!key && !PROVIDERS[p].local) throw new Error('AI API key not set. Open Settings → AI.');
   if (p === 'gemini') return chatGemini({ messages, key, model: m, options });
   return chatOpenAICompatible({ messages, key: key || 'local', model: m, provider: p, options });
@@ -288,6 +289,7 @@ async function chatOpenAICompatible({ messages, key, model, provider, options = 
   
   const res = await fetch(url, {
     method: 'POST',
+    ...(prov.local && {redirect:'error'}),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     body: JSON.stringify(body),
   });
@@ -372,6 +374,10 @@ async function chatStream({ requestId, messages, provider, apiKey, model, skipCo
   };
 
   if (!PROVIDERS[p]) { send('ai:stream-done', { error: 'Unknown provider: ' + p }); return; }
+  if (PROVIDERS[p].local && /[:-]cloud$/i.test(m)) {
+    send('ai:stream-done', { error: 'Выбери скачанную локальную модель без пометки cloud.' });
+    return;
+  }
   if (!key && !PROVIDERS[p].local) { send('ai:stream-done', { error: 'AI API key not set. Open Settings → AI.' }); return; }
 
   try {
@@ -392,6 +398,7 @@ async function streamOpenAICompat({ messages, key, model, provider }, onChunk) {
   const normalized = normalizeOpenAIMessages(messages);
   const res = await fetch(url, {
     method: 'POST',
+    ...(prov.local && {redirect: 'error'}),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     body: JSON.stringify({ model, messages: normalized, ...generationParams(provider, model, {}, true), stream: true }),
   });
@@ -463,14 +470,11 @@ async function listLocalModels(provider) {
   const prov = PROVIDERS[provider];
   if (!prov || !prov.local) return { ok: false, error: 'Not a local provider' };
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4000);
-    const res = await fetch(`${prov.baseUrl}/models`, { signal: ctrl.signal });
-    clearTimeout(timer);
+    const res = await fetch(`${prov.baseUrl}/models`, { signal: AbortSignal.timeout(4000), redirect:'error' });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const data = await res.json();
     const models = Array.isArray(data?.data)
-      ? data.data.map((m) => m?.id).filter(Boolean)
+      ? data.data.map((m) => m?.id).filter(id => typeof id === 'string' && id && !/(?:^text-embedding-|[:-]cloud$)/i.test(id))
       : [];
     return { ok: true, models };
   } catch (e) {

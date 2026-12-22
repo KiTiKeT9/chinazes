@@ -4,6 +4,38 @@ import { getHub, mixFor, alertsFor, subscribe } from './hub.js';
 const guests = new Map(),
   listeners = new Set();
 let current = { playing: [], calls: [] };
+// Each renderer renews its own short lease so a crashed companion cannot
+// permanently lower the volume. Mixer settings are never overwritten.
+const sessions = new Map();
+const channel = new BroadcastChannel('chinazes:voice-duck');
+function setSession({ id, on }) {
+  const had = sessions.size > 0;
+  clearTimeout(sessions.get(id));
+  if (on)
+    sessions.set(
+      id,
+      setTimeout(() => setSession({ id, on: false }), 7000),
+    );
+  else sessions.delete(id);
+  if (had !== sessions.size > 0) update(true);
+}
+channel.onmessage = (event) => setSession(event.data);
+export function duckForAssistant() {
+  const id = crypto.randomUUID();
+  const send = (on) => {
+    setSession({ id, on });
+    channel.postMessage({ id, on });
+  };
+  send(true);
+  const pulse = setInterval(() => send(true), 2000);
+  const end = () => {
+    window.removeEventListener('pagehide', end);
+    clearInterval(pulse);
+    send(false);
+  };
+  window.addEventListener('pagehide', end);
+  return end;
+}
 export function useAudio() {
   return useSyncExternalStore(watch, () => current);
 }
@@ -15,7 +47,8 @@ function apply(view, g) {
   const { id, mode, call } = g;
   const prefs = getHub(),
     mix = mixFor(id);
-  const duck = prefs.ducking && current.calls.length > 0 && !current.calls.includes(id);
+  const duck =
+    (sessions.size > 0 || (prefs.ducking && current.calls.length > 0)) && !current.calls.includes(id);
   const muted = (mode === 'off' && !call) || mix.muted || mix.volume === 0;
   const settings = {
     gain: Math.max(0, Math.min(1, mix.volume / 100)) * (duck ? 0.25 : 1),

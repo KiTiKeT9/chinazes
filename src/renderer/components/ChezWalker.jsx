@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAvatar } from './Chez.jsx';
+import { voiceStatus } from './voicePolicy.mjs';
 
 const reactions = {
   wave: ['Привет! Я здесь.', 2.2],
@@ -93,7 +94,7 @@ export default function ChezWalker({
     react((e.clientY - rect.top) / rect.height < 0.2 ? 'bow' : actions[order.current++ % actions.length]);
   }
   const status = mic.listening
-    ? 'Слушаю'
+    ? voiceStatus(mic,busy)
     : busy
       ? waitingDot
         ? 'Жду ответ Dot…'
@@ -136,6 +137,7 @@ export default function ChezWalker({
       {pose.over && !pose.dragging && (
         <nav aria-label="Прогулка">
           <button onClick={() => restore()}>Чат</button>
+          {mic.speaking && <button onClick={mic.stopOutput}>Прервать</button>}
           {waitingDot ? (
             <button onClick={stopWaiting}>Отменить ожидание</button>
           ) : (

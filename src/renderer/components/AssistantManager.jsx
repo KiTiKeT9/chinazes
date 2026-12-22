@@ -3,6 +3,8 @@ import { templates, newProfile, saveFact, visibleFacts } from './assistants.mjs'
 import { read } from '../hub.js';
 import { HubIcon } from './HubPopover.jsx';
 import ModelPicker from './ModelPicker.jsx';
+import VoiceOptions from './VoiceOptions.jsx';
+import { isLocalModel, normalizeSpeech } from './voicePolicy.mjs';
 import './assistants.css';
 
 export function Avatar({ profile }) {
@@ -16,6 +18,7 @@ export function Avatar({ profile }) {
 function ModelChoice({ draft, change }) {
   const [options, setOptions] = useState(null);
   const [local, setLocal] = useState(null);
+  const [refresh, setRefresh] = useState(0);
   const ai = window.chinazes.ai;
   useEffect(() => {
     Promise.all([ai.getConfig(), ai.providers()])
@@ -31,13 +34,15 @@ function ModelChoice({ draft, change }) {
     if (info?.local)
       ai.listLocalModels(draft.provider)
         .then((result) => {
-          if (!disposed && result.ok) setLocal({ state: 'ok', models: result.models });
+          if (!disposed) setLocal(result.ok ? { state: 'ok', models: result.models } : { state: 'error' });
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!disposed) setLocal({ state: 'error' });
+        });
     return () => {
       disposed = true;
     };
-  }, [info, draft.provider]);
+  }, [info, draft.provider, refresh]);
   return (
     <>
       <label>
@@ -46,7 +51,11 @@ function ModelChoice({ draft, change }) {
           value={draft.provider}
           onChange={(e) => {
             const provider = e.target.value;
-            change({ provider, model: options.find(([k]) => k === provider)?.[1].defaultModel || '' });
+            change({
+              provider,
+              model: options.find(([k]) => k === provider)?.[1].defaultModel || '',
+              hybrid: false,
+            });
           }}
         >
           <option value="">Как в настройках AI</option>
@@ -67,7 +76,59 @@ function ModelChoice({ draft, change }) {
           onChange={(model) => change({ model })}
         />
       )}
-      {draft.provider && (
+      {info?.local && (
+        <div className="voice-options">
+          <div className="as-tools">
+            <b>
+              {!local
+                ? 'Проверяю сервер…'
+                : local.state === 'ok'
+                  ? 'Доступно моделей · ' + local.models.length
+                  : 'Сервер недоступен'}
+            </b>
+            <button
+              type="button"
+              className="ai-chip"
+              disabled={!local}
+              onClick={() => setRefresh((n) => n + 1)}
+            >
+              Обновить
+            </button>
+          </div>
+          <p>
+            {info.label} · {info.baseUrl}
+          </p>
+          {local?.state === 'error' && (
+            <p>
+              Запусти {draft.provider === 'ollama' ? 'Ollama' : 'локальный сервер в LM Studio'} и обнови
+              список. При ошибке запрос останется на компьютере.
+            </p>
+          )}
+          {local?.state === 'ok' && !local.models.includes(draft.model) && (
+            <p>Выбранной модели нет в списке сервера. Выбери установленную модель.</p>
+          )}
+          {local?.state === 'ok' && local.models.length > 0 && !local.models.includes(draft.model) && (
+            <button type="button" className="ai-chip" onClick={() => change({ model: local.models[0] })}>
+              Выбрать {local.models[0]}
+            </button>
+          )}
+          <label className="as-toggle">
+            <input
+              type="checkbox"
+              checked={!!draft.hybrid}
+              onChange={(e) => change({ hybrid: e.target.checked })}
+            />
+            Предлагать разовый запрос в облако
+          </label>
+          <p>
+            Локальная модель заменяет Dot и автоматический выбор в этом профиле.{' '}
+            {draft.hybrid
+              ? 'Для отправки текста в облако понадобится отдельное подтверждение.'
+              : 'Chinazes обращается только к выбранному локальному серверу. Используй скачанную модель.'}
+          </p>
+        </div>
+      )}
+      {draft.provider && !info?.local && (
         <p>
           Закреплённая модель используется вместо автоматического выбора. Для облачных моделей нужен ключ в
           настройках AI.
@@ -101,7 +162,11 @@ function Editor({ initial, rows, save, remove, back, close, run }) {
     if (!name) throw new Error('Укажи имя.');
     if (rows.some((p) => p.id !== draft.id && p.name.toLowerCase() === name.toLowerCase()))
       throw new Error('Это имя уже занято.');
-    await save({ ...draft, name }, true);
+    if (draft.wake != null && (!/^[а-яё ]+$/i.test(draft.wake) || normalizeSpeech(draft.wake).length < 3))
+      throw new Error('Введи фразу активации русскими буквами, минимум три символа.');
+    if (isLocalModel(draft.provider) && /[:\-]cloud$/i.test(draft.model))
+      throw new Error('Выбери скачанную модель без пометки cloud.');
+    await save({ ...draft, name, wake: draft.wake == null ? null : normalizeSpeech(draft.wake) }, true);
     close();
   }
   return (
@@ -163,19 +228,12 @@ function Editor({ initial, rows, save, remove, back, close, run }) {
       )}
       {chez && (
         <p>
-          Системный промпт Чез, горячая клавиша и Dot доступны в настройках чата. В режиме Dot выбор модели
-          ниже не действует.
+          Системный промпт Чез, горячая клавиша и Dot доступны в настройках чата. Закреплённая локальная
+          модель имеет приоритет над Dot.
         </p>
       )}
       <ModelChoice draft={draft} change={change} />
-      <label>
-        Темп голоса
-        <select value={draft.rate} onChange={(e) => change({ rate: Number(e.target.value) })}>
-          <option value={0.88}>Спокойный</option>
-          <option value={1}>Обычный</option>
-          <option value={1.14}>Быстрый</option>
-        </select>
-      </label>
+      <VoiceOptions draft={draft} change={change} />
       <label className="as-toggle">
         <input
           type="checkbox"
@@ -290,7 +348,10 @@ function Memory({ profile, save, run, isDot }) {
         .filter((f) => f.text.toLowerCase().includes(filter.toLowerCase()))
         .map((f) => (
           <div key={f.id} className="as-fact">
-            <p>{f.project ? 'В этом проекте' : 'Во всех проектах'}</p>
+            <p>
+              {f.project ? 'В этом проекте' : 'Во всех проектах'}
+              {f.device && ' · только для локальных моделей'}
+            </p>
             <div>{f.text}</div>
             <div className="as-tools">
               <button className="ai-chip" onClick={() => begin(f)}>
@@ -375,7 +436,11 @@ export default function AssistantManager({ manager, isDot, chezUsesDot, page, cl
                       <Avatar profile={p} />
                       <span>
                         <b>{p.name}</b>
-                        <em>{p.id === 'chez' && chezUsesDot ? 'ChatGPT Dot' : p.model || 'Модель из AI'}</em>
+                        <em>
+                          {p.id === 'chez' && chezUsesDot && !isLocalModel(p.provider)
+                            ? 'ChatGPT Dot'
+                            : p.model || 'Модель из AI'}
+                        </em>
                       </span>
                       {p.id === profile.id && <strong>✓</strong>}
                     </button>

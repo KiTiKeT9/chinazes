@@ -1,7 +1,7 @@
 const { app, BrowserWindow, globalShortcut, ipcMain, screen, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
-const { synthesize, cancelSpeech } = require('./chez-tts');
+const { synthesize, cancelSpeech, voices } = require('./chez-tts');
 const { startWalk } = require('./chez-walk');
 const { createDot } = require('./chez-dot');
 const { watchMouse } = require('./chez-mouse');
@@ -97,7 +97,8 @@ function installChez(getMain, dot = createDot(require('electron'))) {
     return dot.ask(sender, text);
   });
   handle('dot-cancel', (sender) => dot.cancel(sender));
-  handle('speak', (sender, text) => (panels.has(sender) ? synthesize(sender, text) : null));
+  handle('speak', (sender, text, voice) => (panels.has(sender) ? synthesize(sender, text, voice) : null));
+  handle('voices', sender => voices(sender));
   handle('stop-speech', (sender) => cancelSpeech(sender));
   let stopMouse;
   function release() {

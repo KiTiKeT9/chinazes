@@ -6,6 +6,7 @@ const wait = require('node:timers/promises').setTimeout;
 const temp = fs.mkdtempSync(path.join(app.getPath('temp'), 'chinazes-profiles-'));
 app.setPath('userData', temp);
 const requests = [];
+ipcMain.handle('chez:voices', () => []);
 const prefs = { bound: true, hotkey: 'F9', provider: 'ai', prompt: 'Исходный промпт' };
 for (const action of ['panel', 'preferences']) ipcMain.handle('chez:' + action, () => prefs);
 ipcMain.handle('ai:get-config', () => ({ provider: 'groq' }));

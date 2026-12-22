@@ -277,3 +277,50 @@
 .ai-chat-panel .ai-chat-quick-actions .ai-chip {
   padding: 5px 8px;
 }
+.voice-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #ffffff05;
+  border: 1px solid #ffffff16;
+  overflow-wrap: anywhere;
+}
+.voice-options h3 {
+  margin: 0;
+  color: #ffd6cb;
+}
+.voice-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.voice-options .as-toggle input {
+  margin: 0;
+}
+.device-state {
+  color: #9ce1ce;
+  background: #77eed407;
+}
+.device-state span::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  margin: 0 8px 1px 0;
+}
+.cloud-question {
+  max-height: 38vh;
+  overflow: auto;
+}
+.chez-walk nav {
+  max-width: calc(100% - 6px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.chez-walk nav button {
+  padding-inline: 8px;
+}

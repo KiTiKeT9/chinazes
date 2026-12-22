@@ -32,7 +32,9 @@ function getModel() {
   return loading;
 }
 
-export function listen({ ready, partial, result, failed }) {
+export function listen({ ready, partial, result, failed, pause = 0, grammar }) {
+  let pending = '',
+    flush;
   let stopped = false,
     recognizer,
     ctx,
@@ -42,6 +44,7 @@ export function listen({ ready, partial, result, failed }) {
   function stop() {
     if (stopped) return;
     stopped = true;
+    clearTimeout(flush);
     stream?.getTracks().forEach((track) => track.stop());
     source?.disconnect();
     node?.disconnect();
@@ -82,16 +85,31 @@ export function listen({ ready, partial, result, failed }) {
     if (stopped) return;
     await ctx.resume();
     if (stopped) return;
-    recognizer = new model.KaldiRecognizer(ctx.sampleRate);
+    recognizer = new model.KaldiRecognizer(ctx.sampleRate, grammar && JSON.stringify(grammar));
     recognizer.on('error', error);
     recognizer.on('partialresult', (msg) => {
-      if (!stopped) partial(msg.result.partial);
+      if (stopped) return;
+      const current = msg.result.partial;
+      if (pending && current) {
+        clearTimeout(flush);
+        flush = setTimeout(commit, 8000);
+      }
+      partial([pending, current].filter(Boolean).join(' '));
     });
+    function commit() {
+      if (stopped || !pending) return;
+      const phrase = pending;
+      pending = '';
+      if (result(phrase) !== false) stop();
+      else if (!stopped) partial('');
+    }
     recognizer.on('result', (msg) => {
       const phrase = msg.result.text?.trim();
       if (!phrase || stopped) return;
-      stop();
-      result(phrase);
+      pending = [pending, phrase].filter(Boolean).join(' ');
+      clearTimeout(flush);
+      if (pause) flush = setTimeout(commit, pause);
+      else commit();
     });
     node = new AudioWorkletNode(ctx, 'chez-pcm');
     node.port.onmessage = (e) => {
@@ -138,14 +156,16 @@ function playNative(ctx, data, next, rate) {
 }
 
 // Fallback for non-Windows systems or Windows installations without a Russian SAPI voice.
-function playBrowser(text, next, error, rate) {
+function playBrowser(text, next, error, rate, voice) {
   const synth = window.speechSynthesis;
   if (!synth) return error();
   const speech = new SpeechSynthesisUtterance(text);
   speech.lang = 'ru-RU';
   speech.rate = rate;
-  const voices = synth.getVoices().filter((v) => /^ru/i.test(v.lang));
-  speech.voice = voices.find((v) => /irina|ирина/i.test(v.name)) || voices[0] || null;
+  const voices = synth.getVoices().filter((v) => v.localService && /^ru/i.test(v.lang));
+  if (!voices.length) return error();
+  speech.voice =
+    voices.find((v) => v.name === voice) || voices.find((v) => /irina|ирина/i.test(v.name)) || voices[0];
   const follow = (index) => {
     const start = performance.now();
     const cues = Array.from(text.slice(index).toLowerCase(), (c, i) => ({
@@ -176,7 +196,7 @@ function playBrowser(text, next, error, rate) {
   };
 }
 
-export function say(text, done, rate = 1) {
+export function say(text, done, rate = 1, voice = '', engine = 'auto') {
   const clean = text
     .replace(/```[\s\S]*?```/g, ' Код в чате. ')
     .replace(/https?:\/\/\S+/g, 'ссылка в чате')
@@ -203,8 +223,8 @@ export function say(text, done, rate = 1) {
     stop();
     done(message);
   }
-  const failed = () => finish('Не удалось озвучить ответ. Проверь русский голос Windows.');
-  const prepare = () => api.synthesize(chunks[0]).catch(() => null);
+  const failed = () => finish('Не удалось озвучить ответ. Проверь синтезатор и русский голос в профиле.');
+  const prepare = () => (engine === 'browser' ? null : api.synthesize(chunks[0], voice).catch(() => null));
   async function next() {
     if (stopped) return;
     trackVoice(null);
@@ -227,7 +247,8 @@ export function say(text, done, rate = 1) {
         /* Let the platform's browser voice try this chunk. */
       }
     }
-    cancel = playBrowser(phrase, next, failed, rate);
+    if (engine === 'native') return failed();
+    cancel = playBrowser(phrase, next, failed, rate, voice);
   }
   next().catch(failed);
   return stop;

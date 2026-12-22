@@ -1,3 +1,5 @@
+import { isLocalModel } from './voicePolicy.mjs';
+
 export const templates = [
   ['Свой', '✦', 'Отвечай на языке собеседника. Если задача неясна, задай уточняющий вопрос.'],
   [
@@ -52,7 +54,11 @@ export function saveFact(profile, value, id, project = profile.project) {
   if (remaining.some((f) => f.project === project && f.text.toLowerCase() === text.toLowerCase()))
     throw new Error('Такое воспоминание уже есть.');
   if (remaining.length >= 200) throw new Error('Сохранено 200 фактов. Удали ненужные записи.');
-  return { ...profile, facts: [{ id: id || crypto.randomUUID(), text, project }, ...remaining] };
+  const device = isLocalModel(profile.provider) || profile.facts.some((f) => f.id === id && f.device);
+  return {
+    ...profile,
+    facts: [{ id: id || crypto.randomUUID(), text, project, ...(device && { device: true }) }, ...remaining],
+  };
 }
 
 export function memoryCommand(phrase) {
@@ -79,6 +85,7 @@ export function systemPrompt(profile, base, question) {
   if (!profile.memory) return role;
   const query = words(question);
   const facts = visibleFacts(profile)
+    .filter((f) => !f.device || isLocalModel(profile.provider))
     .map((f) => ({ ...f, score: [...words(f.text)].filter((w) => query.has(w)).length }))
     .sort((a, b) => b.score - a.score)
     .slice(0, 8)
@@ -93,10 +100,7 @@ export function systemPrompt(profile, base, question) {
 
 export function targetFor(profile, config) {
   if (!profile.provider) return {};
-  if (
-    !['ollama', 'lmstudio', 'lmstudio_tools'].includes(profile.provider) &&
-    config.provider !== profile.provider
-  )
+  if (!isLocalModel(profile.provider) && config.provider !== profile.provider)
     throw new Error(
       'Сменился провайдер. Выбери модель в профиле ассистента или верни прежнего провайдера в настройках AI.',
     );

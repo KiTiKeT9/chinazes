@@ -6,16 +6,25 @@ const path = require('node:path');
 const renderSpeech = String.raw`
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
-$text = [Console]::In.ReadToEnd()
+$request = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$text = $request.text
 Add-Type -AssemblyName System.Speech
 $s = [System.Speech.Synthesis.SpeechSynthesizer]::new()
 $audio = [IO.MemoryStream]::new()
 try {
+  if ($request.list) {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $names = @($s.GetInstalledVoices() | Where-Object {
+      $_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq 'ru'
+    } | ForEach-Object { $_.VoiceInfo.Name })
+    [Console]::Out.Write((ConvertTo-Json -Compress -InputObject $names))
+    exit 0
+  }
   $voice = $null
   foreach ($candidate in $s.GetInstalledVoices()) {
     if ($candidate.Enabled -and $candidate.VoiceInfo.Culture.TwoLetterISOLanguageName -eq 'ru') {
-      $voice = $candidate
-      if ($candidate.VoiceInfo.Name -match 'Irina') { break }
+      if ($candidate.VoiceInfo.Name -eq $request.voice) { $voice = $candidate; break }
+      if (!$voice -or $candidate.VoiceInfo.Name -match 'Irina') { $voice = $candidate }
     }
   }
   if ($null -eq $voice) { exit 3 }
@@ -45,24 +54,32 @@ function cancelSpeech(sender) {
   jobs.get(sender)?.kill();
 }
 
-function synthesize(sender, text) {
+function synthesize(sender, text, voice) {
   if (process.platform !== 'win32' || typeof text !== 'string' || !text.trim() || text.length > 1000)
     return null;
   cancelSpeech(sender);
+  return render(sender, { text, voice: typeof voice === 'string' ? voice.slice(0, 180) : '' });
+}
+let names;
+function voices(sender) {
+  if (process.platform !== 'win32') return [];
+  return (names ||= render(sender, { list: true }).then((result) => {
+    if (!Array.isArray(result)) {
+      names = null;
+      return [];
+    }
+    return result;
+  }));
+}
+function render(sender, request) {
   return new Promise((resolve) => {
-    const exe = path.join(
-      process.env.SystemRoot,
-      'System32',
-      'WindowsPowerShell',
-      'v1.0',
-      'powershell.exe'
-    );
+    const exe = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     const child = spawn(exe, ['-NoProfile', '-NonInteractive', '-Command', renderSpeech], {
       windowsHide: true,
       timeout: 18000,
       stdio: ['pipe', 'pipe', 'ignore'],
     });
-    jobs.set(sender, child);
+    if (!request.list) jobs.set(sender, child);
     const cancel = () => child.kill();
     sender.once('destroyed', cancel);
     const chunks = [];
@@ -78,7 +95,7 @@ function synthesize(sender, text) {
       }
     });
     child.stdin.on('error', () => {});
-    child.stdin.end(text, 'utf8');
+    child.stdin.end(JSON.stringify(request), 'utf8');
   });
 }
-module.exports = { synthesize, cancelSpeech };
+module.exports = { synthesize, cancelSpeech, voices };
