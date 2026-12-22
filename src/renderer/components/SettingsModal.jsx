@@ -1,5 +1,6 @@
 import ResourceSettings from './ResourceSettings.jsx';
 import {keepAudio as loadKeepAudio} from '../hub.js';
+import LocalServer, { useLocalServer } from './LocalServer.jsx';
 import ModelPicker from './ModelPicker.jsx';
 import ChezSettings from './ChezSettings.jsx';
 import React, { useEffect, useRef, useState } from 'react';
@@ -39,7 +40,7 @@ export default function SettingsModal({
   const [aiKeysPerProvider, setAiKeysPerProvider] = useState({}); // separate keys per provider
   const [aiTestStatus, setAiTestStatus] = useState(''); // '' | 'busy' | 'ok' | 'err'
   const [aiTestMsg, setAiTestMsg] = useState('');
-  const [localStatus, setLocalStatus] = useState({ state: 'idle', models: [], error: '' });
+  const serverControl = useLocalServer(open && aiProviders[aiCfg.provider]?.local ? aiCfg.provider : null);
   const [routingCfg, setRoutingCfg] = useState({ enabled: false, rules: {} });
   const [routingModels, setRoutingModels] = useState({});
   const fetchRoutingModels = async (provider) => {
@@ -53,30 +54,7 @@ export default function SettingsModal({
       setRoutingModels(prev => ({ ...prev, [provider]: { state: 'err', models: [], error: e?.message || String(e) } }));
     }
   };
-  const localRequest = useRef(0);
   const testRequest = useRef(0);
-  const refreshLocalModels = async () => {
-    const request = ++localRequest.current;
-    if (!aiProviders[aiCfg.provider]?.local) return;
-    setLocalStatus({ state: 'busy', models: [], error: '' });
-    try {
-      const res = await window.chinazes?.ai?.listLocalModels?.(aiCfg.provider);
-      if (request !== localRequest.current) return;
-      if (res?.ok) setLocalStatus({ state: 'ok', models: res.models || [], error: '' });
-      else setLocalStatus({ state: 'err', models: [], error: res?.error || 'нет ответа' });
-    } catch (e) {
-      if (request !== localRequest.current) return;
-      setLocalStatus({ state: 'err', models: [], error: e?.message || String(e) });
-    }
-  };
-  // Auto-probe when switching to a local provider.
-  useEffect(() => {
-    if (!open) return;
-    if (aiProviders[aiCfg.provider]?.local) refreshLocalModels();
-    else setLocalStatus({ state: 'idle', models: [], error: '' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    return () => { localRequest.current++; };
-  }, [open, aiCfg.provider, aiProviders]);
   useEffect(() => {
     if (!open || !window.chinazes?.ai) return;
     (async () => {
@@ -107,6 +85,7 @@ export default function SettingsModal({
     resetAiTest();
     const next = { ...aiCfg, ...patch };
     setAiCfg(next);
+    if (aiProviders[next.provider]?.local && next.model) localStorage.setItem('chinazes:local-model:' + next.provider, next.model);
     // Save key for current provider separately
     if (patch.apiKey !== undefined) {
       const updatedKeys = { ...aiKeysPerProvider, [next.provider]: patch.apiKey };
@@ -119,7 +98,7 @@ export default function SettingsModal({
     if (id === aiCfg.provider) return;
     const info = aiProviders[id];
     const savedKey = aiKeysPerProvider[id] || '';
-    persistAi({ provider: id, apiKey: savedKey, model: info?.defaultModel || '' });
+    persistAi({ provider: id, apiKey: savedKey, model: (info?.local && localStorage.getItem('chinazes:local-model:' + id)) || info?.defaultModel || '' });
   }
   async function testAi() {
     const request = ++testRequest.current;
@@ -613,24 +592,11 @@ export default function SettingsModal({
                   </>
                 )}
 
-                {aiProviders[aiCfg.provider]?.local && (
-                  <div className="ai-local-status">
-                    <span className={`ai-local-status__dot ai-local-status__dot--${localStatus.state}`} />
-                    <span className="ai-local-status__text">
-                      {localStatus.state === 'ok' && `Сервер запущен · ${localStatus.models?.length || 0} моделей`}
-                      {localStatus.state === 'busy' && 'Проверяю сервер…'}
-                      {localStatus.state === 'err' && `Сервер недоступен: ${localStatus.error || 'нет ответа'}`}
-                      {localStatus.state === 'idle' && `Адрес: ${aiProviders[aiCfg.provider]?.baseUrl}`}
-                    </span>
-                    <button className="btn btn--ghost btn--small" onClick={refreshLocalModels} disabled={localStatus.state === 'busy'}>
-                      ↻ Обновить
-                    </button>
-                  </div>
-                )}
+                {aiProviders[aiCfg.provider]?.local && <LocalServer control={serverControl} />}
 
                 <h4 className="modal__subtitle">Модель</h4>
                 <ModelPicker key={aiCfg.provider} info={aiProviders[aiCfg.provider] || {}}
-                  model={aiCfg.model} local={localStatus} onChange={model => persistAi({ model })} />
+                  model={aiCfg.model} local={serverControl.local} onChange={model => persistAi({ model })} />
 
                 <div className="ai-test-row">
                   <button

@@ -1,3 +1,4 @@
+import { Reasoning, AnswerStats } from './AnswerDetails.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -510,12 +511,21 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
     if (sources)
       displayed.content =
         (material ? '' : 'Вкладки · ') + sources.map((p) => p.label).join(', ') + '\n' + text;
+    let thought = '',
+      stats;
     function reply(content, failed = false) {
       const scope = failed || isDot || sources || once ? { local: true } : device ? { device: true } : {};
       setMessages([
         ...messages,
         { ...displayed, ...scope },
-        { role: 'assistant', content, ...scope, ...(isDot && { dot: true }) },
+        {
+          role: 'assistant',
+          content,
+          ...scope,
+          ...(isDot && { dot: true }),
+          ...(!failed && thought && { thought }),
+          ...(!failed && stats && { stats }),
+        },
       ]);
     }
     reply('');
@@ -574,7 +584,9 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
             : {};
       cancelRef.current = window.chinazes.ai.chatStream(
         once ? once.request : { messages: request, ...target },
-        (delta) => {
+        (delta, part) => {
+          thought += part?.thought || '';
+          stats = part?.stats || stats;
           buffer += delta;
           reply(buffer);
         },
@@ -607,7 +619,11 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
               );
               if (!sources && !images.length) setInput(text);
             } else reply('⚠ ' + (res?.error || 'Пустой ответ') + ' Проверь Settings → AI.', true);
-          } else mic.speak(buffer);
+          } else {
+            stats = res?.stats || stats;
+            reply(buffer);
+            mic.speak(buffer);
+          }
         },
       );
     } catch (error) {
@@ -1058,6 +1074,11 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                         {m.role === 'user' ? 'Ты' : m.dot ? 'Dot' : chez ? '✨' : profile.icon}
                       </div>
                       <div className="ai-msg__bubble">
+                        <Reasoning
+                          text={m.thought}
+                          stats={m.stats}
+                          active={busy && !m.content && start + i === messages.length - 1}
+                        />
                         {typeof m.content === 'object' && m.content
                           ? [m.content]
                               .flat()
@@ -1073,7 +1094,9 @@ function Conversation({ open, onClose, onOpen, desktop, manager, hub = desktopHu
                                   part.text
                                 ),
                               )
-                          : m.content || (busy && start + i === messages.length - 1 ? '⏳' : '')}
+                          : m.content ||
+                            (busy && !m.thought && start + i === messages.length - 1 ? '⏳' : '')}
+                        <AnswerStats stats={m.stats} />
                       </div>
                     </div>
                   ))}

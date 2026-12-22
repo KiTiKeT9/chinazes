@@ -121,6 +121,7 @@ contextBridge.exposeInMainWorld('chinazes', {
     setConfig:  (patch) => ipcRenderer.invoke('ai:set-config', patch),
     providers:  ()      => ipcRenderer.invoke('ai:providers'),
     listLocalModels: (provider) => ipcRenderer.invoke('ai:list-local-models', provider),
+    localServer: (provider, action, value) => ipcRenderer.invoke('ai:local-server', provider, action, value),
     chat:       (args)  => ipcRenderer.invoke('ai:chat', args),
     getRouting: ()      => ipcRenderer.invoke('ai:get-routing'),
     getRoutingFull: ()  => ipcRenderer.invoke('ai:get-routing-full'),
@@ -128,7 +129,7 @@ contextBridge.exposeInMainWorld('chinazes', {
     // Streaming: returns a function `cancel`. onChunk(delta), onDone({error?})
     chatStream: (args, onChunk, onDone) => {
       const requestId = `s_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const chunkFn = (_e, p) => { if (p?.requestId === requestId && p.delta) onChunk(p.delta); };
+      const chunkFn = (_e, p) => { if (p?.requestId === requestId) onChunk(p.delta || '', p); };
       const doneFn  = (_e, p) => {
         if (p?.requestId !== requestId) return;
         ipcRenderer.removeListener('ai:stream-chunk', chunkFn);

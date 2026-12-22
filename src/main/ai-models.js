@@ -79,14 +79,14 @@ const PROVIDERS = {
     label: 'Ollama',
     models: ['qwen3:4b', 'gemma3:4b', 'qwen3:8b'],
     local: true,
-    desc: 'Запусти Ollama и выбери установленную модель. Ключ не нужен.',
+    desc: 'Выбери скачанную модель Ollama. Ключ не нужен.',
     modelsUrl: 'https://ollama.com/library',
     baseUrl: 'http://localhost:11434/v1',
   },
   lmstudio: {
     ...lmStudio,
     label: 'LM Studio',
-    desc: 'Включи локальный сервер в LM Studio и загрузи модель.',
+    desc: 'Выбери модель из каталога LM Studio. При отключённой автозагрузке загрузи её в LM Studio.',
   },
   lmstudio_tools: {
     ...lmStudio,

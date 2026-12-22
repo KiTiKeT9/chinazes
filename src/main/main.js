@@ -356,6 +356,7 @@ app.whenReady().then(async () => {
   notes.register();
   aiProvider.init();
   aiProvider.register();
+  aiProvider.startLocalServers();
   appsScanner.register();
   
   // Initialize AIRI modules

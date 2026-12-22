@@ -20,7 +20,7 @@ export default function ModelPicker({ info, model, local, onChange }) {
   const [draft, setDraft] = useState('');
   const selected = model || info.defaultModel || '';
   const installed = info.local && local?.state === 'ok' ? local.models : [];
-  const models = [...new Set([...installed, ...(info.models || [])])];
+  const models = info.local ? installed : info.models || [];
   const other = selected && !models.includes(selected);
   const valid = /^[a-z0-9][a-z0-9._:+/@-]{0,199}$/i.test(draft.trim());
   function apply() {
@@ -41,7 +41,13 @@ export default function ModelPicker({ info, model, local, onChange }) {
           else onChange(id);
         }}
       >
-        {other && <option value={selected}>{selected} · сохранённая</option>}
+        {other && (
+          <option value={selected}>
+            {info.local && selected === info.defaultModel
+              ? 'Выбери скачанную модель'
+              : selected + ' · сохранённая'}
+          </option>
+        )}
         {models.map((id) => (
           <option key={id} value={id}>
             {id}

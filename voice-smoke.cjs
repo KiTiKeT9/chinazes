@@ -13,6 +13,12 @@ const requests = [],
 let offline = false;
 global.fetch = async (url, options) => {
   const local = url.startsWith('http://localhost:');
+  if (url.endsWith('/api/v1/models'))
+    return Response.json({
+      models: [
+        { key: 'qwen-test', loaded_instances: [{ id: 'qwen-test', config: { context_length: 4096 } }] },
+      ],
+    });
   if (url.endsWith('/models')) {
     assert.ok(local);
     return Response.json({
@@ -22,7 +28,14 @@ global.fetch = async (url, options) => {
   requests.push({ url, options, ...JSON.parse(options.body) });
   if (local && offline) throw Error('offline');
   const delta = { content: local ? 'Локальный ответ' : 'Разовый ответ' };
-  return new Response('data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\ndata: [DONE]\n\n');
+  const packets = [
+    { choices: [{ delta: { reasoning_content: 'Проверка гипотезы' } }] },
+    { choices: [{ delta }] },
+    { choices: [], usage: { prompt_tokens: 483, completion_tokens: 87 }, stats: { tokens_per_second: 22.6 } },
+  ];
+  return new Response(
+    packets.map((p) => 'data: ' + JSON.stringify(p) + '\n\n').join('') + 'data: [DONE]\n\n',
+  );
 };
 app
   .whenReady()
@@ -99,6 +112,9 @@ app
     await input('.as-form select', 'lmstudio');
     await check(q('.model-picker option[value="qwen-test"]'));
     await input('.model-picker select', 'qwen-test');
+    await run("window.chinazes.ai.localServer('lmstudio','auto',true)");
+    assert.equal((await run("window.chinazes.ai.listLocalModels('lmstudio_tools')")).auto, true);
+    await run("window.chinazes.ai.localServer('lmstudio','auto',false)");
     const toggle = async (text) => {
       await run(
         '[...document.querySelectorAll(".voice-options label")].find(l=>l.textContent.includes(' +
@@ -124,6 +140,13 @@ app
       fs.writeFileSync(shot, (await c.capturePage()).toPNG());
       console.log(shot);
     }
+    if (process.env.CHINAZES_CAPTURE) {
+      await c.capturePage();
+      await run(q('.local-service') + '.scrollIntoView({block:"center"})');
+      c.invalidate();
+      await wait(300);
+      fs.writeFileSync(path.join(app.getPath('userData'), 'server.png'), (await c.capturePage()).toPNG());
+    }
     await click('.as-form .as-primary');
     await visible('Локально · qwen-test');
     const send = async (text) => {
@@ -132,6 +155,19 @@ app
     };
     await send('Локальный вопрос');
     await visible('Локальный ответ');
+    await visible('Контекст 570');
+    await visible('22,6 ток/с');
+    await click('.ai-reasoning summary');
+    await visible('Проверка гипотезы');
+    if (process.env.CHINAZES_CAPTURE) {
+      await c.capturePage();
+      await run(q('.ai-stats') + '.scrollIntoView({block:"nearest"})');
+      c.invalidate();
+      await wait(300);
+      const shot = path.join(app.getPath('userData'), 'stats.png');
+      fs.writeFileSync(shot, (await c.capturePage()).toPNG());
+      console.log(shot);
+    }
     assert.equal(requests.length, 1);
     assert.equal(requests[0].url, 'http://localhost:1234/v1/chat/completions');
     assert.equal(requests[0].options.redirect, 'error');
@@ -144,6 +180,7 @@ app
     await visible('Проверка сбоя');
     assert.equal(requests.length, 2);
     assert.ok(requests[1].url.startsWith('http://localhost:'));
+    assert.ok(!JSON.stringify(requests[1].messages).includes('Проверка гипотезы'));
     await click('.cloud-confirm');
     await visible('Разовый ответ');
     assert.equal(requests.length, 3);

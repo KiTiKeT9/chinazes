@@ -8,10 +8,14 @@ const { compressMessages } = require('./tokenjuice.js');
 
 const { PROVIDERS, generationParams } = require('./ai-models');
 
+const { createLocalAI, contextLimit } = require('./local-ai');
+const { readStream, ollamaMessages } = require('./ai-stream');
+let localAI;
 let configPath;
 let config = { provider: 'groq', apiKey: '', model: '' };
 
 function init() {
+  localAI = createLocalAI(app.getPath('userData'));
   configPath = path.join(app.getPath('userData'), 'ai-config.json');
   try {
     const raw = fs.readFileSync(configPath, 'utf8');
@@ -242,6 +246,7 @@ async function chat({ messages, provider, apiKey, model, skipCompression }, opti
   if (!PROVIDERS[p]) throw new Error('Unknown AI provider: ' + p);
   if (PROVIDERS[p].local && /[:-]cloud$/i.test(m)) throw new Error('Выбери скачанную локальную модель без пометки cloud.');
   if (!key && !PROVIDERS[p].local) throw new Error('AI API key not set. Open Settings → AI.');
+  if (PROVIDERS[p].local && options.allowStart !== false) await localAI?.ensure(p);
   if (p === 'gemini') return chatGemini({ messages, key, model: m, options });
   return chatOpenAICompatible({ messages, key: key || 'local', model: m, provider: p, options });
 }
@@ -364,7 +369,7 @@ async function chatGemini({ messages, key, model }) {
 
 // Streaming chat. Sends incremental tokens to the renderer via ai:stream-chunk
 // (channel keyed by request id) and a final ai:stream-done.
-async function chatStream({ requestId, messages, provider, apiKey, model, skipCompression }, sender) {
+async function chatStream({ requestId, messages, provider, apiKey, model, skipCompression }, sender, allowStart = true) {
   // TokenJuice compression
   if (!skipCompression && messages) messages = compressMessages(messages);
 
@@ -381,12 +386,13 @@ async function chatStream({ requestId, messages, provider, apiKey, model, skipCo
   if (!key && !PROVIDERS[p].local) { send('ai:stream-done', { error: 'AI API key not set. Open Settings → AI.' }); return; }
 
   try {
-    if (p === 'gemini') {
-      await streamGemini({ messages, key, model: m }, (text) => send('ai:stream-chunk', { delta: text }));
-    } else {
-      await streamOpenAICompat({ messages, key: key || 'local', model: m, provider: p }, (text) => send('ai:stream-chunk', { delta: text }));
-    }
-    send('ai:stream-done', {});
+    if (PROVIDERS[p].local && allowStart) await localAI?.ensure(p);
+    const onChunk = chunk => send('ai:stream-chunk', chunk);
+    const stats = p === 'gemini'
+      ? await streamGemini({ messages, key, model: m }, onChunk)
+      : await streamOpenAICompat({ messages, key: key || 'local', model: m, provider: p }, onChunk);
+    if (PROVIDERS[p].local) stats.limit = await contextLimit(p, m);
+    send('ai:stream-done', { stats });
   } catch (e) {
     send('ai:stream-done', { error: e?.message || String(e) });
   }
@@ -394,39 +400,23 @@ async function chatStream({ requestId, messages, provider, apiKey, model, skipCo
 
 async function streamOpenAICompat({ messages, key, model, provider }, onChunk) {
   const prov = PROVIDERS[provider] || {};
-  const url = prov.baseUrl + '/chat/completions';
-  const normalized = normalizeOpenAIMessages(messages);
+  const native = provider === 'ollama';
+  const url = native ? new URL('/api/chat', prov.baseUrl).href : prov.baseUrl + '/chat/completions';
+  const normalized = native ? ollamaMessages(messages) : normalizeOpenAIMessages(messages);
+  const params = generationParams(provider, model, {}, true);
+  const includeUsage = prov.local || provider === 'openai';
   const res = await fetch(url, {
     method: 'POST',
     ...(prov.local && {redirect: 'error'}),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model, messages: normalized, ...generationParams(provider, model, {}, true), stream: true }),
+    body: JSON.stringify({ model, messages: normalized, stream: true,
+      ...(native ? {options: params} : {...params, ...(includeUsage && {stream_options: {include_usage:true}})}) }),
   });
   if (!res.ok) {
     const t = await res.text().catch(() => '');
     throw new Error(`${provider} ${res.status}: ${t.slice(0, 300)}`);
   }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '';
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    let idx;
-    while ((idx = buf.indexOf('\n')) !== -1) {
-      const line = buf.slice(0, idx).trim();
-      buf = buf.slice(idx + 1);
-      if (!line.startsWith('data:')) continue;
-      const data = line.slice(5).trim();
-      if (!data || data === '[DONE]') continue;
-      try {
-        const j = JSON.parse(data);
-        const delta = j?.choices?.[0]?.delta?.content;
-        if (delta) onChunk(delta);
-      } catch {}
-    }
-  }
+  return readStream(res.body, { provider, messages: normalized, onChunk });
 }
 
 async function streamGemini({ messages, key, model }, onChunk) {
@@ -440,46 +430,21 @@ async function streamGemini({ messages, key, model }, onChunk) {
     const t = await res.text().catch(() => '');
     throw new Error(`gemini ${res.status}: ${t.slice(0, 300)}`);
   }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '';
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    let idx;
-    while ((idx = buf.indexOf('\n')) !== -1) {
-      const line = buf.slice(0, idx).trim();
-      buf = buf.slice(idx + 1);
-      if (!line.startsWith('data:')) continue;
-      const data = line.slice(5).trim();
-      if (!data) continue;
-      try {
-        const j = JSON.parse(data);
-        const delta = geminiText(j);
-        if (delta) onChunk(delta);
-      } catch {}
-    }
-  }
+  return readStream(res.body, { provider: 'gemini', messages, onChunk });
 }
 
-// Query a local OpenAI-compatible server (Ollama, LM Studio) for its installed
-// model list. Returns { ok, models } or { ok: false, error }. Used by the
-// Settings UI to populate the model dropdown without manual entry.
-async function listLocalModels(provider) {
-  const prov = PROVIDERS[provider];
-  if (!prov || !prov.local) return { ok: false, error: 'Not a local provider' };
+function trustedPanel(e) {
   try {
-    const res = await fetch(`${prov.baseUrl}/models`, { signal: AbortSignal.timeout(4000), redirect:'error' });
-    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
-    const data = await res.json();
-    const models = Array.isArray(data?.data)
-      ? data.data.map((m) => m?.id).filter(id => typeof id === 'string' && id && !/(?:^text-embedding-|[:-]cloud$)/i.test(id))
-      : [];
-    return { ok: true, models };
-  } catch (e) {
-    return { ok: false, error: e?.message || String(e) };
-  }
+    if (!e.senderFrame || e.senderFrame !== e.sender.mainFrame || e.sender.getType() === 'webview') return false;
+    const url = new URL(e.senderFrame.url);
+    if (!app.isPackaged && url.origin === 'http://127.0.0.1:5173') return true;
+    return url.protocol === 'file:' && require('node:url').fileURLToPath(url) === path.resolve(__dirname, '../../dist/index.html');
+  } catch { return false; }
+}
+
+function startLocalServers() {
+  app.once('before-quit', () => localAI.close());
+  void localAI.startup();
 }
 
 function register() {
@@ -487,12 +452,21 @@ function register() {
   ipcMain.handle('ai:get-full',     ()      => getFullConfig());
   ipcMain.handle('ai:set-config',   (_e, p) => setConfig(p));
   ipcMain.handle('ai:providers',    ()      => PROVIDERS);
-  ipcMain.handle('ai:list-local-models', (_e, provider) => listLocalModels(provider));
-  ipcMain.handle('ai:chat',         (_e, args) => chat(args || {}));
-  ipcMain.on('ai:chat-stream', (e, args) => chatStream(args || {}, e.sender));
+  ipcMain.handle('ai:list-local-models', (e, provider) => {
+    if (!trustedPanel(e)) throw Error('Только для интерфейса Chinazes');
+    return localAI.list(provider);
+  });
+  ipcMain.handle('ai:local-server', async (e, provider, action, value) => {
+    if (!trustedPanel(e)) throw Error('Только для интерфейса Chinazes');
+    if (action === 'auto') return localAI.setAuto(provider, value);
+    if (action === 'start') return localAI.start(provider);
+    throw Error('Неизвестная команда сервера');
+  });
+  ipcMain.handle('ai:chat',         (e, args) => chat(args || {}, {allowStart: trustedPanel(e)}));
+  ipcMain.on('ai:chat-stream', (e, args) => chatStream(args || {}, e.sender, trustedPanel(e)));
   ipcMain.handle('ai:get-routing',  ()      => getRoutingConfig());
   ipcMain.handle('ai:get-routing-full', ()  => getFullRoutingConfig());
   ipcMain.handle('ai:set-routing',  (_e, p) => setRoutingConfig(p));
 }
 
-module.exports = { init, register, buildTools, chat, chatStream, toolRegistry, classifyTask, getProviderConfig, ROUTING_CONFIG, getRoutingConfig, getFullRoutingConfig, setRoutingConfig };
+module.exports = { init, register, startLocalServers, buildTools, chat, chatStream, toolRegistry, classifyTask, getProviderConfig, ROUTING_CONFIG, getRoutingConfig, getFullRoutingConfig, setRoutingConfig };

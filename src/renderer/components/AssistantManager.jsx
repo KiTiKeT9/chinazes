@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { templates, newProfile, saveFact, visibleFacts } from './assistants.mjs';
 import { read } from '../hub.js';
 import { HubIcon } from './HubPopover.jsx';
+import LocalServer, { useLocalServer } from './LocalServer.jsx';
 import ModelPicker from './ModelPicker.jsx';
 import VoiceOptions from './VoiceOptions.jsx';
 import { isLocalModel, normalizeSpeech } from './voicePolicy.mjs';
@@ -17,8 +18,6 @@ export function Avatar({ profile }) {
 
 function ModelChoice({ draft, change }) {
   const [options, setOptions] = useState(null);
-  const [local, setLocal] = useState(null);
-  const [refresh, setRefresh] = useState(0);
   const ai = window.chinazes.ai;
   useEffect(() => {
     Promise.all([ai.getConfig(), ai.providers()])
@@ -28,21 +27,8 @@ function ModelChoice({ draft, change }) {
       .catch(() => setOptions([]));
   }, []);
   const info = options?.find(([key]) => key === draft.provider)?.[1];
-  useEffect(() => {
-    let disposed = false;
-    setLocal(null);
-    if (info?.local)
-      ai.listLocalModels(draft.provider)
-        .then((result) => {
-          if (!disposed) setLocal(result.ok ? { state: 'ok', models: result.models } : { state: 'error' });
-        })
-        .catch(() => {
-          if (!disposed) setLocal({ state: 'error' });
-        });
-    return () => {
-      disposed = true;
-    };
-  }, [info, draft.provider, refresh]);
+  const control = useLocalServer(info?.local ? draft.provider : null);
+  const { local } = control;
   return (
     <>
       <label>
@@ -78,32 +64,7 @@ function ModelChoice({ draft, change }) {
       )}
       {info?.local && (
         <div className="voice-options">
-          <div className="as-tools">
-            <b>
-              {!local
-                ? 'Проверяю сервер…'
-                : local.state === 'ok'
-                  ? 'Доступно моделей · ' + local.models.length
-                  : 'Сервер недоступен'}
-            </b>
-            <button
-              type="button"
-              className="ai-chip"
-              disabled={!local}
-              onClick={() => setRefresh((n) => n + 1)}
-            >
-              Обновить
-            </button>
-          </div>
-          <p>
-            {info.label} · {info.baseUrl}
-          </p>
-          {local?.state === 'error' && (
-            <p>
-              Запусти {draft.provider === 'ollama' ? 'Ollama' : 'локальный сервер в LM Studio'} и обнови
-              список. При ошибке запрос останется на компьютере.
-            </p>
-          )}
+          <LocalServer control={control} />
           {local?.state === 'ok' && !local.models.includes(draft.model) && (
             <p>Выбранной модели нет в списке сервера. Выбери установленную модель.</p>
           )}

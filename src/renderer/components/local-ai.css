@@ -1,0 +1,99 @@
+.local-service {
+  display: grid;
+  gap: 9px;
+  padding: 12px 14px;
+  margin: 10px 0;
+  background: rgba(0, 0, 0, 0.14);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  font-size: 12px;
+}
+.voice-options .local-service {
+  margin: 0;
+  background: none;
+  border: 0;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+.local-service__row,
+.local-service .local-service__auto {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-direction: row;
+}
+.local-service__row {
+  flex-wrap: wrap;
+}
+.local-service__row strong {
+  margin-right: auto;
+}
+.local-service .local-service__auto {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+}
+.local-service__auto input {
+  margin: 0;
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+}
+.local-service__hint:empty {
+  display: none;
+}
+.local-service__hint {
+  color: var(--fg-dim);
+}
+.local-service__error {
+  color: #ffb79f;
+  line-height: 1.45;
+}
+.ai-msg__bubble {
+  min-width: 0;
+}
+.ai-reasoning {
+  color: color-mix(in srgb, var(--fg-dim) 70%, white);
+  font-size: 12px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  padding-left: 10px;
+  margin: 2px 0 8px;
+}
+.ai-reasoning summary {
+  color: color-mix(in srgb, var(--accent) 60%, white);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-reasoning summary span {
+  font-weight: 400;
+  color: var(--fg-dim);
+}
+.ai-reasoning div {
+  margin: 6px 0;
+  max-height: 210px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--fg-dim);
+  cursor: help;
+}
+.ai-stats span {
+  white-space: nowrap;
+}
+.ai-stats__rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: color-mix(in srgb, var(--accent) 55%, white);
+}
