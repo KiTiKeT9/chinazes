@@ -25,7 +25,7 @@ function AIIcon() {
   );
 }
 
-export default function TitleBar({ tools, services, onOpenService, title, proxyStatus, serverName, onReload, onOpenAI, activeServiceId, mediaPlaying, mediaVolume }) {
+export default function TitleBar({ glass, tools, viewControls, services, onOpenService, title, proxyStatus, serverName, onReload, onOpenAI, activeServiceId, mediaPlaying, mediaVolume }) {
   const api = window.chinazes?.window;
   const [version, setVersion] = useState('');
   const [stats, setStats] = useState({ rxBps: 0, txBps: 0 });
@@ -36,19 +36,20 @@ export default function TitleBar({ tools, services, onOpenService, title, proxyS
   }, []);
 
   const statusLabel = {
-    connected: 'Proxy online',
-    starting: 'Connecting…',
-    disconnected: 'Direct',
-    error: 'Proxy error',
-  }[proxyStatus] || 'Direct';
+    connected: 'Прокси включён',
+    starting: 'Подключение…',
+    disconnected: 'Напрямую',
+    error: 'Ошибка прокси',
+  }[proxyStatus] || 'Напрямую';
 
   return (
     <div className="titlebar">
       <EqualizerCanvas playing={mediaPlaying} volume={mediaVolume} />
-      <div className="titlebar__brand">
-        <img src={logo} alt="" className="titlebar__brand-icon" draggable={false} />
+      <div className="titlebar__brand" title={title+' · '+version}>
+        {glass?<svg viewBox="0 0 28 28" width="25" height="25" fill="currentColor"><path d="M14 0C16 11 17 12 28 14C17 16 16 17 14 28C12 17 11 16 0 14C11 12 12 11 14 0"/></svg>:<img src={logo} alt="" className="titlebar__brand-icon" draggable={false} />}
         <span className="titlebar__brand-text">CHINAZES</span>
       </div>
+      {viewControls}
       <div className="titlebar__drag">
         <span className="titlebar__title">
           {title}
@@ -76,7 +77,7 @@ export default function TitleBar({ tools, services, onOpenService, title, proxyS
         </span>
       </div>
       <div className="titlebar__actions">
-        {onOpenAI && (
+        {onOpenAI && !glass && (
           <button className="wbtn" onClick={onOpenAI} aria-label="AI Chat" title="Ассистенты · чат и память">
             <AIIcon />
           </button>

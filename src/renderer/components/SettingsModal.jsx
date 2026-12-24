@@ -1,11 +1,12 @@
 import ResourceSettings from './ResourceSettings.jsx';
+import Appearance from './Appearance.jsx';
 import {keepAudio as loadKeepAudio} from '../hub.js';
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldIcon, BrandIcon } from './Icons.jsx';
 import { loadPlugins, setEnabled as setPluginEnabled, addCustomPlugin, removePlugin, updateCustomPlugin } from '../plugins.js';
 import { THEMES, getStoredTheme, setStoredTheme } from '../themes.js';
-import { loadUIPrefs, saveUIPrefs, SIDEBAR_SIZES } from '../ui-prefs.js';
+import DockSettings from './DockSettings.jsx';
 import { UA_PRESETS, getStoredUA, setStoredUA } from '../user-agents.js';
 import { FREE_POOLS } from '../free-pools.js';
 import { detectCountry } from '../country-flags.js';
@@ -19,6 +20,8 @@ const ENGINES = [
 ];
 
 export default function SettingsModal({
+  tab, setTab, uiPrefs, updateUI, enabledServices, setPinned,
+  appearance,
   open,
   onClose,
   onAssistants,
@@ -29,7 +32,6 @@ export default function SettingsModal({
   onAddCustom = () => {},
   onRemoveCustom = () => {},
 }) {
-  const [tab, setTab] = useState(location.search === '?demo=plugins' ? 'plugins' : 'connection'); // 'connection' | 'appearance' | 'services' | 'plugins' | 'ai'
   const [audioBump, setAudioBump] = useState(0); // bump on bg-audio toggle to re-render rows
 
   const [newSvcName, setNewSvcName] = useState('');
@@ -137,18 +139,6 @@ export default function SettingsModal({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [theme, setTheme] = useState(getStoredTheme());
-  const [uiPrefs, setUiPrefs] = useState(loadUIPrefs);
-  const updateUI = (patch) => {
-    setUiPrefs((cur) => {
-      const next = {
-        ...cur,
-        ...patch,
-        features: { ...cur.features, ...(patch.features || {}) },
-      };
-      saveUIPrefs(next);
-      return next;
-    });
-  };
   const [uaId, setUaId] = useState(getStoredUA());
   const [latencies, setLatencies] = useState([]);   // ms or null per server
   const [probing, setProbing] = useState(false);
@@ -419,7 +409,7 @@ export default function SettingsModal({
             <header className="modal__header">
               <div className="modal__title">
                 <ShieldIcon />
-                <span>Settings</span>
+                <span>Настройки</span>
               </div>
               <button className="modal__close" onClick={onClose}>×</button>
             </header>
@@ -428,7 +418,7 @@ export default function SettingsModal({
               <button
                 className={`modal__seg-btn ${tab === 'connection' ? 'modal__seg-btn--active' : ''}`}
                 onClick={() => setTab('connection')}
-              >Connection</button>
+              >Подключение</button>
               <button
                 className={`modal__seg-btn ${tab === 'services' ? 'modal__seg-btn--active' : ''}`}
                 onClick={() => setTab('services')}
@@ -436,15 +426,19 @@ export default function SettingsModal({
               <button
                 className={`modal__seg-btn ${tab === 'plugins' ? 'modal__seg-btn--active' : ''}`}
                 onClick={() => setTab('plugins')}
-              >Plugins <span className="beta-tag">beta</span></button>
+              >Плагины <span className="beta-tag">beta</span></button>
               <button
                 className={`modal__seg-btn ${tab === 'ai' ? 'modal__seg-btn--active' : ''}`}
                 onClick={() => {onClose();onAssistants();}}
               >Ассистенты</button>
+              {appearance.prefs.glass&&<button
+                className={`modal__seg-btn ${tab === 'dock' ? 'modal__seg-btn--active' : ''}`}
+                onClick={()=>setTab('dock')}
+              >Панель</button>}
               <button
                 className={`modal__seg-btn ${tab === 'appearance' ? 'modal__seg-btn--active' : ''}`}
                 onClick={() => setTab('appearance')}
-              >Appearance</button>
+              >Оформление</button>
             </div>
 
             {tab === 'plugins' && (
@@ -595,8 +589,9 @@ export default function SettingsModal({
             {tab === 'services' && (
               <section className="modal__body">
                 <p className="modal__hint">
-                  Выбери приложения для стартового экрана и боковой панели или добавь свой сайт.
-                  Отключение закрывает вкладки приложения. Порядок можно изменить перетаскиванием в боковой панели.
+                  Выбери приложения для главной или добавь свой сайт.{' '}
+                  {appearance.prefs.glass && 'Закрепить значки можно в разделе «Панель». '}
+                  Отключение закрывает вкладки приложения. Порядок значков можно изменить перетаскиванием.
                 </p>
 
                 <div className="svc-list">
@@ -699,9 +694,16 @@ export default function SettingsModal({
               </section>
             )}
 
+            {tab==='dock'&&(
+              <section className="modal__body" key="dock">
+                <DockSettings uiPrefs={uiPrefs} updateUI={updateUI} services={enabledServices} pin={setPinned} onManage={()=>setTab('services')}/>
+              </section>
+            )}
             {tab === 'appearance' && (
               <section className="modal__body">
-                <p className="modal__hint">Цветовая палитра приложения. Применяется сразу.</p>
+                <Appearance appearance={appearance}/>
+                {!appearance.prefs.glass&&<>
+                <h4 className="settings-section__title">Цветовая палитра</h4>
                 <div className="theme-grid">
                   {THEMES.map((t) => (
                     <button
@@ -724,68 +726,11 @@ export default function SettingsModal({
                     </button>
                   ))}
                 </div>
+                </>}
 
-                <div className="settings-section">
-                  <h4 className="settings-section__title">Размер иконок sidebar</h4>
-                  <p className="modal__hint muted">Применяется сразу. Влияет на ширину боковой панели и величину иконок.</p>
-                  <div className="size-grid">
-                    {Object.keys(SIDEBAR_SIZES).map((id) => {
-                      const s = SIDEBAR_SIZES[id];
-                      const label = id === 'small' ? 'Компактный' : id === 'large' ? 'Крупный' : 'Стандартный';
-                      const active = uiPrefs.sidebarSize === id;
-                      return (
-                        <button
-                          key={id}
-                          className={`size-card ${active ? 'size-card--active' : ''}`}
-                          onClick={() => updateUI({ sidebarSize: id })}
-                        >
-                          <span
-                            className="size-card__preview"
-                            style={{
-                              width: s.tab,
-                              height: s.tab,
-                              borderRadius: s.radius,
-                            }}
-                          >
-                            <span style={{ width: s.icon, height: s.icon }} />
-                          </span>
-                          <span className="size-card__name">{label}</span>
-                          <span className="size-card__desc">{s.sidebar}px / иконка {s.icon}px</span>
-                          {active && <span className="theme-card__check">✓</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="settings-section">
-                  <h4 className="settings-section__title">Боковые кнопки</h4>
-                  <p className="modal__hint muted">Скройте ненужные кнопки в нижней части sidebar и в заголовке.</p>
-                  <div className="feature-toggles">
-                    {[
-                      { id: 'cobrowse', label: 'Co-browsing',   desc: 'Двойная сессия одного сайта' },
-                      { id: 'apps',     label: 'Приложения',    desc: 'Игры и web-приложения' },
-                      { id: 'ai',       label: 'AI чат',        desc: 'Чат-ассистент в боковой панели' },
-                      { id: 'notes',    label: 'Заметки',       desc: 'Локальные заметки' },
-                      { id: 'airi',     label: 'AIri Companion',          desc: 'Виртуальный AI-компаньон с музыкой и танцами' },
-                    ].map((f) => (
-                      <label key={f.id} className="feature-toggle">
-                        <span className="feature-toggle__meta">
-                          <span className="feature-toggle__name">{f.label}</span>
-                          <span className="feature-toggle__desc">{f.desc}</span>
-                        </span>
-                        <span className="switch">
-                          <input
-                            type="checkbox"
-                            checked={!!uiPrefs.features[f.id]}
-                            onChange={(e) => updateUI({ features: { [f.id]: e.target.checked } })}
-                          />
-                          <span className="switch__slider" />
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
+                {appearance.prefs.glass?
+                  <button className="dock-settings-link" onClick={()=>setTab('dock')}>Панель приложений · положение, значки и размер <span>→</span></button>:
+                  <DockSettings uiPrefs={uiPrefs} updateUI={updateUI}/>}
 
                 <div className="settings-section">
                   <h4 className="settings-section__title">Уведомления</h4>

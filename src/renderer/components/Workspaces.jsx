@@ -218,9 +218,10 @@ export function WorkspaceList({ spaces, compact = false, close }) {
     </div>
   );
 }
-export default function Workspaces({ spaces }) {
+export default function Workspaces({ spaces, glass }) {
+  const current=spaces.items.find(item=>item.id===localStorage.getItem('chinazes:space-current'));
   return (
-    <HubPopover title="Рабочие пространства" icon="spaces">
+    <HubPopover title="Рабочие пространства" icon="spaces" label={glass&&(current?.name||'Пространства')}>
       {(close) => <WorkspaceList spaces={spaces} close={close} />}
     </HubPopover>
   );

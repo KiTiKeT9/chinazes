@@ -3,7 +3,7 @@
 const { app, BrowserWindow, session, ipcMain } = require('electron');
 const path = require('node:path');
 const root = process.argv.includes('--packaged')
-  ? path.join(__dirname, 'release', require('./package.json').version + (process.argv.includes('--work') ? '-work' : ''), 'win-unpacked', 'resources', 'app.asar')
+  ? path.join(__dirname, 'release', process.env.CHINAZES_TEST_BUILD || require('./package.json').version + (process.argv.includes('--work') ? '-work' : ''), 'win-unpacked', 'resources', 'app.asar')
   : __dirname;
 const asset = name => path.join(root, name);
 const assert = require('node:assert/strict');
@@ -15,6 +15,10 @@ app
   .whenReady()
   .then(async () => {
     const server = require('node:http').createServer((req, res) => {
+      if(req.url==='/wallpaper.png'){
+        res.setHeader('Content-Type','image/png');
+        return require('node:fs').createReadStream(path.join(__dirname,'src/renderer/backgrounds/polar.png')).pipe(res);
+      }
       res.setHeader('Content-Type', 'text/html');
       res.end('<title>(7) ' + req.url + '</title><textarea></textarea><video></video>');
     });
@@ -129,7 +133,7 @@ app
         JSON.stringify({
           'chinazes:launch-screen': '0',
           'chinazes:sidebar-order': '["vk","youtube","tiktok"]',
-          'chinazes:hidden-services': '[]',
+          'chinazes:hidden-services': process.argv.includes('--twilight')?'["lolka","tiktok","steam","google","gmail","twitch","instagram","pinterest","x","yamusic","organizer","zapret"]':'[]',
           'chinazes:notif-sound': '0',
           'chinazes:last-url:vk': base + '/vk',
           'chinazes:last-url:vk:copy': base + '/copy',
@@ -151,6 +155,10 @@ app
       return;
     }
     await wait(3800);
+    if(process.argv.includes('--dock')){
+      await require('./dock-scenarios.cjs')({win,run,click,guest,check,capture,q:query,ids,vk,yt,asset});
+      app.exit(0);return;
+    }
     if(process.argv.includes('--external')){
       assert.equal(statusReads,0);
       await click('[aria-label="Zapret 2"]');

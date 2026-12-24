@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { syncFilter } from './plugins.js';
 import './styles.css';
+import './twilight.css';
+import './dock.css';
 
 import AIChatPanel from './components/AIChatPanel.jsx';
 const panel = location.hash === '#panel';

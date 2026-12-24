@@ -27,7 +27,7 @@ function drawStar(ctx, x, y, size, color) {
   ctx.restore();
 }
 
-export default function SplashScreen({ onFinish }) {
+export default function SplashScreen({ onFinish, glass }) {
   const [progress, setProgress] = useState(0);
   const done = useRef(false);
   const mounted = useRef(true);
@@ -36,7 +36,14 @@ export default function SplashScreen({ onFinish }) {
   useEffect(() => {
     mounted.current = true;
     const start = Date.now();
-    const DURATION = 2700;
+    const DURATION = glass ? 900 : 2700;
+    // A minimized window can suspend requestAnimationFrame before the last frame.
+    const timeout = setTimeout(() => {
+      if (!done.current && mounted.current) {
+        done.current = true;
+        onFinish();
+      }
+    }, DURATION + 250);
     let frame;
 
     function tick() {
@@ -53,7 +60,7 @@ export default function SplashScreen({ onFinish }) {
     }
     frame = requestAnimationFrame(tick);
 
-    return () => { mounted.current = false; if (frame) cancelAnimationFrame(frame); };
+    return () => { mounted.current = false; clearTimeout(timeout); if (frame) cancelAnimationFrame(frame); };
   }, []);
 
   useEffect(() => {

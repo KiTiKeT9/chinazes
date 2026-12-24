@@ -18,10 +18,13 @@ import AppsLauncher from './components/AppsLauncher.jsx';
 import CoBrowse from './components/CoBrowse.jsx';
 import AIriIntegration from './components/AIriIntegration.jsx';
 import LaunchScreen from './components/LaunchScreen.jsx';
+import {useAppearance} from './components/Appearance.jsx';
+import Snowfall from './components/Snowfall.jsx';
 import ServicePicker from './components/ServicePicker.jsx';
 import SplashScreen from './components/SplashScreen.jsx';
 import { applyTheme, getStoredTheme } from './themes.js';
-import { applyUIPrefs, loadUIPrefs, onUIPrefsChange } from './ui-prefs.js';
+import { applyUIPrefs, loadUIPrefs, onUIPrefsChange, saveUIPrefs } from './ui-prefs.js';
+import ViewControls from './components/ViewControls.jsx';
 import { UA_PRESETS, getStoredUA } from './user-agents.js';
 import { resolveServices, needsServiceSetup, loadHidden, saveHidden, addCustomService, removeCustomService } from './service-prefs.js';
 
@@ -63,6 +66,13 @@ function loadOrder(allServices) {
 }
 
 export default function App() {
+  const appearance=useAppearance();
+  const {glass}=appearance.prefs;
+  const [chatWide,setChatWide]=useState(false);
+  const [home,setHome]=useState(false);
+  const [chatWidth,setChatWidth]=useState(()=>Math.min(52,Math.max(28,Number(localStorage.getItem('chinazes:chat-width'))||35)));
+  const [returnToApp,reveal]=useReducer(n=>n+1,0);
+  const showApp=useCallback(()=>{setHome(false);reveal()},[]);
   // Service catalog is dynamic now: built-ins + user-added customs, with hidden filter.
   // `servicesVersion` bumps whenever Settings modifies the catalog so we re-resolve.
   const [servicesVersion, setServicesVersion] = useState(0);
@@ -88,6 +98,7 @@ export default function App() {
   const [panes, dispatch] = useReducer(panesReducer, null, () =>
     initialPanes(!picker && !launchScreenEnabled ? loadOrder(sidebarServices)[0] || null : null));
   const [focus,setFocus]=useState(null);
+  const [expanded,setExpanded]=useState(false);
   const currentSlot=focus || panes.left;
   const active = serviceOf(currentSlot);
   const secondary = focus ? null : serviceOf(panes.right);
@@ -102,13 +113,13 @@ export default function App() {
   const detached=useRef(new Map());
   const spaces=useWorkspaces({panes,dispatch,services:sidebarServices,axis,ratio:splitRatio,applyLayout,detached,setFocus});
   const [drop,setDrop]=useState(false);
+  useEffect(()=>{setHome(false)},[panes.left,panes.right,glass]);
+  useEffect(()=>{
+    window.addEventListener('chinazes:space',showApp);
+    return ()=>window.removeEventListener('chinazes:space',showApp);
+  },[showApp]);
   const dragOrder=useRef(null);
   useEffect(()=>setFocus(null),[panes.left,panes.right]);
-  useEffect(()=>{
-    const escape=e=>{if(e.key==='Escape'){setFocus(null);setDrop(false);}};
-    window.addEventListener('keydown',escape);
-    return ()=>window.removeEventListener('keydown',escape);
-  },[]);
   const dragService={
     start(){dragOrder.current=order;},
     cancel(){setDrop(false);},
@@ -117,6 +128,7 @@ export default function App() {
       setDrop(false);
       const zone=dropZone(dragRef.current?.getBoundingClientRect(),point);
       if(!zone)return;
+      showApp();
       if(detached.current.has(id)){window.chinazes.panels.focus(detached.current.get(id));return;}
       if(dragOrder.current)setOrder(dragOrder.current);
       setFocus(null);
@@ -126,6 +138,11 @@ export default function App() {
   };
   const [resizing, setResizing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(location.search === '?demo=plugins');
+  const [settingsTab,setSettingsTab]=useState(location.search==='?demo=plugins'?'plugins':'connection');
+  function openSettings(tab){
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }
   const [notesOpen, setNotesOpen] = useState(false);
   const [assistantRequest, requestAssistants] = useState(0);
   const [aiChatOpen, setAiChatOpen] = useState(false);
@@ -133,6 +150,17 @@ export default function App() {
   const [coBrowseOpen, setCoBrowseOpen] = useState(false);
   const [youtubeMiniPlayerOpen, setYoutubeMiniPlayerOpen] = useState(false);
   const [uiPrefs, setUiPrefs] = useState(loadUIPrefs);
+  function updateUI(patch) {
+    saveUIPrefs({...uiPrefs,...patch,features:{...uiPrefs.features,...patch.features}});
+  }
+  function setPinned(ids, pinned) {
+    const removed = new Set(uiPrefs.unpinned);
+    for (const id of ids) {
+      if (pinned) removed.delete(id);
+      else removed.add(id);
+    }
+    updateUI({ unpinned: [...removed] });
+  }
   const [proxyState, setProxyState] = useState({
     status: 'disconnected',
     message: '',
@@ -215,6 +243,10 @@ export default function App() {
       .filter(Boolean),
     [order, sidebarServices]
   );
+  // Only the dock is filtered. The home screen, workspace and mounted guests use all enabled services.
+  const dockServices = useMemo(() => glass
+    ? orderedServices.filter(service => !uiPrefs.unpinned.includes(service.id))
+    : orderedServices, [glass,orderedServices,uiPrefs.unpinned]);
   const activeSvc = useMemo(
     () => active ? (allServices.find((s) => s.id === active) || orderedServices[0] || allServices[0]) : null,
     [active, allServices, orderedServices]
@@ -297,10 +329,11 @@ export default function App() {
     const switchTo = (key) => {
       if (picker || settingsOpen) return;
       const idx = key === '0' ? 9 : parseInt(key, 10) - 1;
-      const svc = orderedServices[idx];
+      const svc = dockServices[idx];
       if (!svc) return;
       if(detached.current.has(svc.id)){window.chinazes.panels.focus(detached.current.get(svc.id));return;}
       setFocus(null);
+      showApp();
       dispatch({type:'open',id:svc.id});
     };
     const onKey = (e) => {
@@ -312,12 +345,23 @@ export default function App() {
       switchTo(e.key);
     };
     window.addEventListener('keydown', onKey);
-    const off = window.chinazes?.app?.onHotkey?.(({ key }) => switchTo(key));
+    const escape = () => {
+      if (picker || settingsOpen || appsOpen || notesOpen || coBrowseOpen || chatWide) return;
+      if (drop || document.querySelector('.dock-guide,.hub-pop,.dock-tools')) return;
+      if (expanded) setExpanded(false);
+      else setFocus(null);
+    };
+    const onEscape = e => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat) escape();
+    };
+    window.addEventListener('keydown', onEscape);
+    const off = window.chinazes?.app?.onHotkey?.(({ key }) => key === 'Escape' ? escape() : switchTo(key));
     return () => {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onEscape);
       off?.();
     };
-  }, [orderedServices, secondary, picker, settingsOpen]);
+  }, [dockServices, picker, settingsOpen, expanded, drop, appsOpen, notesOpen, coBrowseOpen, chatWide]);
 
   // Ctrl+Shift+I / F12 — open DevTools for the currently focused webview.
   useEffect(() => {
@@ -364,6 +408,7 @@ export default function App() {
   const onSelectService = useCallback((id, opts = {}) => {
     if(detached.current.has(id)){window.chinazes.panels.focus(detached.current.get(id));return;}
     setFocus(null);
+    showApp();
     dispatch({type:opts.split ? 'split' : 'open', id});
   }, []);
 
@@ -400,33 +445,57 @@ export default function App() {
     return true;
   }
 
+  const onHome=glass&&(home||!active);
+  const canExpand=glass && !!active && !home && !picker && !chatWide;
+  useEffect(()=>{if(!canExpand)setExpanded(false)},[canExpand]);
+  const slots=focus ? [focus] : [panes.left,panes.right].filter(Boolean);
+  const toggleChat=()=>{setNotesOpen(false);setAiChatOpen(open=>!open)};
   return (
     <div
-      className="app"
-      style={{ '--accent': activeSvc?.accent || '#5865f2', '--accent-gradient': activeSvc?.gradient || 'linear-gradient(135deg, #7289da 0%, #5865f2 100%)', '--media-accent': mediaPlaying ? mediaAccent : (activeSvc?.accent || '#5865f2') }}
+      className={'app'+(glass?' twilight':'')+(onHome?' at-home':'')+(picker?' choosing-apps':'')}
+      data-scene={appearance.scene.id}
+      data-dock={glass?uiPrefs.dockEdge:undefined}
+      data-expanded={canExpand&&expanded?'true':undefined}
+      style={{...appearance.style,'--chat-width':chatWidth+'vw', '--accent': activeSvc?.accent || '#5865f2', '--accent-gradient': activeSvc?.gradient || 'linear-gradient(135deg, #7289da 0%, #5865f2 100%)', '--media-accent': mediaPlaying ? mediaAccent : (activeSvc?.accent || '#5865f2') }}
     >
+      {glass&&<div className="scene-art" aria-hidden="true"/>}
+      {appearance.snow && !chatWide && !expanded && !settingsOpen && <Snowfall density={appearance.prefs.snowDensity} />}
+      {appearance.notice&&<div className="look-notice" role="status">{appearance.notice}</div>}
       <div className="app__glow" />
       <TitleBar
-        tools={!picker && <Workspaces spaces={spaces}/>}
+        glass={glass}
+        viewControls={canExpand && <ViewControls
+          expanded={expanded} toggle={()=>setExpanded(value=>!value)}
+          slots={slots} services={allServices} views={webviewRefs} axis={axis} />}
+        tools={!picker && <Workspaces spaces={spaces} glass={glass}/>}
         services={sidebarServices}
         onOpenService={onSelectService}
         title={activeSvc ? (secondarySvc ? `${activeSvc.name} ⏐ ${secondarySvc.name}` : activeSvc.name) : 'Chinazes'}
         proxyStatus={proxyState.status}
         serverName={proxyState.server?.name}
         onReload={reloadActive}
-        onOpenAI={!picker && uiPrefs.features.ai ? () => setAiChatOpen(true) : null}
+        onOpenAI={!picker && uiPrefs.features.ai ? toggleChat : null}
         activeServiceId={currentSlot}
         mediaPlaying={mediaPlaying}
         mediaVolume={mediaVolume}
       />
       <div className="app__body">
-        {picker ? <ServicePicker services={allServices}
+        {picker && <ServicePicker services={allServices}
           initial={picker === 'first' ? [] : orderedServices.map(s=>s.id)}
           onCancel={picker === 'edit' ? () => setPicker(null) : null}
-          onSave={saveSelection} /> : <>
+          onSave={saveSelection} />}
+        {picker!=='first' && <>
         <Sidebar
-          services={orderedServices}
-          order={orderedServices.map(s=>s.id)}
+          glass={glass}
+          edge={uiPrefs.dockEdge}
+          moveDock={dockEdge=>updateUI({dockEdge})}
+          onDockSettings={()=>openSettings('dock')}
+          onConnection={()=>openSettings('connection')}
+          onHome={()=>{setHome(value=>!value);reveal()}}
+          isHome={onHome}
+          chatOpen={aiChatOpen}
+          services={dockServices}
+          order={dockServices.map(s=>s.id)}
           onReorder={ids=>setOrder(previous=>{
             const visible = new Set(ids);
             let index=0;
@@ -438,18 +507,18 @@ export default function App() {
           onSelect={onSelectService}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenNotes={uiPrefs.features.notes ? () => setNotesOpen(true) : null}
-          onOpenAI={uiPrefs.features.ai ? () => setAiChatOpen(true) : null}
+          onOpenAI={uiPrefs.features.ai ? toggleChat : null}
           onOpenApps={uiPrefs.features.apps ? () => setAppsOpen(true) : null}
           onOpenCoBrowse={uiPrefs.features.cobrowse ? () => setCoBrowseOpen(true) : null}
           onOpenYouTubeMiniPlayer={hiddenIds.has('youtube') ? null : openYouTubeMiniPlayer}
           proxyStatus={proxyState.status}
         />
-        <main className={`app__content ${secondarySvc ? 'app__content--split' : ''} ${resizing ? 'app__content--resizing' : ''}`} ref={dragRef} data-axis={axis}>
+        <main inert={onHome||picker||chatWide?'':undefined} className={`app__content ${secondarySvc ? 'app__content--split' : ''} ${resizing ? 'app__content--resizing' : ''}`} ref={dragRef} data-axis={axis}>
           {drop!==false && <DropHint zone={drop}/>}
           {resizing && <div className="resize-overlay" />}
           {panes.mounted.map(slot => {
             const service=sidebarServices.find(s=>s.id===serviceOf(slot));
-            return service && <ServicePane key={slot} slot={slot} service={service} panes={panes}
+            return service && <ServicePane key={slot} glass={glass} slot={slot} service={service} panes={panes}
               detach={detach} axis={axis} focus={focus} setFocus={setFocus} applyLayout={applyLayout}
               dispatch={dispatch} views={webviewRefs} ratio={splitRatio} onSettings={()=>setSettingsOpen(true)} />;
           })}
@@ -458,12 +527,15 @@ export default function App() {
         </>}
       </div>
       {!splashDone && (
-        <SplashScreen onFinish={() => {
+        <SplashScreen glass={glass} onFinish={() => {
           setSplashDone(true);
         }} />
       )}
-      {splashDone && !picker && !settingsOpen && !active && (launchScreenEnabled || !orderedServices.length) && (
+      {splashDone && !picker && (onHome || (!glass && !settingsOpen && !active && (launchScreenEnabled || !orderedServices.length))) && (
         <LaunchScreen
+          glass={glass}
+          unpinned={uiPrefs.unpinned}
+          setPinned={setPinned}
           spaces={spaces.items.length ? <WorkspaceList spaces={spaces} compact/> : null}
           services={orderedServices}
           onManage={() => setPicker('edit')}
@@ -472,6 +544,13 @@ export default function App() {
       )}
       {panelError && <button className="hub-error" onClick={()=>setPanelError('')}>{panelError} ×</button>}
       <SettingsModal
+        tab={settingsTab}
+        setTab={setSettingsTab}
+        uiPrefs={uiPrefs}
+        updateUI={updateUI}
+        enabledServices={orderedServices}
+        setPinned={setPinned}
+        appearance={appearance}
         onAssistants={() => {setNotesOpen(false);setAiChatOpen(true);requestAssistants(n=>n+1);}}
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -484,7 +563,7 @@ export default function App() {
       />
       <NotesPanel open={notesOpen} onClose={() => setNotesOpen(false)} />
       <AssistantTimers />
-      <AIChatPanel assistantRequest={assistantRequest} hub={assistantHub} onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
+      <AIChatPanel onWideChange={setChatWide} glass={glass} returnToApp={returnToApp} setChatWidth={setChatWidth} chatWidth={chatWidth} assistantRequest={assistantRequest} hub={assistantHub} onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
       <AppsLauncher open={appsOpen} onClose={() => setAppsOpen(false)} />
       <CoBrowse open={coBrowseOpen} onClose={() => setCoBrowseOpen(false)} getActiveWebview={getActiveWebview} />
       <UpdateToast />

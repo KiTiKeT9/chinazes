@@ -6,6 +6,9 @@ export function HubIcon({ name }) {
     audio: 'M5 4v9m0 4v3M12 4v3m0 4v9M19 4v8m0 4v4M3 13h4v4H3zM10 7h4v4h-4zM17 12h4v4h-4z',
     pop: 'M14 4h6v6m0-6L10 14m0-9H4v15h15v-6',
     full: 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5',
+    zoom: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6M7 10h6m-3-3v6',
+    enlarge: 'M4 10V4h6m4 16h6v-6M4 4l6 6m10 10-6-6M14 4h6v6M4 14v6h6',
+    shrink: 'M10 4v6H4m16 4h-6v6M4 4l6 6m10 10-6-6M14 4v6h6M4 14h6v6',
     close: 'M6 6l12 12M18 6L6 18',
     side: 'M3 5h18v14H3zM12 5v14',
     stack: 'M4 3h16v18H4zM4 12h16',
@@ -30,7 +33,7 @@ export function HubIcon({ name }) {
   );
 }
 
-export default function HubPopover({ title, icon, children, indicator }) {
+export default function HubPopover({ title, icon, children, indicator, label }) {
   const [open, setOpen] = useState(false);
   const root = useRef(null);
   useEffect(() => {
@@ -49,7 +52,7 @@ export default function HubPopover({ title, icon, children, indicator }) {
     };
   }, [open]);
   return (
-    <div className="hub-root" ref={root}>
+    <div className={label?'hub-root space-switch':'hub-root'} ref={root}>
       <button
         type="button"
         className="hub-trigger"
@@ -59,6 +62,7 @@ export default function HubPopover({ title, icon, children, indicator }) {
         onClick={() => setOpen(!open)}
       >
         <HubIcon name={icon} />
+        {label&&<><span>{label}</span><svg width="11" height="8" viewBox="0 0 11 8" aria-hidden="true"><path d="m1 1 4.5 4.5L10 1" fill="none" stroke="currentColor" strokeWidth="1.7"/></svg></>}
         {indicator && <i />}
       </button>
       {open && (

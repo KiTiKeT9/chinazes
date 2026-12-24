@@ -1,13 +1,7 @@
-// Scans the local Windows machine for installed apps and games and exposes them
-// to the renderer. Strategy:
-//   • Uninstall registry: HKLM/HKCU x86/x64 — covers most desktop apps
-//   • Steam: parse libraryfolders.vdf + appmanifest_*.acf
-//   • Start Menu .lnk shortcuts: %APPDATA% and %PROGRAMDATA% Programs trees
-// Icons are extracted via app.getFileIcon(path) and cached as data URLs.
-// Results + icons are persisted to userData/apps-cache.json so a fresh scan
-// only happens on demand.
-
-const { app, ipcMain, shell, nativeImage, dialog, BrowserWindow } = require('electron');
+// Only enumerate local Steam manifests and Windows shortcuts on explicit scan.
+const { shortcutRoots,scanShortcuts,localId,gameLink } = require('./shortcuts');
+const { pathToFileURL } = require('node:url');
+const { app, ipcMain, shell, dialog, BrowserWindow } = require('electron');
 const { execFile, spawn } = require('child_process');
 const fs   = require('fs');
 const fsp  = fs.promises;
@@ -343,43 +337,6 @@ async function scanSteam() {
   return games;
 }
 
-// -------------------- Start Menu --------------------
-async function scanStartMenu() {
-  const dirs = [
-    process.env.APPDATA && path.join(process.env.APPDATA, 'Microsoft\\Windows\\Start Menu\\Programs'),
-    process.env.PROGRAMDATA && path.join(process.env.PROGRAMDATA, 'Microsoft\\Windows\\Start Menu\\Programs'),
-  ].filter(Boolean);
-
-  const out = [];
-  for (const d of dirs) {
-    await walkLnk(d, out);
-  }
-  return out;
-}
-
-async function walkLnk(dir, out, depth = 0) {
-  if (depth > 5) return;
-  let entries;
-  try { entries = await fsp.readdir(dir, { withFileTypes: true }); }
-  catch { return; }
-  for (const e of entries) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) {
-      await walkLnk(p, out, depth + 1);
-    } else if (e.isFile() && /\.lnk$/i.test(e.name)) {
-      const name = e.name.replace(/\.lnk$/i, '');
-      // Skip "Uninstall …" / "Visit …" / "Read me" cruft.
-      if (/^(uninstall |readme|visit |help |license)/i.test(name)) continue;
-      out.push({
-        id: 'lnk:' + Buffer.from(p).toString('base64').slice(0, 32),
-        name,
-        path: p,
-        source: 'startmenu',
-      });
-    }
-  }
-}
-
 // -------------------- icon extraction --------------------
 async function ensureIconDir() {
   await fsp.mkdir(ICON_DIR(), { recursive: true }).catch(() => {});
@@ -389,13 +346,20 @@ async function getIconForApp(appItem) {
   const targetPath = appItem.path;
   if (!targetPath) return '';
   try {
-    const img = await app.getFileIcon(targetPath, { size: 'large' });
+    let iconPath=targetPath;
+    if(/\.lnk$/i.test(targetPath)){
+      try {
+        const link=shell.readShortcutLink(targetPath);
+        iconPath=[link.icon,link.target].find(p=>/^[a-z]:\\.+\.(exe|ico)$/i.test(p)&&fs.existsSync(p))||targetPath;
+      } catch {}
+    }
+    const img = await app.getFileIcon(iconPath, { size: 'large' });
     if (img.isEmpty()) return '';
     const buf = img.toPNG();
     await ensureIconDir();
-    const file = path.join(ICON_DIR(), appItem.id.replace(/[^a-z0-9_:-]/gi, '_') + '.png');
+    const file = path.join(ICON_DIR(), localId('icon',targetPath).slice(5)+'.png');
     await fsp.writeFile(file, buf);
-    return 'file://' + file.replace(/\\/g, '/');
+    return pathToFileURL(file).href;
   } catch {
     return '';
   }
@@ -414,21 +378,23 @@ function dedupeByPath(arr) {
   return out;
 }
 
-async function scanAll(progressCb) {
+async function scanAll(progressCb,{steamLibrary=scanSteam,dirs=shortcutRoots(app.getPath('desktop')),extraDir}={}) {
   const send = (p) => { try { progressCb?.(p); } catch {} };
   send({ phase: 'steam' });
-  const steam = await scanSteam();
+  const steam = await steamLibrary();
 
   // Preserve manual entries across rescans.
   const prev = await loadCache();
   const manuals = (prev?.apps || []).filter((a) => a.source === 'manual');
 
   const all = dedupeByPath([...steam, ...manuals]);
+  send({ phase:'shortcuts' });
+  all.push(...await scanShortcuts(extraDir?[...dirs,extraDir]:dirs,file=>shell.readShortcutLink(file),all));
 
   send({ phase: 'icons', total: all.length });
   let i = 0;
   for (const a of all) {
-    // Steam tiles already carry a CDN URL; only manuals need local extraction.
+    // Keep manual IDs so existing folders continue to work.
     if (!a.icon && a.path) a.icon = await getIconForApp(a);
     i++;
     if (i % 10 === 0) send({ phase: 'icons', done: i, total: all.length });
@@ -452,7 +418,7 @@ async function saveFolders(arr) {
 }
 
 // -------------------- launch --------------------
-function launchApp(item) {
+async function launchApp(item) {
   if (!item) return false;
   if (item.source === 'steam' && item.steamAppId) {
     shell.openExternal(`steam://rungameid/${item.steamAppId}`);
@@ -462,8 +428,10 @@ function launchApp(item) {
   if (!fs.existsSync(item.path)) return false;
   // .lnk / .url -> shell handles them.
   if (/\.(lnk|url)$/i.test(item.path)) {
-    shell.openPath(item.path);
-    return true;
+    try{
+      if(item.source==='shortcut'&&/\.url$/i.test(item.path)&&!await gameLink(item.path))return false;
+      return !(await shell.openPath(item.path));
+    }catch{return false}
   }
   // .exe / others -> spawn detached so we don't keep parenting it.
   try {
@@ -481,7 +449,7 @@ async function addManualApp({ name, filePath }) {
   if (!fs.existsSync(cleanPath)) return null;
   const guessedName = (name || path.basename(cleanPath).replace(/\.(exe|lnk|url|bat|cmd)$/i, '')).trim();
   const item = {
-    id: 'manual:' + Buffer.from(cleanPath).toString('base64').slice(0, 32),
+    id: localId('manual',cleanPath),
     name: guessedName || 'App',
     path: cleanPath,
     source: 'manual',
@@ -489,10 +457,11 @@ async function addManualApp({ name, filePath }) {
   item.icon = await getIconForApp(item);
 
   const cur = (await loadCache()) || { apps: [], scannedAt: 0 };
-  // Replace if already exists (same path).
+  const existing = cur.apps.find(a=>a.path?.toLowerCase()===cleanPath.toLowerCase());
+  if(existing)item.id=existing.id;
   const apps = cur.apps.filter((a) => a.id !== item.id && a.path?.toLowerCase() !== cleanPath.toLowerCase());
   apps.push(item);
-  await saveCache({ apps, scannedAt: cur.scannedAt || Date.now() });
+  await saveCache({ ...cur,apps, scannedAt: cur.scannedAt || Date.now() });
   return item;
 }
 
@@ -500,7 +469,7 @@ async function removeApp(id) {
   const cur = await loadCache();
   if (!cur) return false;
   const apps = cur.apps.filter((a) => a.id !== id);
-  await saveCache({ apps, scannedAt: cur.scannedAt });
+  await saveCache({ ...cur,apps });
   // Also unlink any folders.
   const folders = await loadFolders();
   const next = folders.map((f) => ({ ...f, appIds: f.appIds.filter((x) => x !== id) }));
@@ -509,13 +478,12 @@ async function removeApp(id) {
 }
 
 // -------------------- IPC --------------------
-function register() {
+function register(sources) {
   ipcMain.handle('apps:list', async () => {
     const cur = (await loadCache()) || { apps: [], scannedAt: 0 };
     let dirty = false;
-    // Migrate from v1.12.0: drop registry/startmenu entries (now Steam-only auto-scan).
     const before = cur.apps.length;
-    const filtered = cur.apps.filter((a) => a.source === 'steam' || a.source === 'manual');
+    const filtered = cur.apps.filter((a) => ['steam','manual','shortcut'].includes(a.source));
     if (filtered.length !== before) dirty = true;
     // Migrate from v1.13.0: backfill Steam CDN icons for entries that lack one.
     for (const a of filtered) {
@@ -525,14 +493,22 @@ function register() {
       }
     }
     if (dirty) {
-      await saveCache({ apps: filtered, scannedAt: cur.scannedAt });
-      return { apps: filtered, scannedAt: cur.scannedAt };
+      await saveCache({ ...cur,apps: filtered });
+      return { ...cur,apps: filtered };
     }
     return cur;
   });
-  ipcMain.handle('apps:scan', async (e) => {
-    const apps = await scanAll((p) => { try { e.sender.send('apps:scan-progress', p); } catch {} });
-    const data = { apps, scannedAt: Date.now() };
+  ipcMain.handle('apps:scan', async (e,mode) => {
+    let extraDir=(await loadCache())?.extraDir||'';
+    if(mode==='choose'){
+      const result=await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender),{
+        title:'Дополнительная папка с ярлыками игр',properties:['openDirectory'],
+      });
+      if(result.canceled||!result.filePaths?.length)return null;
+      extraDir=result.filePaths[0];
+    }else if(mode==='forget')extraDir='';
+    const apps = await scanAll((p) => { try { e.sender.send('apps:scan-progress', p); } catch {} },{...sources,extraDir});
+    const data = { apps, scannedAt: Date.now(),extraDir };
     await saveCache(data);
     return data;
   });

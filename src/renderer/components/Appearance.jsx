@@ -1,0 +1,411 @@
+import React, { useEffect, useRef, useState } from 'react';
+import dusk from '../backgrounds/dusk.png';
+import polar from '../backgrounds/polar.png';
+import dawn from '../backgrounds/dawn.png';
+import Snowfall from './Snowfall.jsx';
+import { snowActive } from './snow.mjs';
+
+const scenes = [
+  { id: 'dusk', label: 'Сумерки', url: dusk },
+  { id: 'polar', label: 'Сияние', url: polar },
+  { id: 'dawn', label: 'Рассвет', url: dawn },
+  { id: 'plain', label: 'Без фото', url: '' },
+];
+const key = 'chinazes:appearance:v1';
+const snowModes = { auto: 'По сезону', on: 'Всегда', off: 'Выкл.' };
+const defaults = {
+  glass: true,
+  scene: 'dusk',
+  shade: 14,
+  opacity: 48,
+  blur: 0,
+  snow: 'auto',
+  snowDensity: 60,
+};
+
+function readAppearance() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (!saved) return defaults;
+    const value = (k, max, min = 0) =>
+      Number.isFinite(saved[k]) ? Math.min(max, Math.max(min, saved[k])) : defaults[k];
+    return {
+      glass: saved.glass !== false,
+      scene:
+        scenes.some((s) => s.id === saved.scene) || saved.scene === 'custom' ? saved.scene : defaults.scene,
+      shade: value('shade', 85),
+      opacity: value('opacity', 95, 28),
+      blur: value('blur', 28),
+      snow: Object.hasOwn(snowModes, saved.snow) ? saved.snow : defaults.snow,
+      snowDensity: value('snowDensity', 100, 10),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+// Store just one local image in a separate database. No path, URL or data URI in preferences.
+async function wallpaperStore(action, image) {
+  const db = await new Promise((resolve, reject) => {
+    const req = indexedDB.open('chinazes-wallpaper', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('images');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('images', action === 'read' ? 'readonly' : 'readwrite');
+      const store = tx.objectStore('images');
+      const req =
+        action === 'read'
+          ? store.get('custom')
+          : action === 'remove'
+            ? store.delete('custom')
+            : store.put(image, 'custom');
+      tx.oncomplete = () => resolve(req.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function decodeWallpaper(file) {
+  if (!['image/png', 'image/jpeg', 'image/webp', 'image/avif'].includes(file.type))
+    throw Error('Выбери изображение PNG, JPG, AVIF или WebP.');
+  if (file.size > 24 * 1024 * 1024) throw Error('Размер изображения не должен превышать 24 МБ.');
+  const img = await createImageBitmap(file).catch(() => null);
+  if (!img) throw Error('Не удалось прочитать изображение. Выбери другое.');
+  try {
+    if (img.width * img.height > 80000000)
+      throw Error('Слишком большое разрешение. Выбери изображение до 80 Мп.');
+    const scale = Math.min(1, 3840 / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const photo = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.94));
+    if (!photo) throw Error('Не удалось подготовить фон.');
+    return photo;
+  } finally {
+    img.close();
+  }
+}
+
+export function useAppearance() {
+  const [prefs, setPrefs] = useState(readAppearance);
+  const [season, setSeason] = useState(() => snowActive('auto'));
+  useEffect(() => {
+    if (!prefs.glass || prefs.snow !== 'auto') return;
+    let timer;
+    function refresh() {
+      clearTimeout(timer);
+      const now = new Date();
+      setSeason(snowActive('auto', now));
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      timer = setTimeout(refresh, midnight - now);
+    }
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [prefs.glass, prefs.snow]);
+  const snow = prefs.glass && (prefs.snow === 'auto' ? season : snowActive(prefs.snow));
+  const [custom, setCustom] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [error, report] = useState('');
+  const [notice, announce] = useState('');
+  const [search, setSearch] = useState(false);
+  const revision = useRef(0);
+  useEffect(() => {
+    const current = ++revision.current;
+    wallpaperStore('read')
+      .then((image) => {
+        if (current === revision.current && image instanceof Blob) setCustom(URL.createObjectURL(image));
+      })
+      .catch(() => {
+        if (current === revision.current) report('Не удалось загрузить свой фон.');
+      })
+      .finally(() => {
+        if (current === revision.current) setBusy(false);
+      });
+    return () => {
+      revision.current++;
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      if (custom) URL.revokeObjectURL(custom);
+    },
+    [custom],
+  );
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(prefs));
+    } catch {
+      report('Не удалось сохранить оформление. Проверь свободное место.');
+    }
+  }, [prefs]);
+  function update(patch) {
+    report('');
+    setPrefs((prev) => ({ ...prev, ...patch }));
+  }
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => announce(''), 5500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  useEffect(
+    () =>
+      window.chinazes?.onWallpaper?.((picture) => {
+        if (picture.loading) return announce('Загружаю изображение…');
+        if (picture.error) return announce(picture.error);
+        if (busy) return announce('Подожди, пока сохранится текущий фон.');
+        upload(new Blob([picture.bytes], { type: picture.type }), true);
+      }),
+    [busy],
+  );
+  async function upload(file, fromWeb = false) {
+    if (busy || !file) return;
+    setBusy(true);
+    report('');
+    try {
+      const blob = await decodeWallpaper(file);
+      await wallpaperStore('save', blob);
+      setCustom(URL.createObjectURL(blob));
+      update({ scene: 'custom', glass: true });
+      if (fromWeb) {
+        setSearch(false);
+        announce('Фон Chinazes обновлён');
+      }
+    } catch (e) {
+      const message =
+        e instanceof DOMException ? 'Не удалось сохранить фон. Проверь свободное место.' : e.message;
+      report(message);
+      if (fromWeb) announce(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove() {
+    if (busy || !custom) return;
+    setBusy(true);
+    try {
+      await wallpaperStore('remove');
+      setCustom('');
+      setPrefs((p) => (p.scene === 'custom' ? { ...p, scene: defaults.scene } : p));
+      report('');
+    } catch {
+      report('Не удалось удалить фон.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const scene =
+    prefs.scene === 'custom' && custom
+      ? { id: 'custom', url: custom, label: 'Мой фон' }
+      : scenes.find((s) => s.id === prefs.scene) || scenes[0];
+  const style = {
+    '--scene-image': scene.url ? 'url("' + scene.url + '")' : 'none',
+    '--shade': prefs.shade / 100,
+    '--glass-opacity': prefs.opacity / 100,
+    '--scene-blur': prefs.blur + 'px',
+  };
+  return {
+    prefs,
+    update,
+    style,
+    scene,
+    snow,
+    custom,
+    upload,
+    remove,
+    busy,
+    error,
+    notice,
+    search,
+    setSearch,
+  };
+}
+
+export default function Appearance({ appearance }) {
+  const { prefs, update, scene, custom, upload, remove, busy, error, search, setSearch } = appearance;
+  const input = useRef(null);
+  const [query, setQuery] = useState('');
+  const [address, navigate] = useState('https://www.google.com/imghp');
+  const browser = useRef(null);
+  useEffect(() => {
+    function paste(e) {
+      const file = Array.from(e.clipboardData.files).find((f) => f.type.startsWith('image/'));
+      if (!file) return;
+      e.preventDefault();
+      upload(file, true);
+    }
+    window.addEventListener('paste', paste);
+    return () => window.removeEventListener('paste', paste);
+  }, [busy]);
+  useEffect(() => () => setSearch(false), []);
+  return (
+    <div className="look">
+      <div className="look-row">
+        <h3>Стиль окна</h3>
+        <div className="look-mode">
+          <button aria-pressed={prefs.glass} onClick={() => update({ glass: true })}>
+            Сумерки
+          </button>
+          <button aria-pressed={!prefs.glass} onClick={() => update({ glass: false })}>
+            Классика
+          </button>
+        </div>
+      </div>
+      {prefs.glass && (
+        <>
+          <div className="look-row">
+            <h3>Фон</h3>
+            <button className="look-reset" disabled={busy} onClick={() => update(defaults)}>
+              Вернуть исходный вид
+            </button>
+          </div>
+          <div className="look-scenes">
+            {[...scenes, ...(custom ? [{ id: 'custom', url: custom, label: 'Мой фон' }] : [])].map((s) => (
+              <button
+                key={s.id}
+                className="look-swatch"
+                data-scene={s.id}
+                aria-pressed={scene.id === s.id}
+                disabled={busy}
+                style={{ backgroundImage: s.url ? 'url("' + s.url + '")' : undefined }}
+                onClick={() => update({ scene: s.id })}
+              >
+                <span>{s.label}</span>
+                {scene.id === s.id && <i aria-hidden="true">✓</i>}
+              </button>
+            ))}
+            {!custom && (
+              <button className="look-upload" disabled={busy} onClick={() => input.current.click()}>
+                <b>＋</b>Свой фон
+              </button>
+            )}
+          </div>
+          <input
+            ref={input}
+            type="file"
+            hidden
+            aria-label="Выбрать свой фон"
+            accept="image/png,image/jpeg,image/webp,image/avif"
+            onChange={(e) => {
+              const file = e.target.files[0];
+              e.target.value = '';
+              upload(file);
+            }}
+          />
+          <div className="look-row">
+            <small>
+              {busy ? 'Загрузка…' : 'JPG, PNG, AVIF или WebP до 24 МБ. Копия хранится на этом компьютере.'}
+            </small>
+            {custom && (
+              <div>
+                <button disabled={busy} onClick={() => input.current.click()}>
+                  Заменить
+                </button>
+                <button disabled={busy} onClick={remove}>
+                  Удалить фон
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="look-web">
+            <button onClick={() => setSearch(!search)} aria-expanded={search}>
+              {search ? 'Закрыть поиск' : 'Найти фон в Google'}
+            </button>
+            <small>Или скопируй картинку в браузере и нажми здесь Ctrl+V.</small>
+          </div>
+          {search && (
+            <div className="look-browser">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (query.trim())
+                    navigate('https://www.google.com/search?udm=2&q=' + encodeURIComponent(query.trim()));
+                }}
+              >
+                <button type="button" aria-label="Назад" onClick={() => browser.current?.goBack()}>
+                  ←
+                </button>
+                <input
+                  autoFocus
+                  placeholder="Например, горы на закате"
+                  aria-label="Искать картинки"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <button>Найти</button>
+              </form>
+              <small>
+                Открой картинку в полном размере. Нажми правой кнопкой и выбери «Установить как фон Chinazes».
+              </small>
+              <webview
+                ref={browser}
+                partition="assistant-browser"
+                src={address}
+                webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"
+              />
+            </div>
+          )}
+          {error && <div role="alert">{error}</div>}
+          <div className="look-row snow-settings">
+            <div>
+              <h3>Снег</h3>
+              {prefs.snow === 'auto' && <small>С 1 декабря по 14 января</small>}
+            </div>
+            <div className="look-mode" role="group" aria-label="Снег">
+              {Object.entries(snowModes).map(([id, label]) => (
+                <button
+                  key={id}
+                  data-snow={id}
+                  aria-pressed={prefs.snow === id}
+                  onClick={() => update({ snow: id })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="look-preview" aria-label="Предпросмотр оформления">
+            <div className="scene-art" />
+            {appearance.snow && <Snowfall density={prefs.snowDensity} />}
+            <div className="look-sample">
+              <span>✦</span>
+              <b>{scene.label}</b>
+            </div>
+          </div>
+          {[
+            ...(prefs.snow !== 'off' ? [['snowDensity', 'Густота снега', 10, 100]] : []),
+            ['shade', 'Затемнение фона', 0, 85],
+            ['blur', 'Размытие фона', 0, 28],
+            ['opacity', 'Плотность панелей', 28, 95],
+          ].map(([k, label, min, max]) => (
+            <label className="look-slider" key={k}>
+              {label}
+              <input
+                type="range"
+                aria-label={label}
+                min={min}
+                max={max}
+                value={prefs[k]}
+                onChange={(e) => update({ [k]: +e.target.value })}
+              />
+              <output>
+                {prefs[k]}
+                {k === 'blur' ? ' px' : '%'}
+              </output>
+            </label>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}

@@ -105,7 +105,38 @@ function Threads(props) {
   );
 }
 
+function ChatDivider({width,resize}){
+  const drag=useRef(null);
+  const change=value=>resize(Math.min(52,Math.max(28,Math.round(value*10)/10)));
+  useEffect(()=>{
+    const timer=setTimeout(()=>{try{localStorage.setItem('chinazes:chat-width',String(width))}catch{}},180);
+    return ()=>clearTimeout(timer);
+  },[width]);
+  return <div role="separator" tabIndex={0} aria-label="Ширина чата" aria-orientation="vertical"
+    aria-valuemin={28} aria-valuemax={52} aria-valuenow={width} className="chat-divider"
+    onPointerDown={e=>{
+      if(e.button!==0)return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current={start:e.clientX, width:e.currentTarget.nextElementSibling.offsetWidth};
+    }}
+    onPointerMove={e=>{
+      const initial=drag.current;
+      if(initial&&e.currentTarget.hasPointerCapture(e.pointerId))
+        change((initial.width+initial.start-e.clientX)*100/window.innerWidth);
+    }}
+    onLostPointerCapture={()=>{drag.current=null}}
+    onDoubleClick={()=>change(35)}
+    onKeyDown={e=>{
+      if(['ArrowLeft','ArrowRight'].includes(e.key)){
+        e.preventDefault();
+        change(width+(e.key==='ArrowLeft'?2:-2));
+      }
+    }}
+    title="Изменить ширину чата · двойной щелчок для сброса"><span>↔</span></div>;
+}
+
 function Conversation({
+  glass,returnToApp,chatWidth,setChatWidth,onWideChange,
   assistantRequest,
   open,
   onClose,
@@ -129,6 +160,7 @@ function Conversation({
   const [clearPrompt, confirmClear] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const [limit, expand] = useState(80);
+  const [allTools,showTools] = useState(false);
   const start = Math.max(0, messages.length - limit);
   const [busy, setBusy] = useState(false);
   const cancelRef = useRef(null);
@@ -232,6 +264,13 @@ function Conversation({
     walking,
     restore,
   });
+  useEffect(()=>{
+    if(glass&&returnToApp&&work.wide)work.expand(false);
+  },[returnToApp]);
+  useEffect(()=>{
+    onWideChange?.(glass&&open&&work.wide);
+    return ()=>onWideChange?.(false);
+  },[glass,open,work.wide,onWideChange]);
   const [cloud, setCloud] = useState(null);
   async function previewCloud() {
     if (!device || !profile.hybrid || !input.trim() || attachedImages.length || mic.enabled) return;
@@ -753,6 +792,7 @@ function Conversation({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
         >
+          {glass&&!work.wide&&<ChatDivider width={chatWidth} resize={setChatWidth}/>}
           <motion.aside
             className="ai-chat-panel"
             initial={{ x: 460 }}
@@ -768,7 +808,7 @@ function Conversation({
                 disabled={busy || saving}
                 onClick={() => setPage(page === 'profiles' ? '' : 'profiles')}
               >
-                <Avatar profile={profile} />
+                {glass&&chez?<span className="chez-presence" data-active={ready&&(!isDot||dot?.available)} />:<Avatar profile={profile} />}
                 <b>{profile.name}</b>
                 <svg viewBox="0 0 12 8" aria-hidden="true">
                   <path d="m1 1 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -799,6 +839,8 @@ function Conversation({
               ) : (
                 <button
                   className="ai-chip"
+                  title="На рабочий стол"
+                  aria-label="На рабочий стол"
                   disabled={busy || saving}
                   onClick={async () => {
                     try {
@@ -815,7 +857,7 @@ function Conversation({
                     }
                   }}
                 >
-                  На рабочий стол
+                  {glass?<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="2.5" y="4" width="19" height="13" rx="3"/><path d="M12 17v4m-5 0h10"/></svg>:'На рабочий стол'}
                 </button>
               )}
               <button
@@ -824,16 +866,17 @@ function Conversation({
                 title="Озвучивать ответы"
                 onClick={mic.toggleVoice}
               >
-                {mic.voice ? 'Голос вкл' : 'Голос'}
+                {glass?<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4 5 9H2v6h3l6 5zM15 8q4 4 0 8m3-11q7 7 0 14"/></svg>:mic.voice ? 'Голос вкл' : 'Голос'}
               </button>
               <button
-                className="ai-chip"
+                className={'ai-chip'+(glass&&!configuring?' redundant-profiles':'')}
+                hidden={glass&&!configuring}
                 disabled={busy || saving}
                 onClick={() => setPage(configuring ? '' : 'profiles')}
               >
                 {configuring ? 'В чат' : 'Ассистенты'}
               </button>
-              <button className="modal__close" onClick={onClose}>
+              <button className="modal__close" aria-label="Закрыть чат" onClick={onClose}>
                 ×
               </button>
             </header>
@@ -1196,7 +1239,7 @@ function Conversation({
                   {messages.slice(start).map((m, i) => (
                     <div key={start + i} className={`ai-msg ai-msg--${m.role}`}>
                       <div className="ai-msg__role">
-                        {m.role === 'user' ? 'Ты' : m.dot ? 'Dot' : chez ? '✨' : profile.icon}
+                        {m.role === 'user' ? 'Ты' : m.dot ? 'Dot' : glass ? <Avatar profile={profile}/> : chez ? '✨' : profile.icon}
                       </div>
                       <div className="ai-msg__bubble">
                         {m.author && (
@@ -1251,7 +1294,7 @@ function Conversation({
                 )}
 
                 {/* Quick actions */}
-                <div className="ai-chat-quick-actions">
+                <div className={'ai-chat-quick-actions'+(allTools?' show-all':'')}>
                   <button
                     type="button"
                     className="ai-chip ai-chip--accent studio-open"
@@ -1297,7 +1340,7 @@ function Conversation({
                     Вкладки
                   </button>
                   <button
-                    className="ai-chip ai-chip--accent"
+                    className="ai-chip ai-chip--accent quick-memory"
                     type="button"
                     disabled={busy || saving}
                     onClick={() => setPage('memory')}
@@ -1313,7 +1356,7 @@ function Conversation({
                     <>
                       <button
                         type="button"
-                        className="ai-chip"
+                        className="ai-chip media-action"
                         onClick={() => setInput('Опиши подробно что на этом изображении')}
                         disabled={busy}
                       >
@@ -1321,7 +1364,7 @@ function Conversation({
                       </button>
                       <button
                         type="button"
-                        className="ai-chip"
+                        className="ai-chip media-action"
                         onClick={() => setInput('Предложи как улучшить это изображение')}
                         disabled={busy}
                       >
@@ -1332,7 +1375,7 @@ function Conversation({
                   {videoUrlMatch && (
                     <button
                       type="button"
-                      className="ai-chip ai-chip--accent"
+                      className="ai-chip ai-chip--accent media-action"
                       onClick={downloadVideo}
                       disabled={busy}
                     >
@@ -1364,6 +1407,8 @@ function Conversation({
                   >
                     Очистить
                   </button>
+                  {glass&&<button type="button" className="ai-chip more-actions" aria-expanded={allTools}
+                    onClick={()=>showTools(v=>!v)} title="Все действия">{allTools?'Свернуть':'Ещё ···'}</button>}
                 </div>
 
                 <form
@@ -1458,7 +1503,7 @@ function Conversation({
                         strokeLinejoin="round"
                         aria-hidden="true"
                       >
-                        <path d="M12 20V4m-7 7 7-7 7 7" />
+                        <path d={glass?'M21 3 3 10.5l7 3 3 7.5L21 3l-11 10.5':'M12 20V4m-7 7 7-7 7 7'} />
                       </svg>
                     )}
                   </button>

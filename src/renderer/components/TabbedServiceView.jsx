@@ -1,4 +1,5 @@
 import GuestLife from './GuestLife.jsx';
+import {BrandIcon} from './Icons.jsx';
 import { keepAudio } from '../hub.js';
 import {bindMedia, setMediaMode} from '../guest-media.js';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
@@ -209,6 +210,10 @@ export default function TabbedServiceView({ service, visible, registerRef, media
       animate={visible ? { opacity: 1 } : { opacity: 0 }}
       transition={{ duration: 0.2 }}
     >
+      <div className="tabs-title" style={{'--accent':service.accent}} data-icon={service.icon}>
+        {service.iconUrl?<img src={service.iconUrl} alt=""/>:<BrandIcon id={service.icon}/>}
+        <b>{service.name}</b>
+      </div>
       <div className="tabs">
         <AnimatePresence initial={false}>
           {tabs.map((t) => (

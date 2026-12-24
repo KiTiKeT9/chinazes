@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { app, ipcMain } = require('electron');
 const wait = require('node:timers/promises').setTimeout;
 
-module.exports = async function ({ run, click, guest, check, capture, query: q, ids, vk, yt, chez,asset,local }) {
+module.exports = async function ({ win, run, click, guest, check, capture, query: q, ids, vk, yt, chez,asset,local }) {
   const requests = [];
   const notes = require(asset('src/main/notes.js'));
   notes.init();
@@ -30,6 +30,7 @@ module.exports = async function ({ run, click, guest, check, capture, query: q, 
     await fill('.ai-chat-textarea', text);
     await click('.chez-send');
   };
+  if(process.argv.includes('--twilight')) return require('./twilight-scenarios.cjs')({win,run,click,guest,check,capture,q,ids,vk,yt,asset,local,exists,ready,send});
   const prefs = 'JSON.parse(localStorage.getItem("chinazes:hub-v1")||"{}")';
   await click('[aria-label=YouTube]', true);
   await wait(800);

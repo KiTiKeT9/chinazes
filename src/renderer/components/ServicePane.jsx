@@ -6,8 +6,10 @@ import ServiceView from './ServiceView.jsx';
 import TabbedServiceView from './TabbedServiceView.jsx';
 import ZapretPanel from './ZapretPanel.jsx';
 import OrganizerPanel from './OrganizerPanel.jsx';
+import { BrandIcon } from './Icons.jsx';
 
 export default function ServicePane({
+  glass,
   service,
   slot,
   panes,
@@ -47,9 +49,13 @@ export default function ServicePane({
       }
       inert={visible ? undefined : ''}
     >
-      {visible && split && (
+      {visible && (split || (glass && !service.tabbed)) && (
         <div className="pane__header">
+          {glass && <span className="pane-logo" data-icon={service.icon} style={{'--accent':service.accent}}>
+            {service.iconUrl ? <img src={service.iconUrl} alt=""/> : <BrandIcon id={service.icon}/>}
+          </span>}
           <span className="pane__name">{service.name}</span>
+          {split && <>
           {primary && !focus && <SplitTools axis={axis} ratio={ratio} applyLayout={applyLayout} />}
           {primary && !focus && (
             <button
@@ -65,6 +71,7 @@ export default function ServicePane({
             className="hub-icon pane-focus"
             aria-pressed={!!focus}
             title={focus ? 'Вернуть обе панели · Esc' : 'Развернуть панель'}
+            aria-label={focus ? 'Вернуть обе панели' : 'Развернуть панель'}
             onClick={() => setFocus(focus ? null : slot)}
           >
             <HubIcon name={focus ? (axis === 'column' ? 'stack' : 'side') : 'full'} />
@@ -85,6 +92,7 @@ export default function ServicePane({
           >
             ×
           </button>
+          </>}
         </div>
       )}
       <div className="pane__body" key="body">

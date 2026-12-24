@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import { BrandIcon, SettingsIcon, ShieldIcon, NotesIcon, AIIcon, AppsIcon, ShareIcon, ExternalWindowIcon } from './Icons.jsx';
 import EqualizerCanvas from './EqualizerCanvas.jsx';
+import { DockHandle } from './DockSettings.jsx';
 
 function SidebarAvatar({ playing, accent }) {
   const [ok, setOk] = useState(true);
@@ -73,6 +74,10 @@ function SidebarAvatar({ playing, accent }) {
 
 function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDragging, index, dragService, playing }) {
   const pendingDrag = useRef(null);
+  const tab=useRef(null);
+  useEffect(()=>{
+    if(isActive)tab.current?.scrollIntoView({inline:'nearest',block:'nearest'});
+  },[isActive]);
   const moved = useRef(false);
   useEffect(() => () => pendingDrag.current?.(), []);
 
@@ -121,6 +126,8 @@ function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDraggin
       transition={{ type: 'spring', stiffness: 500, damping: 36 }}
     >
       <button
+        ref={tab}
+        data-icon={svc.icon}
         className={`tab ${isActive ? 'tab--active tab--glass' : ''} ${isSecondary ? 'tab--secondary' : ''} ${dragging ? 'tab--dragging' : ''}`}
         onPointerDown={beginDrag}
         onClick={(e) => {
@@ -167,7 +174,27 @@ function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDraggin
   );
 }
 
+function MoreTools({glass,children}){
+  const ref=useRef(null);
+  const [open,setOpen]=useState(false);
+  useEffect(()=>{
+    if(!open)return;
+    const dismiss=e=>{if(!ref.current?.contains(e.target))setOpen(false)};
+    const escape=e=>{if(e.key==='Escape')setOpen(false)};
+    document.addEventListener('pointerdown',dismiss);
+    window.addEventListener('keydown',escape);
+    return ()=>{document.removeEventListener('pointerdown',dismiss);window.removeEventListener('keydown',escape)};
+  },[open]);
+  if(!glass)return children;
+  return <div className="dock-more" ref={ref}>
+    <button className="tab tab--bottom" aria-label="Другие инструменты" aria-expanded={open} onClick={()=>setOpen(!open)} title="Другие инструменты"><AppsIcon/></button>
+    {open&&<div className="dock-tools" onClick={()=>setOpen(false)}>{children}</div>}
+  </div>
+}
+
 export default function Sidebar({
+  edge,moveDock,onDockSettings,onConnection,
+  glass, onHome, isHome, chatOpen,
   services,
   order,
   onReorder,
@@ -184,6 +211,31 @@ export default function Sidebar({
   onOpenYouTubeMiniPlayer,
 }) {
   const {playing}=useAudio();
+  const vertical=!glass||edge==='left'||edge==='right';
+  const strip=useRef(null);
+  const [overflow,setOverflow]=useState(false);
+  useEffect(()=>{
+    if(!glass)return;
+    const nav=strip.current;
+    const measure=()=>{
+      const size=vertical?'height':'width';
+      const space=vertical?nav.clientHeight:nav.clientWidth;
+      const gap=parseFloat(getComputedStyle(nav).gap)||0;
+      const item=nav.firstElementChild?.getBoundingClientRect()[size]||0;
+      setOverflow(item>0 && (item+gap)*services.length-gap>space+1);
+    };
+    const observer=new ResizeObserver(measure);
+    observer.observe(nav);
+    if(nav.firstElementChild)observer.observe(nav.firstElementChild);
+    measure();
+    nav.querySelector('.tab--active')?.scrollIntoView({inline:'nearest',block:'nearest'});
+    return ()=>observer.disconnect();
+  },[glass,services.length,vertical]);
+  function scrollApps(direction){
+    const nav=strip.current;
+    const step=direction*Math.max(58,(vertical?nav.clientHeight:nav.clientWidth)*.8);
+    nav.scrollBy({[vertical?'top':'left']:step,behavior:'smooth'});
+  }
   const [dragging, setDragging] = useState(false);
   const [mediaPlaying, setMediaPlaying] = useState(false);
   const [mediaVolume, setMediaVolume] = useState(0);
@@ -207,13 +259,23 @@ export default function Sidebar({
 
   return (
     <aside className="sidebar">
-      <EqualizerCanvas playing={mediaPlaying} vertical volume={mediaVolume} />
-      <div className="sidebar__logo">
+      <EqualizerCanvas playing={mediaPlaying} vertical={vertical} volume={mediaVolume} />
+      {glass&&<DockHandle moveDock={moveDock} onSettings={onDockSettings}/>}
+      {glass?<button className="tab dock-home" title="Главная" aria-label="Главная" aria-pressed={isHome} onClick={onHome}>
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+          <path d="m3 10 9-7.5 9 7.5v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>
+        </svg>
+      </button>:<div className="sidebar__logo">
         <SidebarAvatar playing={mediaPlaying} accent={mediaAccent} />
-      </div>
+      </div>}
 
-      <Reorder.Group
-        axis="y"
+      <div className="dock-strip">
+      {glass&&overflow&&<button className="dock-step dock-prev" onClick={()=>scrollApps(-1)} aria-label="Предыдущие приложения">‹</button>}
+      <Reorder.Group ref={strip} layoutScroll
+        axis={vertical?'y':'x'}
+        onWheel={e=>{
+          if(!vertical&&Math.abs(e.deltaY)>Math.abs(e.deltaX))e.currentTarget.scrollLeft+=e.deltaY;
+        }}
         values={order}
         onReorder={onReorder}
         className="sidebar__nav"
@@ -226,25 +288,28 @@ export default function Sidebar({
             playing={playing.includes(svc.id)}
             dragService={dragService}
             index={idx}
-            isActive={active === svc.id}
-            isSecondary={secondary === svc.id}
+            isActive={!isHome&&active === svc.id}
+            isSecondary={!isHome&&secondary === svc.id}
             onSelect={onSelect}
             dragging={dragging}
             setDragging={setDragging}
           />
         ))}
       </Reorder.Group>
+      {glass&&overflow&&<button className="dock-step dock-next" onClick={()=>scrollApps(1)} aria-label="Следующие приложения">›</button>}
+      </div>
 
       <div className="sidebar__bottom">
+        <MoreTools glass={glass}>
         {onOpenYouTubeMiniPlayer && (
           <button
-            className="tab tab--bottom youtube-window-btn"
+            className={glass?'tab tab--bottom':'tab tab--bottom youtube-window-btn'}
             onClick={onOpenYouTubeMiniPlayer}
             aria-label="YouTube mini player"
-            title="Открыть YouTube mini player (поверх других окон)"
-            style={{ color: '#FF0033' }}
+            title="Открыть мини-плеер YouTube поверх других окон"
+            style={glass?undefined:{ color: '#FF0033' }}
           >
-            <ExternalWindowIcon />
+            <ExternalWindowIcon />{glass&&<span>Мини-плеер YouTube</span>}
           </button>
         )}
         {onOpenCoBrowse && (
@@ -252,9 +317,9 @@ export default function Sidebar({
             className="tab tab--bottom"
             onClick={onOpenCoBrowse}
             aria-label="Co-browse"
-            title="Co-browsing (двойная сессия)"
+            title="Совместный просмотр"
           >
-            <ShareIcon />
+            <ShareIcon />{glass&&<span>Совместный просмотр</span>}
           </button>
         )}
         {onOpenApps && (
@@ -264,17 +329,21 @@ export default function Sidebar({
             aria-label="Apps"
             title="Приложения и игры"
           >
-            <AppsIcon />
+            <AppsIcon />{glass&&<span>Приложения и игры</span>}
           </button>
         )}
+        {glass&&<button className={`tab tab--bottom proxy-pill proxy-pill--${proxyStatus}`} title="Подключение" onClick={onConnection}><ShieldIcon /><span>Подключение</span></button>}
+        {glass&&<button className="tab tab--bottom" title="Настроить панель" onClick={onDockSettings}><SettingsIcon/><span>Настроить панель</span></button>}
+        </MoreTools>
         {onOpenAI && (
           <button
-            className="tab tab--bottom"
+            className="tab tab--bottom dock-ai"
+            aria-pressed={chatOpen}
             onClick={onOpenAI}
             aria-label="AI Chat"
             title="Ассистенты · чат и память"
           >
-            <AIIcon />
+            {glass?<svg viewBox="0 0 28 28" width="29" height="29" fill="currentColor"><path d="M14 0C16 11 17 12 28 14C17 16 16 17 14 28C12 17 11 16 0 14C11 12 12 11 14 0"/></svg>:<AIIcon />}
           </button>
         )}
         {onOpenNotes && (
@@ -287,17 +356,18 @@ export default function Sidebar({
             <NotesIcon />
           </button>
         )}
-        <button
+        {!glass&&<button
           className={`tab tab--bottom proxy-pill proxy-pill--${proxyStatus}`}
           title={`Proxy: ${proxyStatus}`}
           onClick={onOpenSettings}
         >
           <ShieldIcon />
-        </button>
+        </button>}
         <button
           className="tab tab--bottom"
           onClick={onOpenSettings}
           aria-label="Settings"
+          title="Настройки"
         >
           <SettingsIcon />
         </button>

@@ -125,6 +125,7 @@ function createWindow() {
   // user-agent to strict sites.
   app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() === 'webview') {
+      require('./wallpaper-menu').wallpaperMenu(contents,()=>mainWindow);
       if (require('./assistant-work').configureBrowser(contents)) return;
       if (contents.session !== session.defaultSession)
         adFilter.attach(contents.session, contents.session === session.fromPartition('persist:vk'));
@@ -136,6 +137,11 @@ function createWindow() {
       try {
         contents.on('before-input-event', (event, input) => {
           if (input.type !== 'keyDown') return;
+          if (input.key === 'Escape' && !input.isAutoRepeat && !input.control && !input.alt && !input.shift && !input.meta) {
+            if (mainWindow && !mainWindow.isDestroyed() && contents.hostWebContents === mainWindow.webContents)
+              mainWindow.webContents.send('app:hotkey', {key:'Escape'});
+            return;
+          }
           if (!input.control || input.shift || input.alt || input.meta) return;
           if (input.key < '0' || input.key > '9') return;
           event.preventDefault();

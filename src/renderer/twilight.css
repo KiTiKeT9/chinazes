@@ -1,0 +1,1198 @@
+.app.twilight {
+  --iris: #cebbff;
+  --rim: 1px solid #e2dfff4a;
+  --edge: clamp(14px, 1.86vw, 32px);
+  --gap: clamp(14px, 1.48vw, 24px);
+  --title-h: clamp(56px, 7.9vh, 82px);
+  --dock-h: calc(var(--tab-size) + 14px);
+  --foot: calc(var(--dock-h) + var(--edge) + var(--gap));
+  --chat-w: clamp(360px, var(--chat-width), calc(100vw - 450px));
+  --rad: clamp(17px, 1.6vw, 26px);
+  --fg: #faf9ff;
+  --fg-dim: #e1deed;
+  --fg-mute: #c3bfd2;
+  --border: #e1ddff24;
+  --bg-2: #212039;
+  color: var(--fg);
+  background: #171831;
+  isolation: isolate;
+  overflow: hidden;
+}
+.twilight[data-scene='polar'] {
+  --iris: #89e0e4;
+}
+.twilight[data-scene='dawn'] {
+  --iris: #ffd5ad;
+}
+.scene-art {
+  position: absolute;
+  inset: calc(-1.5 * var(--scene-blur));
+  background:
+    linear-gradient(rgb(8 8 29 / var(--shade)), rgb(8 8 29 / var(--shade))),
+    var(--scene-image) center/cover no-repeat,
+    #19192f;
+  filter: blur(var(--scene-blur));
+  pointer-events: none;
+}
+.twilight > .scene-art {
+  z-index: -1;
+}
+.snowfall {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.twilight > .snowfall {
+  z-index: -1;
+}
+/* While working, only the exposed strip behind the title bar needs animation. */
+.twilight:not(.at-home) > .snowfall {
+  height: var(--title-h);
+}
+.look .snow-settings > div:first-child {
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+}
+.twilight > .scene-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#08091e38, transparent 24%, transparent 70%, #0f112841);
+}
+.twilight .app__glow {
+  display: none;
+}
+.twilight .titlebar {
+  padding: 0 var(--edge);
+  gap: 8px;
+  color: white;
+  flex: none;
+  z-index: 22;
+}
+.twilight .titlebar__brand {
+  margin: 0;
+  padding: 0 6px;
+  gap: 12px;
+  background: none;
+  border: none;
+  -webkit-app-region: drag;
+  filter: drop-shadow(0 1px 4px #13113370);
+}
+.twilight .titlebar__brand-text {
+  color: white;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  letter-spacing: 0.42em;
+  font-weight: 700;
+  font-size: clamp(13px, 1.1vw, 18px);
+}
+.twilight .titlebar__title {
+  display: none;
+}
+.twilight .titlebar__status {
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 13vw;
+  color: #fff;
+  background: #10132d40;
+  border: 0;
+}
+.twilight .titlebar__status em {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.twilight .titlebar__drag {
+  min-width: 0;
+}
+.twilight .titlebar__netstats {
+  background: #17172f39;
+  color: white;
+  margin: 0 2px;
+}
+.twilight .titlebar__controls {
+  height: 38px;
+}
+.twilight .wbtn {
+  color: white;
+  border-radius: 12px;
+}
+.twilight .titlebar__actions:empty {
+  display: none;
+}
+.twilight .hub-trigger {
+  color: #fff;
+  background: #1d1c3833;
+  border-color: #ffffff30;
+  border-radius: 10px;
+  height: 31px;
+  width: 31px;
+}
+.twilight .space-switch {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+}
+.twilight .space-switch .hub-trigger {
+  width: auto;
+  padding: 0 17px;
+  height: 38px;
+  gap: 11px;
+  border: var(--rim);
+  border-radius: 32px;
+  background: #1a173967;
+  font-size: 14px;
+  font-weight: 500;
+  backdrop-filter: blur(18px);
+}
+.twilight .space-switch .hub-trigger span {
+  max-width: 11vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.twilight .hub-trigger:hover,
+.twilight .hub-trigger[aria-expanded='true'] {
+  background: #22213b99;
+}
+.twilight .space-switch .hub-pop {
+  top: calc(100% + 9px);
+  right: 50%;
+  transform: translateX(50%);
+}
+.twilight .titlebar:has(.music-bar) .space-switch {
+  position: static;
+  transform: none;
+}
+.twilight .titlebar:has(.music-bar) .space-switch .hub-pop {
+  left: 12%;
+  right: auto;
+  transform: none;
+}
+.twilight .music-bar-wrap {
+  min-width: 0;
+}
+@media (max-width: 1350px) {
+  .twilight .titlebar:has(.music-bar) .titlebar__status,
+  .twilight .titlebar:has(.music-bar) .titlebar__brand-text,
+  .twilight .titlebar:has(.music-bar) .space-switch .hub-trigger span {
+    display: none;
+  }
+}
+@media (max-width: 1120px) {
+  .twilight .titlebar {
+    gap: 4px;
+  }
+  .twilight .titlebar__netstats {
+    margin: 0;
+    padding: 4px;
+  }
+  .twilight .wbtn {
+    width: 37px;
+  }
+  .twilight .space-switch .hub-trigger {
+    padding: 0 10px;
+    gap: 6px;
+  }
+}
+.twilight .app__body {
+  flex-direction: column;
+  padding: 0 var(--edge) var(--edge);
+  gap: var(--gap);
+  z-index: auto;
+}
+.twilight .app__content {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  border: none;
+  backdrop-filter: none;
+  overflow: visible;
+  min-width: 0;
+}
+.twilight.at-home .app__content:not(:has(.split-overlay)),
+.twilight:has(> .wd-wide) .launch-screen,
+.app.choosing-apps :is(.app__content, .sidebar, .ai-chat-backdrop) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.app.choosing-apps :is(.app__content, .sidebar) {
+  position: absolute;
+  inset: 0;
+}
+.twilight .pane:not(.pane--background),
+.twilight .sidebar,
+.twilight .ai-chat-backdrop .ai-chat-panel,
+.twilight .launch-screen,
+.twilight .service-picker,
+.look-sample {
+  background:
+    linear-gradient(130deg, #c2c4ff17, #c5b8ff07 55%, #c6cfff13), rgb(21 21 48 / var(--glass-opacity));
+  box-shadow:
+    inset 0 1px 0 #ffffff28,
+    0 14px 30px #0b0a222a;
+  backdrop-filter: blur(19px) saturate(115%);
+  border: var(--rim);
+  border-radius: var(--rad);
+}
+.twilight .pane:not(.pane--background) {
+  padding: 0 10px 10px;
+  container-type: inline-size;
+}
+.twilight .pane__body {
+  overflow: hidden;
+  border-radius: calc(var(--rad) - 9px);
+}
+.twilight .pane__body:first-child {
+  margin-top: 10px;
+}
+.twilight .pane__header {
+  height: clamp(41px, 5.4vh, 58px);
+  background: none;
+  border: none;
+  padding-inline: 7px;
+  gap: 6px;
+}
+.twilight .pane__name {
+  font-size: 16px;
+  color: white;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.twilight .pane-logo {
+  flex: none;
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+}
+.twilight .pane-logo :is(svg, img) {
+  width: 24px;
+  height: 24px;
+}
+.twilight .app__content--split .pane {
+  padding: 0 6px 6px;
+}
+.twilight .app__content--split .pane__header {
+  height: 40px;
+  padding-inline: 2px;
+  gap: 3px;
+}
+@container (max-width:400px) {
+  .twilight .pane__header .pane-logo {
+    display: none;
+  }
+  .twilight .pane__header .pane__name {
+    font-size: 12px;
+  }
+}
+.twilight .pane-divider::before {
+  background: #fff7;
+}
+.tabs-title {
+  display: none;
+}
+.twilight .service--tabbed {
+  background: transparent;
+}
+.twilight .service--tabbed .service__webview-wrap {
+  overflow: hidden;
+  border-radius: calc(var(--rad) - 10px);
+}
+.twilight .service--tabbed .tabs {
+  background: transparent;
+  padding: 0 0 8px;
+  gap: 6px;
+  border: none;
+  scrollbar-width: thin;
+  min-height: 38px;
+}
+.twilight .tab-chip {
+  color: #e9e8f3;
+  border-radius: 10px;
+  border: 1px solid #ffffff1f;
+  padding-block: 5px;
+  max-height: 32px;
+}
+.twilight .tab-chip--active {
+  color: white;
+  background: #fff2;
+  border-color: #ffffff30;
+}
+.twilight .tab-chip--active::after {
+  height: 0;
+}
+@container (min-width:560px) {
+  .twilight .app__content:not(.app__content--split) .tabs-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding-left: 7px;
+    position: absolute;
+    font-size: 16px;
+  }
+  .twilight .tabs-title b {
+    font-weight: 600;
+    max-width: 100px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .twilight .tabs-title :is(img, svg) {
+    width: 28px;
+    height: 28px;
+    color: var(--accent);
+    object-fit: contain;
+  }
+  .twilight .app__content:not(.app__content--split) .tabs {
+    margin-left: 150px;
+  }
+}
+.twilight .launch-screen,
+.twilight > .ai-chat-backdrop {
+  inset: var(--title-h) var(--edge) var(--foot);
+}
+.twilight .launch-screen {
+  z-index: 3;
+  overflow-x: hidden;
+  backdrop-filter: blur(1.4px);
+  background:
+    linear-gradient(130deg, #29254226, #15152a0d), rgb(15 15 40 / calc(var(--glass-opacity) * 0.64));
+}
+.twilight > .snowfall ~ .launch-screen {
+  /* Keep the flakes crisp and avoid recomputing a full-window blur on every frame. */
+  backdrop-filter: none;
+}
+.twilight .launch-screen,
+.twilight .launch-screen :is(.launch-screen__header, .launch-screen__category, .launch-screen__card) {
+  opacity: 1;
+  animation: none;
+}
+.twilight .launch-screen__logo {
+  display: none;
+}
+.twilight .launch-screen__header {
+  margin-bottom: 25px;
+}
+.twilight .launch-screen__title {
+  margin: 0;
+  font-weight: 600;
+  font-size: clamp(23px, 2.1vw, 35px);
+  color: #fff;
+  background: none;
+  -webkit-text-fill-color: white;
+  letter-spacing: -0.035em;
+}
+.twilight .launch-screen__content {
+  padding: 28px;
+  max-width: 880px;
+}
+.twilight .launch-screen__card {
+  border: 1px solid #e6e5ff36;
+  background: linear-gradient(135deg, #ffffff14, #fff0), #1b1c3c4f;
+  box-shadow: inset 0 1px #ffffff0f;
+  backdrop-filter: none;
+}
+.twilight .launch-screen__card .glass-icon {
+  box-shadow: none;
+  border: none;
+  background: none;
+  backdrop-filter: none;
+}
+.twilight .launch-screen__card .glass-icon :is(.glass-icon__tint),
+.twilight .launch-screen__card .glass-icon::before,
+.twilight .launch-screen__card .glass-icon::after {
+  display: none;
+}
+.twilight .launch-screen__card .glass-icon__content {
+  background: var(--glass-tint);
+  border-radius: 28%;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+}
+.twilight .launch-screen__card:hover {
+  border-color: var(--iris);
+  background: #ffffff20;
+}
+.twilight .launch-screen__card-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+.twilight .launch-manage {
+  color: white;
+  background: #1d1c385e;
+  border: 1px solid #ffffff41;
+  border-radius: 30px;
+  padding: 9px 19px;
+}
+.twilight .launch-manage:hover {
+  text-decoration: none;
+  background: #ffffff1c;
+}
+.twilight .service-picker {
+  background-color: #1f203cc7;
+}
+.twilight .pick-kicker,
+.twilight .pick-tools button {
+  color: var(--iris);
+}
+/* Dock */
+.dock-strip {
+  display: contents;
+}
+.twilight .dock-strip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  position: relative;
+  flex: 0 1 auto;
+}
+.twilight .dock-strip:has(.dock-step) .sidebar__nav {
+  mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+  padding-inline: 24px;
+  scroll-padding-inline: 24px;
+}
+.dock-step {
+  position: absolute;
+  z-index: 4;
+  width: 23px;
+  height: 38px;
+  background: #282743f0;
+  color: #fff;
+  border: 1px solid #ffffff34;
+  border-radius: 13px;
+  font-size: 20px;
+  cursor: pointer;
+}
+.dock-step:hover {
+  background: #585478;
+}
+.dock-next {
+  right: 0;
+}
+.dock-prev {
+  left: 0;
+}
+.twilight .sidebar {
+  --dock-gap: clamp(5px, 0.7vw, 14px);
+  z-index: 20;
+  order: 2;
+  align-self: center;
+  width: max-content;
+  max-width: 100%;
+  height: var(--dock-h);
+  flex: none;
+  flex-direction: row;
+  padding: 6px 12px;
+  gap: var(--dock-gap);
+  backdrop-filter: blur(28px) saturate(130%);
+  box-shadow:
+    0 10px 20px #0607214a,
+    inset 0 1px 1px #ffffff3a;
+}
+.twilight .sidebar__nav,
+.twilight .sidebar__bottom {
+  flex-direction: row;
+  min-width: 0;
+  gap: var(--dock-gap);
+}
+.twilight .sidebar__nav {
+  flex: 0 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  height: 100%;
+  scroll-snap-type: x proximity;
+}
+.twilight .tab-wrap {
+  flex: none;
+  scroll-snap-align: center;
+}
+.twilight .sidebar__bottom {
+  flex: none;
+}
+.twilight .sidebar__bottom::before {
+  content: '';
+  width: 1px;
+  height: calc(var(--tab-size) * 0.55);
+  background: #efe9ff5a;
+  margin: 0 6px;
+}
+.twilight .sidebar .tab {
+  flex: none;
+  width: var(--tab-size);
+  height: var(--tab-size);
+  border-radius: var(--tab-radius);
+  color: #f6f2ff;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  cursor: pointer;
+}
+.twilight .sidebar .tab:hover,
+.twilight .tab[aria-expanded='true'],
+.twilight .tab[aria-pressed='true'] {
+  background: #ffffff18;
+  border-color: #ffffff30;
+}
+.twilight .tab__tooltip,
+.twilight .tab__indicator {
+  display: none;
+}
+.twilight .sidebar .tab--active {
+  background: color-mix(in srgb, var(--accent) 17%, #ffffff0c);
+  border-color: color-mix(in srgb, var(--accent) 23%, #ffffff1c);
+}
+.twilight .tab__icon {
+  color: var(--accent) !important;
+  width: calc(var(--tab-icon) * 1.46);
+  height: calc(var(--tab-icon) * 1.46);
+  filter: drop-shadow(0 2px 5px #10082430);
+}
+.twilight .tab__icon :is(svg, img) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.twilight [data-icon='telegram'] .tab__icon,
+.twilight [data-icon='discord'] .tab__icon,
+.twilight [data-icon='vk'] .tab__icon {
+  color: white !important;
+  background: var(--accent);
+  border-radius: 29%;
+  padding: 5px;
+}
+.twilight [data-icon='telegram'] .tab__icon {
+  border-radius: 50%;
+  padding: 4px 5px 4px 3px;
+}
+.twilight [data-icon='youtube'] :is(.tab__icon, svg),
+.twilight .pane-logo[data-icon='youtube'] {
+  color: #ff213e !important;
+  background: radial-gradient(ellipse, #fff 29%, transparent 32%);
+}
+.twilight [data-icon='spotify'] .tab__icon {
+  background: radial-gradient(circle, #101527 54%, transparent 57%);
+}
+.twilight .sidebar .dock-ai {
+  color: var(--iris);
+}
+.twilight .sidebar .dock-ai[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--iris) 25%, transparent);
+}
+.twilight .sidebar [aria-label='Notes'] {
+  color: #ffd379;
+}
+.twilight .sidebar__bottom > .tab svg,
+.twilight .dock-home svg {
+  width: calc(var(--tab-icon) * 1.23);
+  height: calc(var(--tab-icon) * 1.23);
+}
+.twilight .dock-more {
+  position: relative;
+  order: 1;
+}
+.twilight .sidebar [aria-label='Settings'] {
+  order: 2;
+}
+.dock-tools {
+  position: absolute;
+  width: 252px;
+  bottom: calc(100% + 18px);
+  right: 0;
+  padding: 7px;
+  background: #27263ff7;
+  border: 1px solid #ffffff32;
+  box-shadow: 0 14px 40px #08051f66;
+  border-radius: 17px;
+}
+.twilight .dock-tools button.tab {
+  width: 100%;
+  border-radius: 10px;
+  height: 42px;
+  justify-content: flex-start;
+  padding: 0 14px;
+  gap: 14px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.twilight .dock-tools button.tab span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dock-tools svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+/* Chat can share the workspace without covering the current site. */
+.twilight:has(> .ai-chat-backdrop:not(.wd-wide)) :is(.app__content, .launch-screen) {
+  margin-right: calc(var(--chat-w) + var(--gap));
+}
+.twilight > .ai-chat-backdrop {
+  z-index: 8;
+  background: transparent;
+}
+.twilight > .ai-chat-backdrop:not(.wd-wide) .ai-chat-panel {
+  width: var(--chat-w);
+  flex: none;
+}
+/* Keep embedded pages composited so the user can preview a tab for a screen request. */
+.twilight > .ai-chat-backdrop.wd-wide {
+  border-radius: var(--rad);
+  isolation: isolate;
+}
+.twilight > .ai-chat-backdrop.wd-wide::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  background:
+    linear-gradient(#14142c66, #14142c88),
+    var(--scene-image) center/cover,
+    #171831;
+  border-radius: var(--rad);
+}
+.twilight .wd-desk {
+  border: var(--rim);
+  border-radius: var(--rad);
+  overflow: hidden;
+}
+.chat-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--gap);
+  cursor: col-resize;
+  touch-action: none;
+  pointer-events: auto;
+  user-select: none;
+  z-index: 4;
+}
+.chat-divider span {
+  display: grid;
+  place-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  background: #434062dd;
+  color: white;
+  border: var(--rim);
+  box-shadow: 0 3px 12px #1813353d;
+  border-radius: 50%;
+  font-size: 17px;
+}
+.chat-divider:hover span,
+.chat-divider:focus-visible span {
+  background: var(--iris);
+  color: #131225;
+}
+.twilight .ai-chat-panel {
+  color: #fff;
+  container-type: inline-size;
+}
+.twilight .ai-chat-backdrop .ai-chat-panel {
+  background:
+    linear-gradient(165deg, #27244629, #15142f5e 46%, #14132c85), rgb(27 24 52 / var(--glass-opacity));
+  backdrop-filter: blur(13px);
+}
+.twilight .ai-chat-panel__header {
+  padding: 10px 13px;
+  gap: 6px;
+  border: none;
+}
+.twilight .ai-chat-panel .as-title {
+  font-size: 17px;
+  padding-left: 5px;
+}
+.chez-presence {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  background: #ffbf89;
+  box-shadow: 0 0 9px #ffd3a046;
+  border-radius: 50%;
+}
+.chez-presence[data-active='true'] {
+  background: #7ae087;
+  box-shadow: 0 0 10px #6cfb8138;
+}
+.twilight .ai-chat-panel__header :is(.ai-chip, .modal__close) {
+  color: #f4f1ff;
+  background: #ffffff0d;
+  border: 1px solid #ffffff24;
+  min-width: 32px;
+  height: 32px;
+  border-radius: 12px;
+  padding: 0 7px;
+  display: grid;
+  place-items: center;
+}
+.twilight .ai-chat-panel__header :is(.ai-chip, .modal__close):hover,
+.twilight .ai-chat-panel__header [aria-pressed='true'] {
+  background: #ffffff2b;
+  color: var(--iris);
+}
+.twilight .ai-chat-panel__header .redundant-profiles {
+  display: none;
+}
+.twilight .ai-chat-panel__header .wd-expand {
+  order: 0;
+  font-size: 20px;
+}
+.twilight .chez {
+  border: none;
+  background: radial-gradient(ellipse at 50% 120%, #ffc7d430, transparent 72%);
+  mask-image: linear-gradient(#000 97%, transparent);
+}
+.twilight[data-scene]:not([data-scene='custom'], [data-scene='plain']) .chez::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -54px 0 0;
+  background:
+    linear-gradient(#1b163971, #1b163993),
+    var(--scene-image) center/cover;
+  mask-image: linear-gradient(transparent 16%, #000 86%);
+  opacity: calc(1 - var(--shade));
+}
+.twilight .chez:has(.chez-face) {
+  overflow: visible;
+  mask-image: none;
+}
+.twilight .chez-face {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  height: min(calc(100% + 24px), 74cqw);
+  pointer-events: none;
+}
+.twilight .ai-chat-panel__header {
+  position: relative;
+  z-index: 1;
+}
+.twilight .chez button,
+.twilight .chez span {
+  color: #fff;
+  background: #201d3b61;
+  border-color: #ffffff30;
+}
+.twilight .ch-bar,
+.twilight .chez-listen {
+  background: #28274138;
+  border-color: var(--border);
+}
+.twilight .ch-bar .ch-plus {
+  color: var(--iris);
+}
+.twilight .ai-chat-panel__body {
+  min-height: 0;
+  gap: 16px;
+  padding: 16px;
+}
+.twilight .ai-msg__role {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.twilight .ai-msg__role .as-avatar {
+  border-radius: 50%;
+  width: 100%;
+  height: 100%;
+}
+.twilight .ai-msg__bubble {
+  background: #ffffff17;
+  border: 1px solid #fff2;
+  flex: 0 1 auto;
+  min-width: 0;
+  border-radius: 15px;
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.twilight .ai-msg--user {
+  flex-direction: row-reverse;
+  padding-left: 6%;
+}
+.twilight .ai-msg--user .ai-msg__bubble {
+  background: var(--iris);
+  color: #14122a;
+}
+.twilight .ai-chat-panel .ai-msg--user .ai-msg__role {
+  color: white;
+  background: #ffffff28;
+  font-size: 12px;
+}
+.twilight .ai-chat-panel .ai-chat-empty {
+  color: white;
+  padding: 0;
+}
+.twilight .ai-chat-panel .ai-chat-quick-actions {
+  gap: 5px;
+  padding: 6px 12px;
+  max-height: 16vh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.twilight .ai-chat-panel .ai-chat-quick-actions .ai-chip {
+  font-size: 12px;
+  background: transparent;
+  color: #f0eefc;
+  border-color: #ffffff26;
+  padding: 5px 9px;
+}
+.twilight .ai-chat-panel .ai-chat-quick-actions .ai-chip:hover {
+  background: #fff2;
+}
+.twilight
+  .ai-chat-quick-actions:not(.show-all)
+  > button:not(.studio-open, .wd-screen, .ctx-open, .quick-memory, .media-action, .more-actions) {
+  display: none;
+}
+@container (max-width:420px) {
+  .twilight .ai-chat-panel .ai-chat-quick-actions .ai-chip {
+    font-size: 11px;
+    padding: 5px 6px;
+  }
+}
+.twilight .more-actions {
+  margin-left: auto;
+}
+.twilight .ai-chat-panel__input {
+  margin: 5px 12px 12px;
+  background: #f8f7ff15;
+  border: 1px solid #e9e6ff54;
+  padding: 5px;
+  gap: 1px;
+  border-radius: 20px;
+}
+.twilight .ai-chat-panel__input:focus-within {
+  border-color: var(--iris);
+  box-shadow: 0 0 0 3px #cbaffb24;
+}
+.twilight .ai-chat-panel .ai-chat-textarea::placeholder {
+  color: #ebe7f6bd;
+}
+.twilight .ai-chat-panel__input .chez-tool {
+  color: white;
+}
+.twilight .ai-chat-panel__input .chez-send,
+.twilight .ai-chat-panel__input .chez-send:disabled {
+  color: #19162c;
+  background: var(--iris);
+}
+.twilight .ai-chat-panel__input .chez-send:not(:disabled):hover {
+  background: white;
+}
+.twilight .ai-chat-panel__input .chez-send:disabled {
+  opacity: 0.78;
+}
+@media (max-height: 760px) {
+  .twilight .ai-chat-panel__header {
+    padding: 6px 11px;
+  }
+  .twilight .ai-chat-backdrop:not(.wd-split) .chez {
+    height: clamp(78px, 17vh, 129px);
+  }
+  .twilight .ai-chat-panel__body {
+    padding: 10px 13px;
+  }
+  .twilight .ai-chat-panel__input {
+    margin-block: 2px 8px;
+  }
+  .twilight .app__body {
+    --edge: 14px;
+  }
+  .app.twilight {
+    --edge: 14px;
+    --gap: 14px;
+    --title-h: 52px;
+  }
+}
+.twilight .modal-backdrop {
+  background: #08082154;
+  z-index: 105;
+}
+.twilight :is(.hub-pop, .modal, .notes-panel) {
+  background: linear-gradient(160deg, #343351ec, #16162afa);
+  border: 1px solid #e1dbff36;
+  box-shadow: 0 20px 70px #0e0b305e;
+  backdrop-filter: blur(35px);
+  color: var(--fg);
+}
+.twilight .modal {
+  --accent: var(--iris);
+  border-radius: 24px;
+}
+.twilight .modal__seg {
+  background: #1011245e;
+}
+.twilight .modal__seg-btn--active {
+  background: #b79eff38;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px #ffffff30;
+}
+.twilight .modal__seg-btn:not(.modal__seg-btn--active) {
+  color: #cecbdc;
+  background: transparent;
+}
+.twilight .modal__seg-btn:not(.modal__seg-btn--active):hover {
+  background: #ffffff0c;
+  color: white;
+}
+.twilight .modal :is(.btn--primary, .toggle--on),
+.twilight .service-picker .pick-save {
+  background: var(--iris);
+  color: #17142c;
+}
+/* Appearance controls are also available in classic mode. */
+.look {
+  --tone: var(--iris, #c8b4ff);
+  display: grid;
+  gap: 12px;
+  margin: 0 0 22px;
+  align-items: center;
+}
+.look-row,
+.look-mode,
+.look-row > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.look-row {
+  justify-content: space-between;
+}
+.look h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+.look button {
+  font: inherit;
+  font-size: 13px;
+  color: var(--tone);
+  cursor: pointer;
+}
+.look button:focus-visible {
+  outline: 2px solid var(--tone);
+  outline-offset: 2px;
+}
+.look button:hover {
+  filter: brightness(1.2);
+}
+.look .look-mode {
+  padding: 4px;
+  background: #08091e59;
+  border-radius: 13px;
+  gap: 2px;
+}
+.look-mode button {
+  padding: 7px 13px;
+  border-radius: 10px;
+  color: var(--fg-dim);
+}
+.look-mode button[aria-pressed='true'] {
+  background: var(--tone);
+  color: #201a37;
+}
+.look-scenes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 9px;
+}
+.look-scenes button {
+  color: white;
+  border-radius: 13px;
+  border: 1px solid #ffffff38;
+  min-height: 82px;
+  padding: 8px;
+  background: #16162b center/cover;
+  display: flex;
+  align-items: flex-end;
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+}
+.look-scenes .look-swatch::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 32%, #0f1028ce);
+  z-index: -1;
+}
+.look-swatch[aria-pressed='true'] {
+  outline: 2px solid var(--tone);
+  outline-offset: 1px;
+}
+.look-swatch i {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  background: var(--tone);
+  color: #15112a;
+  border-radius: 50%;
+  width: 19px;
+  height: 19px;
+  font-style: normal;
+  display: grid;
+  place-items: center;
+}
+.look-scenes .look-upload {
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-direction: column;
+  border: 1px dashed #ffffff60;
+  background: #ffffff07;
+}
+.look-upload b {
+  font-size: 21px;
+}
+.look small {
+  font-size: 12px;
+  color: var(--fg-mute);
+  line-height: 1.5;
+}
+.look-preview {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 14px;
+  height: 126px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #ffffff21;
+}
+.look .look-sample {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: white;
+  font-size: 15px;
+  padding: 17px 34px;
+  border-radius: 16px;
+}
+.look-sample span {
+  color: var(--tone);
+  font-size: 24px;
+}
+.look-slider {
+  display: grid;
+  grid-template-columns: 160px 1fr 45px;
+  gap: 12px;
+  color: var(--fg-dim);
+  align-items: center;
+  font-size: 13px;
+}
+.look-slider input {
+  width: 100%;
+  accent-color: var(--tone);
+  cursor: pointer;
+}
+.look-slider output {
+  text-align: right;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.look [role='alert'] {
+  color: #ffb5b2;
+}
+.look-web,
+.look-browser form {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.look-web button,
+.look-browser button {
+  background: #d9caff14;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #fff2;
+}
+.look-browser {
+  display: grid;
+  gap: 9px;
+}
+.look-browser form input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+}
+.look-browser webview {
+  display: flex;
+  width: 100%;
+  height: clamp(280px, 45vh, 600px);
+  border-radius: 13px;
+  overflow: hidden;
+  background: #fff;
+}
+.look-notice {
+  position: fixed;
+  bottom: 106px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 250;
+  padding: 13px 19px;
+  background: #222039;
+  border: 1px solid #ffffff3b;
+  box-shadow: 0 10px 28px #0b0a225e;
+  color: white;
+  border-radius: 17px;
+  font-size: 14px;
+  pointer-events: none;
+}
+.twilight .apps-launcher {
+  background: linear-gradient(145deg, #353356f7, #17172cfa);
+  border: var(--rim);
+  border-radius: var(--rad);
+  --accent: var(--iris);
+}
+.twilight .app-tile__src--shortcut {
+  background: #2c2350dc;
+  color: #e1cbff;
+}
+.apps-launcher__head .apps-launcher__search {
+  min-width: 90px;
+}
+.apps-launcher__head button {
+  white-space: nowrap;
+}
+.apps-launcher__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.apps-path {
+  display: flex;
+  gap: 12px;
+  max-width: 47%;
+  margin-left: auto;
+}
+.apps-path span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.apps-path button {
+  cursor: pointer;
+  color: var(--iris, #c6baff);
+  font-size: 12px;
+}

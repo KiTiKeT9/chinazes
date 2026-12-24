@@ -2,16 +2,19 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 // Local launcher panel: searches+launches installed apps/games scanned by
-// `apps-scanner.js` (Steam, registry uninstall, Start Menu .lnk). Users can
+// `apps-scanner.js` (Steam, Start menu and desktop shortcuts). Users can
 // create custom folders and tag apps into them; folders are persisted via
 // `apps.foldersSet`.
 
 const ALL_FOLDER = { id: '__all__', name: 'Все' };
 const STEAM_FOLDER_ID = '__steam__';
+const SHORTCUTS = '__shortcuts__';
+const searchKey = name=>name.normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,'');
 
 export default function AppsLauncher({ open, onClose }) {
   const [apps, setApps] = useState([]);
   const [scannedAt, setScannedAt] = useState(0);
+  const [extraDir,setExtraDir]=useState('');
   const [folders, setFolders] = useState([]);
   const [activeFolder, setActiveFolder] = useState('__all__');
   const [search, setSearch] = useState('');
@@ -34,17 +37,23 @@ export default function AppsLauncher({ open, onClose }) {
     const cache = await window.chinazes.apps.list();
     setApps(cache?.apps || []);
     setScannedAt(cache?.scannedAt || 0);
+    setExtraDir(cache?.extraDir||'');
     const f = await window.chinazes.apps.foldersGet();
     setFolders(f || []);
   }
 
-  async function rescan() {
+  async function rescan(mode) {
     setScanning(true);
     setProgress({ phase: 'starting' });
     try {
-      const data = await window.chinazes.apps.scan();
+      const data = await window.chinazes.apps.scan(typeof mode==='string'?mode:undefined);
+      if(!data)return;
+      setExtraDir(data.extraDir||'');
       setApps(data.apps || []);
+      setActiveFolder('__all__');
       setScannedAt(data.scannedAt || Date.now());
+    } catch {
+      alert('Не удалось обновить список. Попробуй ещё раз.');
     } finally {
       setScanning(false);
       setProgress(null);
@@ -82,8 +91,9 @@ export default function AppsLauncher({ open, onClose }) {
     persistFolders(next);
   }
 
-  function launch(appItem) {
-    window.chinazes.apps.launch(appItem.id);
+  async function launch(appItem) {
+    if(!await window.chinazes.apps.launch(appItem.id).catch(()=>false))
+      alert('Не удалось запустить приложение. Проверь ярлык и обнови список.');
   }
 
   async function addManual() {
@@ -96,7 +106,8 @@ export default function AppsLauncher({ open, onClose }) {
     }
     await refresh();
     // If we're inside a custom folder, auto-add to it.
-    if (activeFolder !== '__all__') {
+    if ([STEAM_FOLDER_ID,SHORTCUTS].includes(activeFolder))setActiveFolder('__all__');
+    else if (activeFolder !== '__all__') {
       const next = folders.map((f) => f.id === activeFolder
         ? { ...f, appIds: f.appIds.includes(item.id) ? f.appIds : [...f.appIds, item.id] }
         : f);
@@ -139,13 +150,15 @@ export default function AppsLauncher({ open, onClose }) {
     let list = apps;
     if (activeFolder === STEAM_FOLDER_ID) {
       list = list.filter((a) => a.source === 'steam');
+    } else if (activeFolder===SHORTCUTS) {
+      list=list.filter(a=>a.source==='shortcut');
     } else if (activeFolder !== '__all__') {
       const f = folders.find((x) => x.id === activeFolder);
       const ids = new Set(f?.appIds || []);
       list = list.filter((a) => ids.has(a.id));
     }
-    const q = search.trim().toLowerCase();
-    if (q) list = list.filter((a) => a.name.toLowerCase().includes(q));
+    const q = searchKey(search);
+    if(q)list=list.filter(a=>[a.name,...(a.aliases||[])].some(name=>searchKey(name).includes(q)));
     return [...list].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   }, [apps, folders, activeFolder, search]);
 
@@ -201,14 +214,19 @@ export default function AppsLauncher({ open, onClose }) {
               <button
                 className="btn btn--ghost btn--small"
                 onClick={addManual}
+                disabled={scanning}
                 title="Добавить приложение по пути"
               >+ Добавить</button>
+              <button className="btn btn--ghost btn--small" onClick={()=>rescan('choose')} disabled={scanning}
+                title="Выбрать дополнительную папку с ярлыками .lnk и .url для поиска игр">
+                {extraDir?'Сменить папку':'+ Папка ярлыков'}
+              </button>
               <button
                 className="btn btn--ghost btn--small"
                 onClick={rescan}
                 disabled={scanning}
-                title="Пересканировать Steam"
-              >{scanning ? '...' : '↻ Steam'}</button>
+                title="Найти игры Steam и ярлыки рабочего стола и меню «Пуск»"
+              >{scanning ? 'Поиск…' : '↻ Найти игры'}</button>
               <button className="modal__close" onClick={onClose}>×</button>
             </header>
 
@@ -225,6 +243,12 @@ export default function AppsLauncher({ open, onClose }) {
                   active={activeFolder === STEAM_FOLDER_ID}
                   onClick={() => setActiveFolder(STEAM_FOLDER_ID)}
                   count={steamCount}
+                />
+                <FolderItem
+                  folder={{id:SHORTCUTS,name:'Ярлыки'}}
+                  active={activeFolder===SHORTCUTS}
+                  onClick={()=>setActiveFolder(SHORTCUTS)}
+                  count={apps.filter(a=>a.source==='shortcut').length}
                 />
                 {folders.map((f) => (
                   <FolderItem
@@ -267,15 +291,15 @@ export default function AppsLauncher({ open, onClose }) {
                   <div className="apps-grid__progress">
                     {progress?.phase === 'icons'
                       ? `Извлечение иконок ${progress.done || 0}/${progress.total || 0}...`
-                      : `Сканирование (${progress?.phase || 'starting'})...`}
+                      : progress?.phase==='shortcuts'?'Ищу ярлыки на рабочем столе и в меню «Пуск»…':'Ищу игры Steam…'}
                   </div>
                 )}
                 {!scanning && apps.length === 0 && (
                   <div className="apps-grid__empty">
                     <p>Пока пусто.</p>
-                    <p style={{ fontSize: 12, marginTop: 4 }}>Steam игры подгружаются автоматически. Остальные приложения добавляй вручную.</p>
+                    <p style={{ fontSize: 12, marginTop: 4 }}>Проверим библиотеки Steam, рабочий стол и меню «Пуск». Другие игры можно добавить вручную.</p>
                     <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 12 }}>
-                      <button className="btn btn--primary" onClick={rescan}>↻ Сканировать Steam</button>
+                      <button className="btn btn--primary" onClick={rescan}>↻ Найти игры</button>
                       <button className="btn btn--ghost" onClick={addManual}>+ Добавить файл</button>
                     </div>
                   </div>
@@ -321,21 +345,25 @@ export default function AppsLauncher({ open, onClose }) {
                           />
                         : <div className="app-tile__icon-fallback">{a.name.slice(0, 1)}</div>}
                       <span className={`app-tile__src app-tile__src--${a.source}`}>
-                        {a.source === 'steam' ? 'Steam' : 'App'}
+                        {a.source === 'steam' ? 'Steam' : a.source==='shortcut'?'Ярлык':'Вручную'}
                       </span>
                     </div>
                     <div className="app-tile__name">{a.name}</div>
                   </button>
                 ))}
                 {!scanning && apps.length > 0 && filtered.length === 0 && (
-                  <div className="apps-grid__empty">Ничего не найдено.</div>
+                  <div className="apps-grid__empty">Ничего не найдено. Нажми «Найти игры», чтобы обновить список.</div>
                 )}
               </main>
             </div>
 
             <footer className="apps-launcher__foot">
-              {apps.length} приложений
+              В библиотеке · {apps.length}
               {scannedAt > 0 && ` · отсканировано ${new Date(scannedAt).toLocaleString()}`}
+              {extraDir&&<span className="apps-path" title={extraDir}>
+                <span>{extraDir}</span>
+                <button disabled={scanning} title="Исключить папку из поиска, файлы останутся на диске" onClick={()=>rescan('forget')}>Исключить</button>
+              </span>}
             </footer>
 
             {contextMenu && (

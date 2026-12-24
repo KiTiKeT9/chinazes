@@ -19,7 +19,7 @@ export default function ServicePicker({ services, initial, onSave, onCancel }) {
         <header>
           <span className="pick-kicker">Chinazes</span>
           <h1 id="pick-title">{onCancel ? 'Твои приложения' : 'Какие приложения добавить?'}</h1>
-          <p>Выбранные приложения появятся на стартовом экране и в боковой панели.</p>
+          <p>Выбранные приложения появятся на главной. Изменить выбор можно в настройках.</p>
         </header>
         <div className="pick-tools">
           <strong aria-live="polite">Выбрано {picked.size} из {services.length}</strong>

@@ -7,6 +7,11 @@ function subscribeChez(channel, callback) {
 }
 
 contextBridge.exposeInMainWorld('chinazes', {
+  onWallpaper: callback=>{
+    const listener=(_,data)=>callback(data);
+    ipcRenderer.on('appearance:picture',listener);
+    return ()=>ipcRenderer.removeListener('appearance:picture',listener);
+  },
   panels: {
     open: data=>ipcRenderer.invoke('panel:open',data),
     focus: slot=>ipcRenderer.send('panel:focus',slot),
@@ -152,7 +157,7 @@ contextBridge.exposeInMainWorld('chinazes', {
   },
   apps: {
     list:    ()      => ipcRenderer.invoke('apps:list'),
-    scan:    ()      => ipcRenderer.invoke('apps:scan'),
+    scan:    mode    => ipcRenderer.invoke('apps:scan',mode),
     launch:  (id)    => ipcRenderer.invoke('apps:launch', id),
     foldersGet: ()   => ipcRenderer.invoke('apps:folders:get'),
     foldersSet: (a)  => ipcRenderer.invoke('apps:folders:set', a),

@@ -19,9 +19,9 @@ const BLOBS = [
   { color1: '#1DB954', color2: '#1ED760', w: 450, h: 300, x: '80%', y: '70%', dur: 21, drift: 16 },
 ];
 
-export default function LaunchScreen({ spaces, services, onManage, onSelect }) {
+export default function LaunchScreen({ spaces, services, onManage, onSelect, glass, unpinned, setPinned }) {
   const screenRef = useRef(null);
-  useLaunchAnimations(screenRef, true);
+  useLaunchAnimations(screenRef, !glass);
   const svcMap = {};
   for (const s of services) svcMap[s.id] = s;
 
@@ -44,7 +44,7 @@ export default function LaunchScreen({ spaces, services, onManage, onSelect }) {
       animate={{ opacity: 1 }}
       transition={{ duration: 0.4 }}
     >
-      <div className="launch-screen__aurora">
+      {!glass&&<><div className="launch-screen__aurora">
         {BLOBS.map((b, i) => (
           <div
             key={i}
@@ -82,7 +82,7 @@ export default function LaunchScreen({ spaces, services, onManage, onSelect }) {
           />
         ))}
       </div>
-      <div className="launch-screen__bg" />
+      <div className="launch-screen__bg" /></>}
       <div className="launch-screen__content">
         <div className="launch-screen__header">
           <div className="launch-screen__logo">
@@ -91,8 +91,8 @@ export default function LaunchScreen({ spaces, services, onManage, onSelect }) {
               <img src={logo} alt="Chinazes" className="glass-logo__img" draggable={false} />
             </div>
           </div>
-          <h1 className="launch-screen__title">Chinazes</h1>
-          <p className="launch-screen__subtitle">{services.length ? 'Выбери приложение для запуска' : 'Все приложения отключены'}</p>
+          <h1 className="launch-screen__title">{glass?'Мои приложения':'Chinazes'}</h1>
+          {(!glass||!services.length)&&<p className="launch-screen__subtitle">{services.length ? 'Выбери приложение для запуска' : 'Все приложения отключены'}</p>}
         </div>
 
         {spaces}
@@ -105,11 +105,14 @@ export default function LaunchScreen({ spaces, services, onManage, onSelect }) {
               {cat.label && <h2 className="launch-screen__cat-title">{cat.label}</h2>}
               <div className={cat.label ? 'launch-screen__grid' : 'launch-screen__grid launch-screen__grid--compact'}>
                 {cat.items.map((svc) => {
+                  const pinned = !unpinned.includes(svc.id);
+                  const hint = (pinned ? 'Открепить от панели' : 'Закрепить на панели') + ' · ' + svc.name;
                   return (
+                    <div className="home-shortcut" key={svc.id}>
                     <motion.button
-                      key={svc.id}
                       className="launch-screen__card launch-screen__card--glass"
-                      onClick={() => onSelect(svc.id)}
+                      onClick={e => onSelect(svc.id, {split:e.shiftKey||e.altKey})}
+                      onContextMenu={e=>{e.preventDefault();onSelect(svc.id,{split:true})}}
                       whileHover={{ scale: 1.04, y: -2 }}
                       whileTap={{ scale: 0.97 }}
                       style={{ '--card-accent': svc.accent || '#5865f2' }}
@@ -122,6 +125,14 @@ export default function LaunchScreen({ spaces, services, onManage, onSelect }) {
                       </div>
                       <span className="launch-screen__card-name">{svc.name}</span>
                     </motion.button>
+                    {glass&&<button type="button" className="home-pin" aria-pressed={pinned}
+                      data-pin-home={svc.id} aria-label={hint} title={hint}
+                      onClick={()=>setPinned([svc.id],!pinned)}>
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill={pinned?'currentColor':'none'} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="m13 3 8 8-3 1-4 4-1 5L3 11l5-1 4-4 1-3Z M8 16l-5 5"/>
+                      </svg>
+                    </button>}
+                    </div>
                   );
                 })}
               </div>
