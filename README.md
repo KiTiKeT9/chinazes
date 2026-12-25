@@ -8,6 +8,12 @@
 
 ---
 
+## Живые обои Wallpaper Engine · 2.0.5
+
+Запусти Wallpaper Engine и выбери сцену. В **Управление → Оформление → Фон рабочего стола → Wallpaper Engine** включи **Анимацию сцены**. Можно ограничить частоту до 15, 30 или 60 FPS. При сворачивании и в игровом режиме фон возвращается к обложке.
+
+[Подробности релиза 2.0.5](docs/releases/v2.0.5.md)
+
 ## Центр управления, заметки и обои · 2.0.4
 
 После первого выбора приложений откроется **«Управление»**. Позже его можно открыть кнопкой с четырьмя прямоугольниками рядом с микшером. Здесь настраиваются восстановление сеанса, оформление, игровой режим и резервные копии.
@@ -91,8 +97,8 @@
 
 ```powershell
 npm.cmd run build
-.\node_modules\.bin\electron-builder.cmd --win --x64 --publish never --config.directories.output=release/2.0.3
-node scripts/verify-release.cjs release/2.0.3
+.\node_modules\.bin\electron-builder.cmd --win --x64 --publish never --config.directories.output=release/2.0.5
+node scripts/verify-release.cjs release/2.0.5
 .\node_modules\.bin\electron.cmd workspace-smoke.cjs --context --studio --packaged
 ```
 
@@ -277,4 +283,4 @@ npm run verify:release
 
 ### GitHub Releases
 
-Рабочий процесс [Release](.github/workflows/release.yml) запускается при отправке тега вида `v2.0.3`. Версия тега должна совпадать с `package.json`. После сборки и проверки он создаёт черновик релиза. Для `v2.0.3` процесс также сверяет имена и размеры трёх загруженных файлов и публикует релиз как Latest. Для следующих версий нужно опубликовать черновик вручную в [GitHub Releases](https://github.com/KiTiKeT9/chinazes/releases). Установщик, одноимённый файл `.exe.blockmap` и `latest.yml` должны быть из одной сборки.
+Рабочий процесс [Release](.github/workflows/release.yml) запускается при отправке тега вида `v2.0.5`. Версия тега должна совпадать с `package.json`. После сборки и проверки он создаёт черновик релиза. Для `v2.0.5` процесс также сверяет имена и размеры трёх загруженных файлов и публикует релиз как Latest. Для следующих версий нужно опубликовать черновик вручную в [GitHub Releases](https://github.com/KiTiKeT9/chinazes/releases). Установщик, одноимённый файл `.exe.blockmap` и `latest.yml` должны быть из одной сборки.

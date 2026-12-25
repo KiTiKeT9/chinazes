@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('chinazes', {
     return ()=>ipcRenderer.removeListener('appearance:picture',listener);
   },
   center:{
+   liveWallpaper: request=>ipcRenderer.invoke('center:wallpaper-live', request),
    desktopWallpaper: request=>ipcRenderer.invoke('center:wallpaper', request),
    metrics:()=>ipcRenderer.invoke('center:metrics'),
    backup:(data,pass)=>ipcRenderer.invoke('center:export',data,pass),

@@ -83,7 +83,7 @@ app
         preload: asset('src/main/preload.js'),
       },
     });
-    if(process.argv.includes('--center'))require(asset('src/main/center.js'))(()=>win);
+    if(process.argv.includes('--center') || process.argv.includes('--live-wallpaper'))require(asset('src/main/center.js'))(()=>win);
     const chez = testContext && require(asset('src/main/chez-desktop.js')).installChez(() => win);
     const run = (script) => win.webContents.executeJavaScript(script);
     const capture = async (name) => {
@@ -171,6 +171,10 @@ app
       return;
     }
     await wait(3800);
+    if(process.argv.includes('--live-wallpaper')){
+      await require('./live-wallpaper-smoke.cjs')({win,run,click,check,capture,query});
+      app.exit(0);return;
+    }
     if(process.argv.includes('--personal')){
       await require('./personal-scenarios.cjs')({win,run,click,guest,check,capture,q:query,ids,vk,yt,tt,asset,ipcMain});
       app.exit(0);return;
@@ -369,4 +373,4 @@ app
     console.error(error);
     app.exit(1);
   });
-setTimeout(() => app.exit(2), process.argv.includes('--personal') || process.argv.includes('--center') || process.argv.includes('--notes') ? 95000 : 50000);
+setTimeout(() => app.exit(2), process.argv.includes('--live-wallpaper') || process.argv.includes('--personal') || process.argv.includes('--center') || process.argv.includes('--notes') ? 95000 : 50000);

@@ -90,6 +90,18 @@ async function engineFiles(config) {
   }
   return files.slice(0, 12);
 }
+async function sceneFile(config, index, version) {
+  if (!Number.isInteger(index) || index < 0 || index >= 12 || !/^[a-f0-9]{64}$/.test(version)) return null;
+  const selected = (await engineFiles(config))[index];
+  if (!selected || !/^scene\.(pkg|json)$/i.test(path.basename(selected))) return null;
+  const file = await fs.realpath(selected).catch(() => null);
+  if (!local(file) || !/^scene\.(pkg|json)$/i.test(path.basename(file))) return null;
+  const project = await json(path.join(path.dirname(file), 'project.json'));
+  if (String(project?.type).toLowerCase() !== 'scene') return null;
+  // A saved cover may belong to an earlier selection when sync is disabled.
+  const cover = await fromEngine(file, true);
+  return cover?.version === version ? file : null;
+}
 async function candidate(file, preview = false) {
   if (!local(file)) return null;
   const type = types[path.extname(file).toLowerCase()];
@@ -125,7 +137,7 @@ async function fromEngine(file, onlyPreview = false) {
   // Scenes, web projects and unsupported video formats use the author's local cover.
   for (const image of [project?.preview, 'preview.jpg', 'preview.png', 'preview.gif', 'preview.webp']) {
     const result = await inProject(image, true);
-    if (result) return result;
+    if (result) return { ...result, sceneProject: String(project?.type).toLowerCase() === 'scene' };
   }
   return null;
 }
@@ -164,4 +176,4 @@ async function readDesktop({ source, index = 0, previous, onlyPreview = false } 
   if (previous === result.version) return { unchanged: true, count };
   return { ...result, count, bytes: await fs.readFile(file) };
 }
-module.exports = { readDesktop, fromEngine, engineFiles };
+module.exports = { readDesktop, fromEngine, engineFiles, sceneFile };

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
-const { readDesktop, fromEngine } = require('./src/main/desktop-wallpaper');
+const { readDesktop, fromEngine, sceneFile } = require('./src/main/desktop-wallpaper');
 test(
   'Фон рабочего стола, несколько экранов, сцена и видео Wallpaper Engine',
   { skip: process.platform !== 'win32' },
@@ -41,6 +41,15 @@ test(
     const preview = await request();
     assert.equal(preview.count, 2);
     assert.equal(preview.preview, true);
+    assert.equal(preview.sceneProject, true);
+    assert.equal(await sceneFile(config, 0, preview.version), await fs.realpath(scene));
+    assert.equal(await sceneFile(config, 1, preview.version), null);
+    assert.equal(await sceneFile(config, -1, preview.version), null);
+    assert.equal(await sceneFile(config, 0, 'a'.repeat(64)), null);
+    await fs.writeFile(project, JSON.stringify({ preview: 'poster.jpg', type: 'Web', file: 'index.html' }));
+    assert.equal(await sceneFile(config, 0, preview.version), null);
+    assert.equal((await request()).sceneProject, false);
+    await fs.writeFile(project, JSON.stringify({ preview: 'poster.jpg', type: 'Scene', file: 'scene.json' }));
     assert.equal(preview.bytes.toString(), 'cover');
     // Exercise a Windows 8.3 alias when the volume has short names enabled.
     const getShortPath = require('koffi')
@@ -56,6 +65,7 @@ test(
     assert.equal((await request({ index: 1 })).type, 'video/webm');
     assert.equal((await request({ index: 1, onlyPreview: true })).type, 'image/jpeg');
     await fs.writeFile(poster, 'changed');
+    assert.equal(await sceneFile(config, 0, preview.version), null);
     assert.equal((await request({ previous: preview.version })).bytes.toString(), 'changed');
     await fs.writeFile(project, JSON.stringify({ preview: '../photo.png', file: '../photo.png' }));
     assert.ok((await request()).error);

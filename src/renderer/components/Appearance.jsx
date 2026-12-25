@@ -3,6 +3,7 @@ import dusk from '../backgrounds/dusk.png';
 import polar from '../backgrounds/polar.png';
 import dawn from '../backgrounds/dawn.png';
 import Snowfall from './Snowfall.jsx';
+import { LiveVideo } from './LiveWallpaper.jsx';
 import { useDesktopWallpaper, DesktopWallpaper } from './DesktopWallpaper.jsx';
 import { snowActive } from './snow.mjs';
 
@@ -18,6 +19,8 @@ const defaults = {
   glass: true,
   scene: 'dusk',
   desktopSync: false,
+  desktopLive: false,
+  desktopFps: 30,
   shade: 14,
   opacity: 48,
   blur: 0,
@@ -36,6 +39,8 @@ function readAppearance() {
     return {
       glass: saved.glass !== false,
       desktopSync: saved.desktopSync === true,
+      desktopLive: saved.desktopLive === true,
+      desktopFps: [15, 30, 60].includes(saved.desktopFps) ? saved.desktopFps : 30,
       scene:
         scenes.some((s) => s.id === saved.scene) || ['custom', 'movie', 'desktop'].includes(saved.scene)
           ? saved.scene
@@ -154,6 +159,7 @@ export function SceneArt({ appearance, active }) {
   }, [url, active]);
   return (
     <div className="scene-art" aria-hidden="true">
+      {appearance.desktop.live.stream && <LiveVideo className="scene-video scene-live" stream={appearance.desktop.live.stream} />}
       {url && (
         <video className="scene-video" ref={ref} src={url} muted loop playsInline disablePictureInPicture />
       )}
@@ -161,7 +167,7 @@ export function SceneArt({ appearance, active }) {
   );
 }
 
-export function useAppearance() {
+export function useAppearance(savingPower) {
   const [prefs, setPrefs] = useState(readAppearance);
   const [season, setSeason] = useState(() => snowActive('auto'));
   useEffect(() => {
@@ -310,6 +316,7 @@ export function useAppearance() {
     store: wallpaperStore,
     decode: decodeWallpaper,
     validate: validateVideo,
+    savingPower,
   });
   const scene =
     desktop.scene ||

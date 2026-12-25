@@ -32,6 +32,7 @@ module.exports = function center(getMain) {
       return fn(...args);
     });
   }
+  require('./live-wallpaper').install(handle, getMain);
   handle('wallpaper', async (request) => {
     try {
       return await require('./desktop-wallpaper').readDesktop(request);

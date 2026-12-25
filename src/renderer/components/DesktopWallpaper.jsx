@@ -1,11 +1,12 @@
 import React, { useRef, useEffect, useState } from 'react';
 import './desktopWallpaper.css';
+import { LiveVideo, useLiveWallpaper } from './LiveWallpaper.jsx';
 function sourceLabel(item) {
   return item.source === 'engine'
     ? 'Wallpaper Engine' + (item.count > 1 ? ' · ' + (item.index + 1) : '')
     : 'Windows';
 }
-export function useDesktopWallpaper({ prefs, update, busy, store, decode, validate }) {
+export function useDesktopWallpaper({ prefs, update, busy, store, decode, validate, savingPower }) {
   const [item, set] = useState(null);
   const [pending, wait] = useState(true);
   const [error, report] = useState('');
@@ -37,6 +38,7 @@ export function useDesktopWallpaper({ prefs, update, busy, store, decode, valida
     [item?.url],
   );
   const active = prefs.scene === 'desktop';
+  const live = useLiveWallpaper(item, prefs, savingPower);
   const current = useRef();
   current.current = { scene: prefs.scene, glass: prefs.glass, busy };
   async function load(source, index = 0, auto = false) {
@@ -55,7 +57,10 @@ export function useDesktopWallpaper({ prefs, update, busy, store, decode, valida
         return data;
       };
       let result = await read();
-      if (result.unchanged) return;
+      if (result.unchanged) {
+        if (live.error) live.retry();
+        return;
+      }
       let blob = new Blob([result.bytes], { type: result.type });
       if (result.type.startsWith('video/')) {
         try {
@@ -72,6 +77,7 @@ export function useDesktopWallpaper({ prefs, update, busy, store, decode, valida
         source,
         index,
         preview: !!result.preview,
+        sceneProject: !!result.sceneProject,
         video: blob.type.startsWith('video/'),
         version: result.version,
         count: result.count,
@@ -79,6 +85,7 @@ export function useDesktopWallpaper({ prefs, update, busy, store, decode, valida
       };
       await store('save', data, 'desktop');
       if (!mounted.current) return;
+      if (data.version === item?.version && live.error) live.retry();
       set({ ...data, url: URL.createObjectURL(blob) });
       if (
         !auto &&
@@ -121,7 +128,7 @@ export function useDesktopWallpaper({ prefs, update, busy, store, decode, valida
       await store('remove', null, 'desktop');
       set(null);
       report('');
-      if (current.current.scene === 'desktop') update({ scene: 'dusk', desktopSync: false });
+      if (current.current.scene === 'desktop') update({ scene: 'dusk', desktopSync: false, desktopLive: false });
     } catch {
       report('Не удалось удалить копию фона.');
     } finally {
@@ -137,10 +144,10 @@ export function useDesktopWallpaper({ prefs, update, busy, store, decode, valida
           video: item.video ? item.url : '',
         }
       : null;
-  return { active, item, scene, pending, error, count, load, remove };
+  return { active, item, scene, pending, error, count, load, remove, live };
 }
 export function DesktopWallpaper({ appearance: a }) {
-  const { active, item, load, pending, count, error, remove } = a.desktop;
+  const { active, item, load, pending, count, error, remove, live } = a.desktop;
   const selected = active && item;
   const disabled = a.busy || pending;
   return (
@@ -154,7 +161,7 @@ export function DesktopWallpaper({ appearance: a }) {
             disabled={disabled}
             onClick={() => a.update({ glass: true, scene: 'desktop' })}
           >
-            {item.video ? <video muted src={item.url} /> : <img src={item.url} alt="" />}
+            {live.stream ? <LiveVideo stream={live.stream} /> : item.video ? <video muted src={item.url} /> : <img src={item.url} alt="" />}
           </button>
         ) : (
           <span className="desk-symbol">
@@ -180,7 +187,7 @@ export function DesktopWallpaper({ appearance: a }) {
               : item
                 ? (selected ? 'Установлен · ' : 'Сохранён · ') +
                   sourceLabel(item) +
-                  (item.preview ? ' · Обложка сцены' : item.video ? ' · Видео' : ' · Фото')
+                  (live.stream ? ' · Живая сцена' : item.preview ? ' · Обложка сцены' : item.video ? ' · Видео' : ' · Фото')
                 : 'Только обои, без значков и открытых окон'}
           </small>
         </div>
@@ -264,10 +271,32 @@ export function DesktopWallpaper({ appearance: a }) {
           />
         </label>
       )}
-      <small>
-        MP4 и WebM до 120 МБ воспроизводятся без звука. Для сцен Wallpaper Engine используется статичная
-        обложка проекта.
-      </small>
+      {selected && live.eligible ? (
+        <div className="desk-live" data-state={live.stream ? 'running' : 'idle'}>
+          <label>
+            <span>Анимация сцены</span>
+            <input type="checkbox" role="switch" className="desk-live-toggle"
+              checked={a.prefs.desktopLive}
+              onChange={e => a.update({ desktopLive: e.target.checked })} />
+          </label>
+          <small role="status">{live.text}</small>
+          {a.prefs.desktopLive && (
+            <div className="desk-rate">
+              <span>Лимит FPS</span>
+              <div role="group" aria-label="Лимит FPS">
+                {[15,30,60].map(fps => (
+                  <button key={fps} aria-pressed={fps === a.prefs.desktopFps}
+                    onClick={() => a.update({ desktopFps: fps })}>{fps}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          {live.error && <button className="desk-retry" onClick={live.retry}>Повторить</button>}
+          <small>При сворачивании, в игровом режиме и в режиме экономии показывается обложка.</small>
+        </div>
+      ) : (
+        <small>Поддерживаются видео MP4 и WebM до 120 МБ. Для сцен Wallpaper Engine можно включить анимацию.</small>
+      )}
       {error && <small role="alert">{error}</small>}
     </div>
   );

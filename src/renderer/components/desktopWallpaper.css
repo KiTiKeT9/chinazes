@@ -102,3 +102,84 @@
 .look .desk-wall {
   margin-block: 13px;
 }
+
+.desk-live {
+  display: grid;
+  gap: 6px;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--iris, #cebbff) 9%, transparent), #0a09142e);
+  padding: 12px 14px;
+  border: 1px solid #eae8ff1f;
+  border-radius: 13px;
+}
+.desk-live label span {
+  font-weight: 600;
+  font-size: 14px;
+}
+.look .desk-wall .desk-live-toggle {
+  appearance: none;
+  width: 37px;
+  height: 22px;
+  margin: 0;
+  border-radius: 14px;
+  background: #ffffff26;
+  border: 1px solid #ffffff26;
+  cursor: pointer;
+}
+.look .desk-live-toggle::before {
+  content: '';
+  display: block;
+  background: white;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  margin: 3px;
+  transition: transform .16s ease;
+}
+.look .desk-wall .desk-live-toggle:checked {
+  background: var(--iris, #cebbff);
+}
+.look .desk-live-toggle:checked::before {
+  background: #19152c;
+  transform: translateX(15px);
+}
+.desk-live[data-state='running'] small[role='status']::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  background: #8ce5c3;
+  border-radius: 50%;
+}
+.desk-rate, .desk-rate > div {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.desk-rate {
+  justify-content: space-between;
+  padding-block: 5px;
+}
+.desk-rate > div {
+  background: #09081375;
+  border-radius: 11px;
+  padding: 3px;
+}
+.desk-live .desk-rate button, .desk-live .desk-retry {
+  font: inherit;
+  padding: 5px 12px;
+  min-height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+}
+.desk-live .desk-rate button[aria-pressed='true'] {
+  background: var(--iris, #cebbff);
+  color: #19152c;
+  font-weight: 600;
+}
+.desk-live .desk-retry {
+  justify-self: start;
+  background: #ffffff12;
+  color: var(--iris, #cebbff);
+}

@@ -74,13 +74,13 @@ function loadOrder(allServices) {
 }
 
 export default function App() {
-  const appearance=useAppearance();
+  useHub();useGames()
+  const savingPower=['game','eco'].includes(powerMode())
+  const appearance=useAppearance(savingPower);
   const {glass}=appearance.prefs;
  const palette=usePalette(appearance)
  appearance.fx=palette.effect
  appearance.resetEffect=id=>palette.update({effect:id==='auto'?'snow':id==='off'?'off':palette.effect==='off'?'flakes':palette.effect})
- useHub();useGames()
- const savingPower=['game','eco'].includes(powerMode())
   const [chatWide,setChatWide]=useState(false);
   const [home,setHome]=useState(false);
   const [quick,setQuick]=useState(false);
