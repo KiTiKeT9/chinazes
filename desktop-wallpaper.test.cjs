@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
-const { readDesktop } = require('./src/main/desktop-wallpaper');
+const { readDesktop, fromEngine } = require('./src/main/desktop-wallpaper');
 test(
   'Фон рабочего стола, несколько экранов, сцена и видео Wallpaper Engine',
   { skip: process.platform !== 'win32' },
@@ -42,6 +42,17 @@ test(
     assert.equal(preview.count, 2);
     assert.equal(preview.preview, true);
     assert.equal(preview.bytes.toString(), 'cover');
+    // Exercise a Windows 8.3 alias when the volume has short names enabled.
+    const getShortPath = require('koffi')
+      .load('kernel32.dll')
+      .func('uint32_t __stdcall GetShortPathNameW(str16, void*, uint32_t)');
+    const buffer = Buffer.alloc(65536);
+    const length = getShortPath(dir, buffer, buffer.length / 2);
+    if (length > 0 && length < buffer.length / 2) {
+      const alias = buffer.toString('utf16le', 0, length * 2);
+      const cover = await fromEngine(path.join(alias, 'scene.pkg'));
+      assert.equal(cover?.version, preview.version);
+    }
     assert.equal((await request({ index: 1 })).type, 'video/webm');
     assert.equal((await request({ index: 1, onlyPreview: true })).type, 'image/jpeg');
     await fs.writeFile(poster, 'changed');

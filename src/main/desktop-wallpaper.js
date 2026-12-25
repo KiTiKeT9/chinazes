@@ -104,7 +104,10 @@ async function candidate(file, preview = false) {
 }
 async function fromEngine(file, onlyPreview = false) {
   if (!local(file)) return null;
-  const dir = path.dirname(file);
+  // Windows may supply a short (8.3) directory name. Compare paths from the
+  // same canonical root while still rejecting links out of the project.
+  const dir = await fs.realpath(path.dirname(file)).catch(() => null);
+  if (!local(dir)) return null;
   const project = await json(path.join(dir, 'project.json'));
   async function inProject(relative, preview) {
     if (typeof relative !== 'string' || path.isAbsolute(relative)) return null;
