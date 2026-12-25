@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 // Listens to download progress from main and shows a small toast at the bottom.
+import {activity} from './gameSessions'
 export default function DownloadToast() {
   const [items, setItems] = useState([]); // { url, phase, percent?, message?, noteId? }
 
   useEffect(() => {
     if (!window.chinazes?.notes?.onDownloadProgress) return;
     const off = window.chinazes.notes.onDownloadProgress((p) => {
+      if(['done','error'].includes(p.phase))activity('download','Загрузки',p.phase==='done'?'Видео добавлено в заметки':'Ошибка загрузки',p.phase==='done'?'Открой раздел заметок.':'Повтори попытку позже.')
       setItems((cur) => {
         const idx = cur.findIndex((x) => x.url === p.url);
         const next = idx >= 0

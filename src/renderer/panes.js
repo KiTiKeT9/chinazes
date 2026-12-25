@@ -15,6 +15,18 @@ export function panesReducer(state, action) {
       mounted: [...new Set([...mounted, left, right, ...extra].filter(Boolean))],
     };
   };
+  if (action.type === 'return' && slots.length >= 2 && !slots.includes(action.slot)) {
+    if (slots.length === 4) return assign(slots, [...state.mounted, action.slot]);
+    const index = Number.isInteger(action.index) ? Math.max(0, action.index) : action.before ? 0 : slots.length;
+    slots.splice(index, 0, action.slot);
+    return assign(slots);
+  }
+  if(action.type==='exchange'){
+    const a=slots.indexOf(action.first), b=slots.indexOf(action.second)
+    if(a<0||b<0||a===b)return state
+    ;[slots[a],slots[b]]=[slots[b],slots[a]]
+    return assign(slots)
+  }
   if (action.type === 'workspace') return assign(action.slots);
   if (action.type === 'closeAt' || (state.extra && action.type === 'detach')) {
     if (!slots.includes(action.slot) || slots.length === 1) return state;

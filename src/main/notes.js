@@ -273,4 +273,44 @@ function register() {
   ipcMain.handle('notes:remove-category', (_e, name)    => removeCategory(name));
 }
 
-module.exports = { init, register, addExistingFile, getNotesDir };
+async function snapshot(){
+ let bytes=0
+ const rows=[]
+ for(const n of [...index]){
+  const {file,...row}=n
+  if(file){
+   if(path.dirname(file)!==notesDir)throw Error('Вложение вне папки заметок.')
+   bytes+=(await fs.promises.stat(file)).size
+   if(bytes>180*1024*1024)throw Error('Вложения заметок занимают больше 180 МБ.')
+   row.bytes=await fs.promises.readFile(file,'base64')
+  }
+  rows.push(row)
+ }
+ return {rows,categories}
+}
+function merge(data){
+ if(!Array.isArray(data?.rows)||data.rows.length>20000||!Array.isArray(data.categories))throw Error('Неверный список заметок.')
+ const previous=index,groups=categories,created=[],ids=new Set(index.map(x=>x.id))
+ try{
+ const rows=[]
+ for(const item of data.rows){
+ if(typeof item?.id!=='string'||item.id.length>128||ids.has(item.id))continue
+ const id=/^[a-z0-9_-]+$/i.test(item.id)?item.id:crypto.randomBytes(12).toString('hex')
+ const row={id,label:String(item.label||'Заметка').slice(0,250),createdAt:Number(item.createdAt)||Date.now(),category:String(item.category||'').slice(0,120)}
+ if(typeof item.text==='string')Object.assign(row,{type:'text',text:item.text})
+ else if(typeof item.bytes==='string'){
+ const ext=/^(png|jpg|jpeg|gif|webp|webm|mov|mkv|mp4|mp3|ogg|wav|pdf|txt)$/i.test(item.ext)?item.ext.toLowerCase():'bin'
+ const file=path.join(notesDir,crypto.randomBytes(12).toString('hex')+'.'+ext)
+ fs.writeFileSync(file,Buffer.from(item.bytes,'base64'),{flag:'wx'})
+ created.push(file)
+ const mime=/^(image|video|audio)\/[\w.+-]+$/.test(item.mime)&&ext!=='bin'?item.mime:'application/octet-stream'
+ Object.assign(row,{type:detectType(mime,file),file,ext,mime})
+ }else throw Error('Отсутствует содержимое заметки.')
+ ids.add(id);rows.push(row)
+ }
+ index=[...rows,...index];categories=[...new Set([...categories,...data.categories.filter(x=>typeof x==='string'&&x.length<120)])]
+ if(!saveIndex())throw Error('Не удалось сохранить заметки.')
+ return rows.length
+ }catch(err){index=previous;categories=groups;for(const f of created)try{fs.unlinkSync(f)}catch{};throw err}
+}
+module.exports = { init, register, addExistingFile, getNotesDir, snapshot, merge };

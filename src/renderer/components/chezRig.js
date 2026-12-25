@@ -78,7 +78,7 @@ export function rig(model) {
     const sleep = action('sleep'),
       joy = action('joy'),
       curious = action('curious');
-    const jaw = face(t, dt, sleep);
+    const jaw = face(t, dt, sleep,state.mood||0);
     const wave = action('wave'),
       bow = action('bow'),
       dance = action('dance');
@@ -105,7 +105,7 @@ export function rig(model) {
     torso.rotation.y = 0.048 * swing + 0.17 * dance * sin(age * 5.5 - 0.22);
     torso.rotation.z = 0.017 * sin(stride) * amplitude + 0.083 * dance * sway + held * 0.052 * sin(t * 5);
     torso.rotation.x = 0.25 * bow + 0.03 * amplitude - 0.004 * breathe + 0.9 * squat + 0.085 * sleep;
-    head.rotation.y = damp(head.rotation.y, 0.17 * look - 0.18 * facing - 0.032 * swing, 7, dt);
+    head.rotation.y = damp(head.rotation.y, 0.17 * look + (state.mood||0)*.08 - 0.18 * facing - 0.032 * swing, 7, dt);
     head.rotation.z = damp(
       head.rotation.z,
       0.025 * sin(t * 1.6) +

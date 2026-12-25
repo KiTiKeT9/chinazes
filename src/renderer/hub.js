@@ -44,15 +44,17 @@ export const profiles = [
   ['performance', 'Производительность', 'Без выгрузки'],
   ['balanced', 'Баланс', 'Через 15 минут'],
   ['game', 'Игровой', 'Через 1 минуту'],
+  ['eco','Экономия','Через 3 минуты · минимум эффектов'],
 ];
 const voiceChats = new Set(['discord', 'lolka', 'telegram']);
 const messengers = new Set([...voiceChats, 'vk', 'gmail', 'instagram', 'x']);
 export function isPinned(id) {
   return prefs.pinned[id] ?? messengers.has(id);
 }
+export function powerMode(){return window.chinazesGame&&prefs.autoGame!==false?'game':prefs.power}
 export function idleDelay(id) {
-  if (isPinned(id) || prefs.power === 'performance') return 0;
-  return prefs.power === 'game' ? 60000 : 900000;
+  if (isPinned(id) || powerMode() === 'performance') return 0;
+  return powerMode() === 'game' ? 60000 : powerMode()==='eco'?180000:900000;
 }
 export function keepAudio(id) {
   const saved = localStorage.getItem('chinazes:keep-audio-bg:' + id);

@@ -110,6 +110,18 @@ module.exports = async ({
   assert.ok(other, await run(query('.hub-error') + '?.textContent'));
   assert.equal(await other.webContents.executeJavaScript('document.querySelectorAll("webview").length'), 2);
   await check(count('.pane--secondary'), 0);
+  await other.webContents.executeJavaScript(`document.querySelector('[title="Поверх всех окон"]').click()`);
+  await wait(250);
+  assert.ok(other.isAlwaysOnTop(),'pin before slider change');
+  await other.webContents.executeJavaScript(`(()=>{
+    const slider = document.querySelector('[aria-label="Непрозрачность окна"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,'0.7')
+    slider.dispatchEvent(new Event('input',{bubbles:true}))
+  })()`);
+  await wait(250);
+  assert.ok(other.isAlwaysOnTop());
+  if(process.platform==='win32')assert.ok(Math.abs(other.getOpacity()-0.7)<0.01);
+  console.log('PASS native floating window pinning and opacity');
   other.close();
   await check(count('.pane--secondary webview'), 2);
   await wait(650);

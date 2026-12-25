@@ -5,8 +5,10 @@ const wait = require('node:timers/promises').setTimeout;
 module.exports = async function ({ win, run, click, guest, check, capture, query: q, ids, vk, yt, chez,asset,local }) {
   const requests = [];
   const notes = require(asset('src/main/notes.js'));
-  notes.init();
-  notes.register();
+  if(!process.argv.includes('--notes')){
+    notes.init();
+    notes.register();
+  }
   ipcMain.removeAllListeners('ai:chat-stream');
   ipcMain.on('ai:chat-stream', ({ sender }, args) => {
     requests.push(args);
@@ -30,6 +32,8 @@ module.exports = async function ({ win, run, click, guest, check, capture, query
     await fill('.ai-chat-textarea', text);
     await click('.chez-send');
   };
+  if(process.argv.includes('--notes'))return require('./notes-scenarios.cjs')({win,run,click,check,capture,q,asset})
+  if(process.argv.includes('--center'))return require('./center-scenarios.cjs')({win,run,click,guest,check,capture,q,ids,vk,yt,asset,requests})
   if(process.argv.includes('--twilight')) return require('./twilight-scenarios.cjs')({win,run,click,guest,check,capture,q,ids,vk,yt,asset,local,exists,ready,send});
   const prefs = 'JSON.parse(localStorage.getItem("chinazes:hub-v1")||"{}")';
   await click('[aria-label=YouTube]', true);

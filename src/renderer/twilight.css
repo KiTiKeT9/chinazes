@@ -919,7 +919,7 @@
   background: #08082154;
   z-index: 105;
 }
-.twilight :is(.hub-pop, .modal, .notes-panel) {
+.twilight :is(.hub-pop, .modal) {
   background: linear-gradient(160deg, #343351ec, #16162afa);
   border: 1px solid #e1dbff36;
   box-shadow: 0 20px 70px #0e0b305e;

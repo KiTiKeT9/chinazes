@@ -6,7 +6,7 @@ export const selectionKey = 'chinazes:assistant';
 export const updates = new BroadcastChannel('chinazes:assistants:v1');
 let connection;
 
-function database() {
+export function database() {
   if (connection) return connection;
   connection = new Promise((resolve, reject) => {
     const open = indexedDB.open('chinazes-assistants', 1);

@@ -31,7 +31,7 @@ function crystal(branched) {
   return sprite;
 }
 
-export default function Snowfall({ density }) {
+export default function Snowfall({ density,effect='snow' }) {
   const ref = useRef(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -53,6 +53,27 @@ export default function Snowfall({ density }) {
         const sway = Math.sin(f.phase + time * f.frequency) * f.drift;
         const x = f.x * (width + 30) - 15 + sway + Math.sin(time * 0.28) * 10;
         ctx.globalAlpha = f.alpha;
+        if(effect==='rain'){
+          const top=(y+time*170)%(height+26)
+          ctx.strokeStyle='#bbdbff';ctx.lineWidth=.7
+          ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x-4,top+10+f.radius*2);ctx.stroke();continue
+        }
+        if(effect==='glow'){
+         const pulse=.65+.35*Math.sin(time*1.8+f.phase)
+         const cy=f.y*height+Math.sin(f.phase+time*.5)*14
+         const r=4+f.radius*2
+         const fill=ctx.createRadialGradient(x,cy,0,x,cy,r)
+         fill.addColorStop(0,'#fffbc3');fill.addColorStop(.25,'#fbec8fbb');fill.addColorStop(1,'#e4fb8300')
+         ctx.globalAlpha=pulse;ctx.fillStyle=fill;ctx.fillRect(x-r,cy-r,2*r,2*r);continue
+        }
+        if(effect==='petals'||effect==='leaves'){
+         const leaf=effect==='leaves',r=(leaf?3.4:2.6)*f.radius+2
+         ctx.save();ctx.translate(x,y);ctx.scale(.45+.54*Math.abs(Math.sin(time+f.phase)),1);ctx.rotate(time*f.spin+f.phase)
+         ctx.fillStyle=leaf?(f.phase>3?'#f4b350':'#fc8042'):(f.phase>3?'#ffe4f3':'#ffacca')
+         ctx.beginPath();ctx.moveTo(0,-r);ctx.bezierCurveTo(r*.9,-r*.25,r*.64,r*.86,0,r);ctx.bezierCurveTo(-r*.92,r*.8,-r*.55,-r*.7,0,-r);ctx.fill()
+         if(leaf){ctx.strokeStyle='#7c3d2c';ctx.lineWidth=.7;ctx.beginPath();ctx.moveTo(0,r*1.4);ctx.lineTo(0,-r*.64);ctx.stroke()}
+         ctx.restore();continue
+        }
         if (f.branched) {
           ctx.save();
           ctx.translate(x, y);
@@ -114,6 +135,6 @@ export default function Snowfall({ density }) {
       document.removeEventListener('visibilitychange', resume);
       reduced.removeEventListener('change', resume);
     };
-  }, [density]);
+  }, [density,effect]);
   return <canvas ref={ref} className="snowfall" aria-hidden="true" />;
 }

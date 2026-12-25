@@ -36,6 +36,7 @@ const { getAutoFetch } = require('./auto-fetch');
 
 let mainWindow;
 require('./panels')(()=>mainWindow);
+require('./center')(()=>mainWindow);
 const adFilter = require('./adblock').createFilter();
 ipcMain.on('plugins:filter', (event, flags) => {
   if (event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame)
@@ -371,7 +372,7 @@ app.whenReady().then(async () => {
   aiProvider.init();
   aiProvider.register();
   aiProvider.startLocalServers();
-  appsScanner.register();
+  appsScanner.register({getMain:()=>mainWindow});
   
   // Initialize AIRI modules
   const orchestrator = getOrchestrator();

@@ -1,3 +1,8 @@
+import {startup,initialFocus,useSession} from './components/WorkspaceTools.jsx';
+import Center,{useCenterEvents,Schedule} from './components/Center'
+import {usePalette} from './components/Palette'
+import {useHub,powerMode} from './hub'
+import {useGames,useLaunchEvents} from './components/gameSessions'
 import {canDetach} from './components/GuestLife.jsx';
 import {dropZone,DropHint} from './components/SplitTools.jsx';
 import Workspaces, {useWorkspaces,WorkspaceList} from './components/Workspaces.jsx';
@@ -71,6 +76,11 @@ function loadOrder(allServices) {
 export default function App() {
   const appearance=useAppearance();
   const {glass}=appearance.prefs;
+ const palette=usePalette(appearance)
+ appearance.fx=palette.effect
+ appearance.resetEffect=id=>palette.update({effect:id==='auto'?'snow':id==='off'?'off':palette.effect==='off'?'flakes':palette.effect})
+ useHub();useGames()
+ const savingPower=['game','eco'].includes(powerMode())
   const [chatWide,setChatWide]=useState(false);
   const [home,setHome]=useState(false);
   const [quick,setQuick]=useState(false);
@@ -104,8 +114,9 @@ export default function App() {
   const [launchScreenEnabled, setLaunchScreenEnabled] = useState(() => localStorage.getItem('chinazes:launch-screen') !== '0');
   const [order, setOrder] = useState(() => loadOrder(allServices));
   const [panes, dispatch] = useReducer(panesReducer, null, () =>
-    initialPanes(!picker && !launchScreenEnabled ? loadOrder(sidebarServices)[0] || null : null));
-  const [focus,setFocus]=useState(null);
+    startup(sidebarServices,picker,!picker && !launchScreenEnabled ? loadOrder(sidebarServices)[0] || null : null));
+  const [focus,setFocus]=useState(()=>initialFocus(panes));
+  useSession(panes,!picker,focus);
   const [expanded,setExpanded]=useState(false);
   const currentSlot=focus || panes.left;
   useEffect(()=>rememberTabs([panes.left,panes.right,...(panes.extra||[])].filter(Boolean)),[panes.left,panes.right,panes.extra]);
@@ -123,14 +134,21 @@ export default function App() {
   }
   const detached=useRef(new Map());
   const spaces=useWorkspaces({panes,dispatch,services:sidebarServices,axis,ratio:splitRatio,applyLayout,detached,setFocus});
-  const [drop,setDrop]=useState(false);
+  useLaunchEvents(spaces)
+ const [center,openCenter]=useCenterEvents(!picker)
+ const [drop,setDrop]=useState(false);
   useEffect(()=>{setHome(false)},[panes.left,panes.right,glass]);
   useEffect(()=>{
     window.addEventListener('chinazes:space',showApp);
     return ()=>window.removeEventListener('chinazes:space',showApp);
   },[showApp]);
   const dragOrder=useRef(null);
-  useEffect(()=>setFocus(null),[panes.left,panes.right,panes.extra]);
+  const paneOrder = paneSlots(panes).join('|');
+  const previousOrder = useRef(paneOrder);
+  useEffect(() => {
+    if (previousOrder.current !== paneOrder) setFocus(null);
+    previousOrder.current = paneOrder;
+  }, [paneOrder]);
   const dragService={
     start(){dragOrder.current=order;},
     cancel(){setDrop(false);},
@@ -348,11 +366,12 @@ export default function App() {
       dispatch({type:'open',id:svc.id});
     };
     function shortcut(key){
-      if(picker||settingsOpen||appsOpen||notesOpen||coBrowseOpen)return;
+      if(center||picker||settingsOpen||appsOpen||notesOpen||coBrowseOpen)return;
       if(key==='find')setQuick(open=>!open);
       if(key==='restore'&&!quick)restoreClosed();
     }
     const onKey = (e) => {
+      if (center) return;
       if(e.ctrlKey&&!e.altKey&&!e.metaKey&&((e.code==='KeyK'&&!e.shiftKey)||(e.code==='KeyT'&&e.shiftKey))){
         e.preventDefault();if(!e.repeat)shortcut(e.shiftKey?'restore':'find');return;
       }
@@ -366,6 +385,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     const escape = () => {
+      if (center) return;
       if(quick){setQuick(false);return}
       if (picker || settingsOpen || appsOpen || notesOpen || coBrowseOpen || chatWide) return;
       if (drop || document.querySelector('.dock-guide,.hub-pop,.dock-tools')) return;
@@ -376,13 +396,13 @@ export default function App() {
       if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat) escape();
     };
     window.addEventListener('keydown', onEscape);
-    const off = window.chinazes?.app?.onHotkey?.(({ key }) => key === 'Escape' ? escape() : ['find','restore'].includes(key)?shortcut(key):!quick&&switchTo(key));
+    const off = window.chinazes?.app?.onHotkey?.(({ key }) => center ? undefined : key === 'Escape' ? escape() : ['find','restore'].includes(key)?shortcut(key):!quick&&switchTo(key));
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keydown', onEscape);
       off?.();
     };
-  }, [dockServices, picker, settingsOpen, expanded, drop, appsOpen, notesOpen, coBrowseOpen, chatWide,quick,panes]);
+  }, [dockServices, picker, settingsOpen, expanded, drop, appsOpen, notesOpen, coBrowseOpen, chatWide,quick,panes,center]);
 
   // Ctrl+Shift+I / F12 — open DevTools for the currently focused webview.
   useEffect(() => {
@@ -404,9 +424,9 @@ export default function App() {
   const [panelError,setPanelError]=useState('');
   useEffect(()=>{
     const api=window.chinazes?.panels;
-    const off=api?.on('returned',({slot,before})=>{
+    const off=api?.on('returned',({slot,before,index})=>{
       detached.current.delete(serviceOf(slot));
-      if(sidebarServices.some(s=>s.id===serviceOf(slot)))dispatch({type:'return',slot,before});
+      if(sidebarServices.some(s=>s.id===serviceOf(slot)))dispatch({type:'return',slot,before,index});
     });
     const notify=api?.on('notification',detail=>window.dispatchEvent(new CustomEvent('chinazes-notification',{detail})));
     return ()=>{off?.();notify?.()};
@@ -419,7 +439,7 @@ export default function App() {
         setPanelError('Для переноса нужно дождаться загрузки, сохранить ввод и остановить воспроизведение или звонок.');
         return;
       }
-      if(!await window.chinazes.panels.open({slot,source:view.getWebContentsId(),before}))throw Error();
+      if(!await window.chinazes.panels.open({slot,source:view.getWebContentsId(),before,index:paneSlots(panes).indexOf(slot)}))throw Error();
       detached.current.set(serviceOf(slot),slot);
       setPanelError('');
       setFocus(null);
@@ -502,6 +522,7 @@ export default function App() {
     if (!saveHidden(hidden)) return false;
     setHiddenIds(hidden);
     setPicker(null);
+    if (picker === 'first') openCenter({ section: 'desk' });
     return true;
   }
 
@@ -519,15 +540,16 @@ export default function App() {
   return (
     <div
       className={'app'+(glass?' twilight':'')+(onHome?' at-home':'')+(picker?' choosing-apps':'')}
+      data-magnify={palette.motion&&!savingPower?'yes':undefined} data-power={powerMode()}
       data-scene={appearance.scene.id}
       data-dock={glass?uiPrefs.dockEdge:undefined}
       data-hide-dock={glass && uiPrefs.autoHide && !onHome && !picker && !expanded && !chatWide ? 'true':undefined}
       data-expanded={canExpand&&expanded?'true':undefined}
-      style={{...appearance.style,'--chat-width':chatWidth+'vw', '--accent': activeSvc?.accent || '#5865f2', '--accent-gradient': activeSvc?.gradient || 'linear-gradient(135deg, #7289da 0%, #5865f2 100%)', '--media-accent': mediaPlaying ? mediaAccent : (activeSvc?.accent || '#5865f2') }}
+      style={{...appearance.style,'--iris':palette.color,'--chat-width':chatWidth+'vw', '--accent': activeSvc?.accent || '#5865f2', '--accent-gradient': activeSvc?.gradient || 'linear-gradient(135deg, #7289da 0%, #5865f2 100%)', '--media-accent': mediaPlaying ? mediaAccent : (activeSvc?.accent || '#5865f2') }}
     >
-      {glass&&<SceneArt appearance={appearance} active={onHome&&!settingsOpen&&!chatWide&&!picker&&!appsOpen&&!notesOpen&&!quick&&!coBrowseOpen}/>}
+      {glass&&<SceneArt appearance={appearance} active={!center&&!savingPower&&onHome&&!settingsOpen&&!chatWide&&!picker&&!appsOpen&&!notesOpen&&!quick&&!coBrowseOpen}/>}
       {uiPrefs.autoHide && !onHome && !picker && !expanded && !chatWide && glass && <div className="dock-sensor" aria-hidden="true"/>}
-      {appearance.snow && !chatWide && !expanded && !settingsOpen && <Snowfall density={appearance.prefs.snowDensity} />}
+      {appearance.snow && !savingPower && !chatWide && !expanded && !settingsOpen && <Snowfall effect={palette.effect} density={appearance.prefs.snowDensity} />}
       {appearance.notice&&<div className="look-notice" role="status">{appearance.notice}</div>}
       <div className="app__glow" />
       <TitleBar
@@ -639,8 +661,11 @@ export default function App() {
         onAddCustom={onAddCustom}
         onRemoveCustom={onRemoveCustom}
       />
-      <NotesPanel open={notesOpen} onClose={() => setNotesOpen(false)} />
+      <NotesPanel allowAI={uiPrefs.features.ai} open={notesOpen} onClose={() => setNotesOpen(false)} />
       <AssistantTimers />
+      <Schedule/>
+      {center&&<Center state={center} open={openCenter} palette={palette} appearance={appearance} panes={panes} services={sidebarServices} visit={visitSlot} views={webviewRefs} features={uiPrefs.features} apps={()=>setAppsOpen(true)} chat={askAssistant}/>}
+
       <AIChatPanel onWideChange={setChatWide} glass={glass} returnToApp={returnToApp} setChatWidth={setChatWidth} chatWidth={chatWidth} assistantRequest={assistantRequest} hub={assistantHub} onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
       <AppsLauncher open={appsOpen} onClose={() => setAppsOpen(false)} />
       <CoBrowse open={coBrowseOpen} onClose={() => setCoBrowseOpen(false)} getActiveWebview={getActiveWebview} />

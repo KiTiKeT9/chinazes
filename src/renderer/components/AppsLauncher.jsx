@@ -11,8 +11,13 @@ const STEAM_FOLDER_ID = '__steam__';
 const SHORTCUTS = '__shortcuts__';
 const searchKey = name=>name.normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,'');
 
+import {useGames,changeGame} from './gameSessions'
+import GameCard from './GameCard.jsx'
 export default function AppsLauncher({ open, onClose }) {
-  const [apps, setApps] = useState([]);
+  const {games,active}=useGames()
+ const [detail,inspect]=useState(null)
+ useEffect(()=>{if(!open)inspect(null);const hide=()=>onClose();window.addEventListener('cc-hide-library',hide);return()=>window.removeEventListener('cc-hide-library',hide)},[open,onClose])
+ const [apps, setApps] = useState([]);
   const [scannedAt, setScannedAt] = useState(0);
   const [extraDir,setExtraDir]=useState('');
   const [folders, setFolders] = useState([]);
@@ -148,7 +153,9 @@ export default function AppsLauncher({ open, onClose }) {
 
   const filtered = useMemo(() => {
     let list = apps;
-    if (activeFolder === STEAM_FOLDER_ID) {
+    if(activeFolder==='stars')list=list.filter(a=>games[a.id]?.star)
+    else if(activeFolder==='last')list=list.filter(a=>games[a.id]?.last)
+    else if (activeFolder === STEAM_FOLDER_ID) {
       list = list.filter((a) => a.source === 'steam');
     } else if (activeFolder===SHORTCUTS) {
       list=list.filter(a=>a.source==='shortcut');
@@ -159,8 +166,8 @@ export default function AppsLauncher({ open, onClose }) {
     }
     const q = searchKey(search);
     if(q)list=list.filter(a=>[a.name,...(a.aliases||[])].some(name=>searchKey(name).includes(q)));
-    return [...list].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-  }, [apps, folders, activeFolder, search]);
+    return [...list].sort((a,b)=>activeFolder==='last'?games[b.id].last-games[a.id].last:a.name.localeCompare(b.name,'ru'));
+  }, [apps, folders, activeFolder, search,games]);
 
   const steamCount = useMemo(() => apps.filter((a) => a.source === 'steam').length, [apps]);
 
@@ -250,6 +257,7 @@ export default function AppsLauncher({ open, onClose }) {
                   onClick={()=>setActiveFolder(SHORTCUTS)}
                   count={apps.filter(a=>a.source==='shortcut').length}
                 />
+                {[['stars','★ Избранное','star'],['last','Недавние','last']].map(([id,name,attr])=><FolderItem key={id} folder={{id,name}} active={activeFolder===id} onClick={()=>setActiveFolder(id)} count={apps.filter(a=>games[a.id]?.[attr]).length}/>)}
                 {folders.map((f) => (
                   <FolderItem
                     key={f.id}
@@ -305,12 +313,12 @@ export default function AppsLauncher({ open, onClose }) {
                   </div>
                 )}
                 {filtered.map((a) => (
+                  <div key={a.id} className="cc-tile">
                   <button
-                    key={a.id}
                     className="app-tile"
                     draggable
                     onDragStart={(e) => onTileDragStart(e, a)}
-                    onDoubleClick={() => launch(a)}
+
                     onClick={() => launch(a)}
                     onContextMenu={(e) => {
                       e.preventDefault();
@@ -350,6 +358,7 @@ export default function AppsLauncher({ open, onClose }) {
                     </div>
                     <div className="app-tile__name">{a.name}</div>
                   </button>
+                  <div className="cc-tile-tools"><button aria-label="Избранное" aria-pressed={!!games[a.id]?.star} onClick={()=>changeGame(a.id,{star:!games[a.id]?.star})}>{games[a.id]?.star?'★':'☆'}</button><button onClick={()=>inspect(a)}>{active?.id===a.id?'● Идёт сеанс':'Подробнее'}</button></div></div>
                 ))}
                 {!scanning && apps.length > 0 && filtered.length === 0 && (
                   <div className="apps-grid__empty">Ничего не найдено. Нажми «Найти игры», чтобы обновить список.</div>
@@ -357,6 +366,7 @@ export default function AppsLauncher({ open, onClose }) {
               </main>
             </div>
 
+            {detail&&<GameCard item={detail} launch={launch} close={()=>inspect(null)}/>}
             <footer className="apps-launcher__foot">
               В библиотеке · {apps.length}
               {scannedAt > 0 && ` · отсканировано ${new Date(scannedAt).toLocaleString()}`}

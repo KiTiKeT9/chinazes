@@ -221,6 +221,21 @@
   flex-wrap: wrap;
   gap: 12px;
 }
+.dash-empty {
+  display: grid;
+  place-content: center;
+  min-height: 146px;
+  border-radius: 20px;
+  border: 1px dashed #ebeaff4a;
+  background: #18172930;
+  color: #ebeaff80;
+  font-size: 25px;
+}
+.dash-empty.over {
+  border-color: var(--iris);
+  color: var(--iris);
+  background: #b9a7ee22;
+}
 .dash-cards article {
   flex: 1 1 184px;
   container-type: inline-size;

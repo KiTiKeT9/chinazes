@@ -1,3 +1,4 @@
+import {paneDrag} from './WorkspaceTools.jsx';
 import { SplitTools } from './SplitTools.jsx';
 import { HubIcon } from './HubPopover.jsx';
 import GuestLife from './GuestLife.jsx';
@@ -63,6 +64,7 @@ export default function ServicePane({
               {service.iconUrl ? <img src={service.iconUrl} alt="" /> : <BrandIcon id={service.icon} />}
             </span>
           )}
+          {split&&!focus&&<button className="pane-grip" title="Перетащи на другую панель" aria-label="Переставить панель" onPointerDown={e=>paneDrag(e,slot,dispatch)}>⠿</button>}
           <span className="pane__name">{service.name}</span>
           {split && (
             <>

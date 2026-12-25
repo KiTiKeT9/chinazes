@@ -48,7 +48,15 @@ module.exports = async ({ win, run, click, guest, check, capture, q, ids, vk, yt
   await click('.dash-top button:last-child');
   await click('[data-widget-toggle=weather]');
   await click('[data-widget-toggle=player]');
-  await click('[data-widget=clock] button:last-child');
+  await click('[data-widget=clock] [aria-label="Сдвинуть вправо"]');
+  const grid = '.dash-edit button:not([data-widget-toggle])';
+  await click(grid);
+  await exists('.dash-empty');
+  await run(
+    `(()=>{const dt=new DataTransfer();dt.setData('application/x-hub-card','clock');const slots=document.querySelectorAll('.dash-empty');slots[slots.length-1].dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}))})()`,
+  );
+  await check('Number(' + q('[data-widget=clock]') + '.style.gridRow)>1', true);
+  await click(grid);
   await click('.dash-top button:last-child');
   await check(q('.dash-cards article') + '.dataset.widget', 'note');
   await run(

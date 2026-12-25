@@ -15,7 +15,7 @@ const ICON_DIR     = () => path.join(app.getPath('userData'), 'app-icons');
 // -------------------- helpers --------------------
 function regQuery(keyPath) {
   return new Promise((resolve) => {
-    execFile('reg', ['query', keyPath, '/s', '/reg:64'], { maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => {
+    execFile('reg', ['query', keyPath, '/s', '/reg:64'], { maxBuffer: 32 * 1024 * 1024, windowsHide: true, timeout: 12000 }, (err, stdout) => {
       if (err && !stdout) return resolve('');
       resolve(stdout || '');
     });
@@ -418,10 +418,20 @@ async function saveFolders(arr) {
 }
 
 // -------------------- launch --------------------
-async function launchApp(item) {
+async function launchApp(item,started) {
   if (!item) return false;
   if (item.source === 'steam' && item.steamAppId) {
-    shell.openExternal(`steam://rungameid/${item.steamAppId}`);
+    if(!/^\d+$/.test(item.steamAppId))return false
+    await shell.openExternal(`steam://rungameid/${item.steamAppId}`);
+    started()
+    let seen=false, tries=0
+    const check=async()=>{
+      const running=/Running\s+REG_DWORD\s+0x1\b/i.test(await regQuery('HKCU\\Software\\Valve\\Steam\\Apps\\'+item.steamAppId))
+      if(!running&&seen){started('exit');return}
+      if(running)seen=true
+      if(seen||++tries<30)setTimeout(check,5000).unref()
+    }
+    setTimeout(check,5000).unref()
     return true;
   }
   if (!item.path) return false;
@@ -430,16 +440,19 @@ async function launchApp(item) {
   if (/\.(lnk|url)$/i.test(item.path)) {
     try{
       if(item.source==='shortcut'&&/\.url$/i.test(item.path)&&!await gameLink(item.path))return false;
-      return !(await shell.openPath(item.path));
+      const ok=!(await shell.openPath(item.path));if(ok)started();return ok
     }catch{return false}
   }
   // .exe / others -> spawn detached so we don't keep parenting it.
   try {
-    spawn(item.path, [], { detached: true, stdio: 'ignore', cwd: path.dirname(item.path) }).unref();
-    return true;
+    return await new Promise(resolve=>{
+      const child=spawn(item.path, [], { detached: true, stdio: 'ignore', cwd: path.dirname(item.path) })
+      child.once('spawn',()=>{started('start',true);child.unref();resolve(true)})
+      child.once('error',()=>resolve(false))
+      child.once('exit',()=>started('exit'))
+    })
   } catch {
-    shell.openPath(item.path);
-    return true;
+    return false;
   }
 }
 
@@ -515,7 +528,11 @@ function register(sources) {
   ipcMain.handle('apps:launch', async (_e, id) => {
     const cache = await loadCache();
     const item = cache?.apps?.find((a) => a.id === id);
-    return launchApp(item);
+    const session = require('node:crypto').randomUUID();
+    return launchApp(item,(kind='start',automatic=false)=>{
+      const win=sources?.getMain?.()||(!_e.sender.isDestroyed()&&BrowserWindow.fromWebContents(_e.sender))
+      if(win&&!win.isDestroyed())win.webContents.send('center:event',{kind,id,session,name:item.name,steam:item.source==='steam',automatic})
+    });
   });
   ipcMain.handle('apps:folders:get', async () => loadFolders());
   ipcMain.handle('apps:folders:set', async (_e, arr) => { await saveFolders(arr); return true; });

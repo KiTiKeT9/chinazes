@@ -9,6 +9,7 @@ import { watchPlugins } from '../plugins.js';
 let tabSeq = 0;
 const nextTabId = () => `t${++tabSeq}`;
 
+import {useTabGroups,groupColors} from './WorkspaceTools.jsx';
 const TABS_KEY = (id) => `chinazes:tabs:${id}`;
 
 function loadTabs(service, mediaServiceId) {
@@ -25,7 +26,7 @@ function loadTabs(service, mediaServiceId) {
           initialUrl: t.url,
           url: t.url,
           title: t.title || service.name,
-          favicon: t.favicon || null,
+          favicon: t.favicon || null, group:groupColors.includes(t.group?.color)&&typeof t.group.name==='string'?t.group:null,
         }));
       if (tabs.length) {
         const activeIdx = Math.max(0, Math.min(raw.activeIndex ?? 0, tabs.length - 1));
@@ -60,7 +61,7 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   useEffect(() => {
     try {
       const payload = {
-        tabs: tabs.map((t) => ({ url: t.url, title: t.title, favicon: t.favicon })),
+        tabs: tabs.map((t) => ({ url: t.url, title: t.title, favicon: t.favicon,group:t.group })),
         activeIndex: tabs.findIndex((t) => t.id === activeId),
       };
       localStorage.setItem(TABS_KEY(mediaServiceId || service.id), JSON.stringify(payload));
@@ -85,8 +86,8 @@ export default function TabbedServiceView({ service, visible, registerRef, media
 
   useEffect(()=>{
     if(!registry)return;
-    function restore({url,title,index}){
-      const item={id:nextTabId(),initialUrl:url,url,title,favicon:null};
+    function restore({url,title,index,group}){
+      const item={id:nextTabId(),initialUrl:url,url,title,group,favicon:null};
       setTabs(old=>[...old.slice(0,index),item,...old.slice(index)]);setActiveId(item.id)
     }
     registry.current.set(mediaServiceId,{tabs,restore,activate:setActiveId});
@@ -98,8 +99,8 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   const closeTab = useCallback((id) => {
     const index=tabs.findIndex(t=>t.id===id);
     if(index<0||tabs.length<2)return;
-    const {url,title}=tabs[index];
-    if(/^https?:\/\//i.test(url))rememberClosed?.({url,title,index,slot:mediaServiceId});
+    const {url,title,group}=tabs[index];
+    if(/^https?:\/\//i.test(url))rememberClosed?.({url,title,group,index,slot:mediaServiceId});
     setTabs((arr) => {
       const idx = arr.findIndex((t) => t.id === id);
       if (idx === -1 || arr.length === 1) return arr;
@@ -117,6 +118,7 @@ export default function TabbedServiceView({ service, visible, registerRef, media
     setTabs((arr) => arr.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   }, []);
 
+  const grouping=useTabGroups({tabs,patch:patchTab,select:setActiveId})
   // Attach events to each webview when it mounts.
   const subscriptions = useRef(new Map());
   const setupWebview = useCallback((id, wv) => {
@@ -162,6 +164,7 @@ export default function TabbedServiceView({ service, visible, registerRef, media
     };
     const onNavigate = (e) => {if(e.isMainFrame!==false && /^https?:\/\//i.test(e.url))patchTab(id, { url: e.url });};
 
+    const activate=()=>setActiveId(id);wv.addEventListener('cc-activate',activate);
     wv.addEventListener('did-start-loading', onStart);
     wv.addEventListener('did-stop-loading', onStop);
     wv.addEventListener('ipc-message', onIpc);
@@ -173,7 +176,7 @@ export default function TabbedServiceView({ service, visible, registerRef, media
     subscriptions.current.set(id, () => {
       clearMedia();
       unwatch();
-      wv.removeEventListener('did-start-loading', onStart);
+      wv.removeEventListener('cc-activate',activate);wv.removeEventListener('did-start-loading', onStart);
       wv.removeEventListener('did-stop-loading', onStop);
       wv.removeEventListener('ipc-message', onIpc);
       wv.removeEventListener('page-title-updated', onTitle);
@@ -230,6 +233,7 @@ export default function TabbedServiceView({ service, visible, registerRef, media
         {service.iconUrl?<img src={service.iconUrl} alt=""/>:<BrandIcon id={service.icon}/>}
         <b>{service.name}</b>
       </div>
+      {grouping.modal}
       <div className="tabs">
         <AnimatePresence initial={false}>
           {tabs.map((t) => (
@@ -239,10 +243,11 @@ export default function TabbedServiceView({ service, visible, registerRef, media
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9 }}
               className={`tab-chip ${t.id === activeId ? 'tab-chip--active' : ''}`}
-              onClick={() => setActiveId(t.id)}
+              onContextMenu={ev=>{ev.preventDefault();grouping.edit(t)}} onClick={() => setActiveId(t.id)}
               style={{ '--accent': service.accent }}
               title={t.url}
             >
+              {t.group&&<span className="group-label" style={{color:t.group.color}} onClick={e=>{e.stopPropagation();grouping.edit(t)}}>{t.group.name}</span>}
               {t.favicon
                 ? <img src={t.favicon} alt="" className="tab-chip__fav" />
                 : <span className="tab-chip__fav tab-chip__fav--placeholder" />}

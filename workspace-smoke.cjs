@@ -8,12 +8,23 @@ const root = process.argv.includes('--packaged')
 const asset = name => path.join(root, name);
 const assert = require('node:assert/strict');
 const wait = require('node:timers/promises').setTimeout;
+if (process.argv.includes('--notes')) {
+  require('electron').protocol.registerSchemesAsPrivileged([
+    { scheme: 'chinazes-note', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true } },
+  ]);
+}
 app.setPath('userData', require('node:fs').mkdtempSync(path.join(app.getPath('temp'), 'workspace-test-')));
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP m.vk.com 127.0.0.1');
 app.commandLine.appendSwitch('no-proxy-server');
 app
   .whenReady()
   .then(async () => {
+    if(process.argv.includes('--notes')){
+      require(asset('src/main/center.js'))(()=>win);
+      const notes=require(asset('src/main/notes.js'))
+      notes.init()
+      notes.register()
+    }
     const server = require('node:http').createServer((req, res) => {
       if(req.url==='/wallpaper.png'){
         res.setHeader('Content-Type','image/png');
@@ -72,6 +83,7 @@ app
         preload: asset('src/main/preload.js'),
       },
     });
+    if(process.argv.includes('--center'))require(asset('src/main/center.js'))(()=>win);
     const chez = testContext && require(asset('src/main/chez-desktop.js')).installChez(() => win);
     const run = (script) => win.webContents.executeJavaScript(script);
     const capture = async (name) => {
@@ -108,6 +120,9 @@ app
     const base = 'http://m.vk.com:' + server.address().port;
     const local = base.replace('m.vk.com', '127.0.0.1');
     await win.loadFile(asset('dist/index.html'));
+    if (process.argv.includes('--center')) {
+      await require('./center-scenarios.cjs').firstLaunch({ win, run, click, check, capture, q: query, asset });
+    }
     if (process.argv.includes('--lolka-live')) {
       await check(query('[data-service="lolka"]') + '?.textContent.includes("Lolka")', true, 6000);
       await wait(3500); // Finish the startup animation before inspecting the picker.
@@ -115,6 +130,7 @@ app
       await check(query('[data-service="lolka"]') + '.getAttribute("aria-pressed")', 'true');
       await capture('lolka-picker');
       await click('.pick-save');
+      await click('[aria-label="Закрыть управление"]');
       await check(query('[aria-label="Lolka"]') + ' != null', true, 6000);
       await click('[aria-label="Lolka"]');
       const view = '[data-slot="lolka"] webview';
@@ -353,4 +369,4 @@ app
     console.error(error);
     app.exit(1);
   });
-setTimeout(() => app.exit(2), process.argv.includes('--personal') ? 85000 : 50000);
+setTimeout(() => app.exit(2), process.argv.includes('--personal') || process.argv.includes('--center') || process.argv.includes('--notes') ? 95000 : 50000);

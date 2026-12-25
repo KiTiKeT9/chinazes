@@ -1,0 +1,220 @@
+const { app, dialog, ipcMain } = require('electron');
+const wait = require('node:timers/promises').setTimeout;
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+module.exports = async ({ win, run, click, guest, check, capture, q, ids, vk, yt, asset, requests }) => {
+  const field = async (sel, value) => {
+    await run(
+      '(()=>{const e=' +
+        q(sel) +
+        ';Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),"value").set.call(e,' +
+        JSON.stringify(value) +
+        ');e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));})()',
+    );
+    await wait(100);
+  };
+  const close = () => click('button[aria-label="Закрыть управление"]'),
+    menu = () => click('.cc-open');
+  const page = (k) => click('[data-section=' + k + ']');
+  const has = (s, v = true) => check('!!' + q(s), v, 4600);
+  const shot = async (k) => {
+    await wait(200);
+    await capture('next-' + k);
+  };
+  const content = (s) => q(s) + '?.textContent';
+  const note = 'local fixture 42';
+  const filePath = path.join(app.getPath('userData'), 'testing.chz');
+  const { unseal } = require(asset('src/main/archive.js'));
+  const testApps = [{ id: 'test', name: 'Lumina', source: 'manual' }];
+  ipcMain.handle('apps:list', () => ({ apps: testApps }));
+  ipcMain.handle('apps:folders:get', () => []);
+  ipcMain.handle('apps:launch', (_, id) => {
+    assert.equal(id, 'test');
+    win.webContents.send('center:event', {
+      kind: 'start',
+      id,
+      name: 'Lumina',
+      steam: false,
+      automatic: false,
+    });
+    return true;
+  });
+  dialog.showSaveDialog = async () => ({ filePath });
+  dialog.showOpenDialog = async () => ({ filePaths: [filePath] });
+  await guest(vk, 'document.querySelector("textarea").value="draft"');
+  await click('[aria-label=YouTube]', true);
+  await wait(950);
+  const before = await run(ids);
+  await menu();
+  await has('.cc-shell');
+  await click('.cc-intro button');
+  await shot('desk');
+  await page('style');
+  await click('.cc-gallery button:nth-child(3)');
+  await check(q('.app') + '.dataset.scene', 'dawn');
+  await shot('style');
+  await page('system');
+  await has('.cc-truncate');
+  await click('.cc-chips button:last-child');
+  await check(q('.app') + '.dataset.power', 'eco');
+  await shot('system');
+  await page('events');
+  await field('[aria-label="Текст напоминания"]', 'Обсудить новую версию');
+  await field('[aria-label="Дата и время"]', '2030-03-05T14:30');
+  await click('.cc-plan button');
+  await has('[aria-label="Удалить напоминание"]');
+  await run(
+    'window.dispatchEvent(new CustomEvent("chinazes-notification",{detail:{serviceId:"vk",serviceName:"VK",payload:{title:"Команда проекта",body:"Встречаемся завтра в 14:30"}}}))',
+  );
+  await wait(2000);
+  await shot('events');
+  await page('backup');
+  const store = (op) =>
+    run(
+      'new Promise((resolve,reject)=>{const r=indexedDB.open("chinazes-assistants");r.onsuccess=()=>{const tx=r.result.transaction(["chats","profiles"],"readwrite");const chats=tx.objectStore("chats");const profiles=tx.objectStore("profiles");tx.onabort=()=>reject(tx.error);' +
+        op +
+        '}})',
+    );
+  await store(
+    'chats.put({messages:[{role:"user",content:"History sample"}],revision:1},["chez",""]);tx.oncomplete=()=>resolve(true)',
+  );
+  await run('window.chinazes.notes.add({text:' + JSON.stringify(note) + '})');
+  const enter = async () => field('[aria-label="Пароль копии"]', 'demo-chinazes-passphrase');
+  await enter();
+  await field('[aria-label="Повтор пароля"]', 'demo-chinazes-passphrase');
+  await click('.cc-form .cc-primary');
+  await check(content('[role=status]'), 'Зашифрованная копия сохранена.', 6000);
+  assert.ok(fs.existsSync(filePath));
+  assert.ok(!fs.readFileSync(filePath).includes(note));
+  const { data } = await unseal(fs.readFileSync(filePath), 'demo-chinazes-passphrase');
+  assert.equal(data.hub.power, 'eco');
+  assert.equal(data.hub.resume, true);
+  assert.ok(
+    data.chats.some(([key, row]) => key[0] === 'chez' && row.messages?.[0]?.content === 'History sample'),
+  );
+  await shot('vault');
+  await click('.cc-chips button:nth-child(2)');
+  await enter();
+  await click('.cc-form .cc-primary');
+  await check(content('.cc-form .cc-primary'), 'Применить выбранные данные', 6000);
+  await click('.cc-form .cc-primary');
+  await check(content('.cc-form [role=status]') + '?.includes("Готово")', true, 4600);
+  assert.equal((await run('window.chinazes.notes.list()')).length, 1);
+  const restored = await store(
+    'const all=profiles.getAll();all.onsuccess=()=>{const copy=all.result.find(p=>p.name.endsWith("· копия"));if(!copy)return resolve(null);const entry=chats.get([copy.id,""]);entry.onsuccess=()=>resolve([copy.launch,entry.result?.messages?.[0]?.content])}',
+  );
+  assert.deepEqual(restored, [false, 'History sample']);
+  console.log('PASS metrics, session preference, themes, reminders, archive export and import');
+  await close();
+  await run(q('.tab-chip') + '.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true}))');
+  await field('[aria-label="Имя группы"]', 'Проект');
+  await run(q('.group-edit') + '.requestSubmit()');
+  await check(content('.group-label'), 'Проект');
+  const rect = (s) => run(q(s) + '.getBoundingClientRect().toJSON()');
+  const a = await rect('.pane-grip'),
+    b = await rect('[data-cell="1"]');
+  for (const [type, r] of [
+    ['mouseMove', a],
+    ['mouseDown', a],
+    ['mouseMove', b],
+    ['mouseUp', b],
+  ]) {
+    win.webContents.sendInputEvent({
+      type,
+      button: 'left',
+      clickCount: 1,
+      modifiers: type === 'mouseUp' ? [] : ['leftButtonDown'],
+      x: Math.round(r.x + r.width / 2),
+      y: Math.round(r.y + r.height / 2),
+    });
+    await wait(100);
+  }
+  await check(q('[data-cell="0"]') + '.dataset.slot', 'youtube');
+  await check(ids, before);
+  assert.equal(await guest(vk, 'document.querySelector("textarea").value'), 'draft');
+  await click('[data-cell="1"] .pane-focus');
+  await check(q('[data-cell="1"] .pane-focus') + '.getAttribute("aria-pressed")', 'true');
+  await win.loadFile(asset('dist/index.html'));
+  await wait(4000);
+  await check(q('[data-cell="0"]') + '.dataset.slot', 'youtube');
+  await has(vk);
+  await check(q('[data-cell="1"] .pane-focus') + '?.getAttribute("aria-pressed")', 'true');
+  await click('[data-cell="1"] .pane-focus');
+  await check(content('.group-label'), 'Проект');
+  console.log('PASS real drag without reload, resume on restart and persisted tab groups');
+  await run(
+    'new Promise(resolve=>{const r=indexedDB.open("chinazes-assistants");r.onsuccess=()=>{const tx=r.result.transaction("profiles","readwrite");const s=tx.objectStore("profiles");const req=s.get("chez");req.onsuccess=()=>{for(const id of ["chez","code"])s.put({...req.result,id,name:id==="chez"?"Чез":"Кодер",specialty:id==="code"?"code":"",provider:"ollama",model:"test-only",skills:{search:true}})};tx.oncomplete=()=>resolve(true)}})',
+  );
+  await menu();
+  await page('lab');
+  await wait(350);
+  await field('[aria-label="Задание"]', 'Проверь пример кода');
+  await shot('lab');
+  await click('fieldset button.cc-primary');
+  await check('document.querySelectorAll(".cc-main pre").length', 2);
+  assert.equal(requests.length, 2);
+  assert.ok(requests[1].messages[1].content.includes('Результат 1'));
+  await guest(
+    yt,
+    'document.body.insertAdjacentHTML("beforeend","<ytd-transcript-segment-renderer><div class=segment-text>Тестовое видео</div></ytd-transcript-segment-renderer>")',
+  );
+  await click('.cc-chips button:nth-child(2)');
+  await click('fieldset .cc-line button');
+  await check(q('[aria-label="Данные"]') + '.value', 'Тестовое видео');
+  await page('desk');
+  await click('.cc-shortcuts button:last-child');
+  await has('.cc-tile');
+  await click('.cc-tile-tools button');
+  await click('.cc-tile-tools button:last-child');
+  await click('.cc-game input');
+  await shot('game');
+  await click('.cc-game .cc-primary');
+  await check(q('.app') + '.dataset.power', 'game');
+  await click('.cc-game .cc-primary');
+  await check(q('.app') + '.dataset.power', 'eco');
+  console.log('PASS team handoff, subtitle preview, favorites, automatic game mode and recovery');
+};
+
+module.exports.firstLaunch = async ({ win, run, click, check, capture, q, asset }) => {
+  const count = (selector) => 'document.querySelectorAll(' + JSON.stringify(selector) + ').length';
+  await check(count('.service-picker'), 1, 6000);
+  await wait(3500);
+  await check(count('.cc-shell'), 0);
+  await check(q('.pick-save') + '.disabled', true);
+  for (const id of ['vk', 'youtube', 'spotify']) await click('.pick-grid [data-service="' + id + '"]');
+
+  // A failed save must leave the picker active so the user can retry.
+  await run(`(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key !== 'chinazes:hidden-services') return save.call(this, key, value);
+      Storage.prototype.setItem = save;
+      throw new DOMException('Test', 'QuotaExceededError');
+    };
+  })()`);
+  await click('.pick-save');
+  await check(count('.service-picker [role=alert]'), 1);
+  await check(count('.cc-shell'), 0);
+  await click('.pick-save');
+  await check(count('.service-picker'), 0);
+  await check(count('.launch-screen__card'), 3);
+  await check(count('.cc-shell [data-section=desk][aria-pressed=true]'), 1);
+  await check(q('.cc-main header h2') + '.textContent', 'Сеанс и окна');
+  await check(q('.cc-intro button') + '.getAttribute("aria-pressed")', 'false');
+  await capture('first-center');
+  await click('[aria-label="Закрыть управление"]');
+  await check(count('.cc-shell'), 0);
+  await click('.launch-manage');
+  await click('.pick-grid [data-service="spotify"]');
+  await click('.pick-save');
+  await check(count('.launch-screen__card'), 2);
+  await check(count('.cc-shell'), 0);
+  await win.loadFile(asset('dist/index.html'));
+  await check(count('.launch-screen__card'), 2, 7000);
+  await check(count('.service-picker, .cc-shell'), 0);
+  await click('.cc-open');
+  await check(count('.cc-shell'), 1);
+  await click('[aria-label="Закрыть управление"]');
+  console.log('PASS first selection, save retry, home, edit and restart without reopening, manual access');
+};

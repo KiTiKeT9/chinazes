@@ -3,9 +3,10 @@ import dusk from '../backgrounds/dusk.png';
 import polar from '../backgrounds/polar.png';
 import dawn from '../backgrounds/dawn.png';
 import Snowfall from './Snowfall.jsx';
+import { useDesktopWallpaper, DesktopWallpaper } from './DesktopWallpaper.jsx';
 import { snowActive } from './snow.mjs';
 
-const scenes = [
+export const scenes = [
   { id: 'dusk', label: 'Сумерки', url: dusk },
   { id: 'polar', label: 'Сияние', url: polar },
   { id: 'dawn', label: 'Рассвет', url: dawn },
@@ -16,6 +17,7 @@ const snowModes = { auto: 'По сезону', on: 'Всегда', off: 'Вык�
 const defaults = {
   glass: true,
   scene: 'dusk',
+  desktopSync: false,
   shade: 14,
   opacity: 48,
   blur: 0,
@@ -33,8 +35,9 @@ function readAppearance() {
       Number.isFinite(saved[k]) ? Math.min(max, Math.max(min, saved[k])) : defaults[k];
     return {
       glass: saved.glass !== false,
+      desktopSync: saved.desktopSync === true,
       scene:
-        scenes.some((s) => s.id === saved.scene) || ['custom', 'movie'].includes(saved.scene)
+        scenes.some((s) => s.id === saved.scene) || ['custom', 'movie', 'desktop'].includes(saved.scene)
           ? saved.scene
           : defaults.scene,
       shade: value('shade', 85),
@@ -50,8 +53,8 @@ function readAppearance() {
   }
 }
 
-// One picture and one video. Never put a file path or binary payload in preferences.
-async function wallpaperStore(action, image, slot = 'custom') {
+// User image, video and independent desktop snapshot. Never put a file path or binary payload in preferences.
+export async function wallpaperStore(action, image, slot = 'custom') {
   const db = await new Promise((resolve, reject) => {
     const req = indexedDB.open('chinazes-wallpaper', 1);
     req.onupgradeneeded = () => req.result.createObjectStore('images');
@@ -76,10 +79,13 @@ async function wallpaperStore(action, image, slot = 'custom') {
   }
 }
 
-async function decodeWallpaper(file) {
-  if (!['image/png', 'image/jpeg', 'image/webp', 'image/avif'].includes(file.type))
+async function decodeWallpaper(file, desktop = false) {
+  if (
+    !['image/png', 'image/jpeg', 'image/webp', 'image/avif'].includes(file.type) &&
+    !(desktop && ['image/bmp', 'image/gif'].includes(file.type))
+  )
     throw Error('Выбери изображение PNG, JPG, AVIF или WebP.');
-  if (file.size > 24 * 1024 * 1024) throw Error('Размер изображения не должен превышать 24 МБ.');
+  if (!desktop && file.size > 24 * 1024 * 1024) throw Error('Размер изображения не должен превышать 24 МБ.');
   const img = await createImageBitmap(file).catch(() => null);
   if (!img) throw Error('Не удалось прочитать изображение. Выбери другое.');
   try {
@@ -128,7 +134,7 @@ async function validateVideo(file) {
 
 export function SceneArt({ appearance, active }) {
   const ref = useRef(null);
-  const url = appearance.scene.id === 'movie' ? appearance.movie : '';
+  const url = appearance.scene.id === 'movie' ? appearance.movie : appearance.scene.video || '';
   useEffect(() => {
     const video = ref.current;
     if (!video) return;
@@ -297,12 +303,21 @@ export function useAppearance() {
       setBusy(false);
     }
   }
+  const desktop = useDesktopWallpaper({
+    prefs,
+    update,
+    busy,
+    store: wallpaperStore,
+    decode: decodeWallpaper,
+    validate: validateVideo,
+  });
   const scene =
-    prefs.scene === 'movie' && movie
+    desktop.scene ||
+    (prefs.scene === 'movie' && movie
       ? { id: 'movie', url: '', label: 'Видеофон' }
       : prefs.scene === 'custom' && custom
         ? { id: 'custom', url: custom, label: 'Мой фон' }
-        : scenes.find((s) => s.id === prefs.scene) || scenes[0];
+        : scenes.find((s) => s.id === prefs.scene) || scenes[0]);
   const style = {
     '--scene-image': scene.url ? 'url("' + scene.url + '")' : 'none',
     '--shade': prefs.shade / 100,
@@ -315,6 +330,7 @@ export function useAppearance() {
     prefs,
     update,
     style,
+    desktop,
     scene,
     snow,
     custom,
@@ -390,6 +406,7 @@ export default function Appearance({ appearance }) {
               </button>
             )}
           </div>
+          <DesktopWallpaper appearance={appearance} />
           <input
             ref={input}
             type="file"
@@ -491,7 +508,7 @@ export default function Appearance({ appearance }) {
           {error && <div role="alert">{error}</div>}
           <div className="look-row snow-settings">
             <div>
-              <h3>Снег</h3>
+              <h3>Эффект фона</h3>
               {prefs.snow === 'auto' && <small>С 1 декабря по 14 января</small>}
             </div>
             <div className="look-mode" role="group" aria-label="Снег">
@@ -500,7 +517,10 @@ export default function Appearance({ appearance }) {
                   key={id}
                   data-snow={id}
                   aria-pressed={prefs.snow === id}
-                  onClick={() => update({ snow: id })}
+                  onClick={() => {
+                    appearance.resetEffect?.(id);
+                    update({ snow: id });
+                  }}
                 >
                   {label}
                 </button>
@@ -509,14 +529,14 @@ export default function Appearance({ appearance }) {
           </div>
           <div className="look-preview" aria-label="Предпросмотр оформления">
             <SceneArt appearance={appearance} active={!search} />
-            {appearance.snow && <Snowfall density={prefs.snowDensity} />}
+            {appearance.snow && <Snowfall effect={appearance.fx} density={prefs.snowDensity} />}
             <div className="look-sample">
               <span>✦</span>
               <b>{scene.label}</b>
             </div>
           </div>
           {[
-            ...(prefs.snow !== 'off' ? [['snowDensity', 'Густота снега', 10, 100]] : []),
+            ...(prefs.snow !== 'off' ? [['snowDensity', 'Густота эффекта', 10, 100]] : []),
             ['shade', 'Затемнение фона', 0, 85],
             ['blur', 'Размытие фона', 0, 28],
             ['opacity', 'Плотность панелей', 28, 95],

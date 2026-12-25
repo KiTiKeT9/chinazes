@@ -166,7 +166,7 @@ export default function NotificationsBell({ onOpenService, services }) {
       {open && (
         <div className="notif-popup">
           <div className="notif-popup__head">
-            <span className="notif-popup__title">Уведомления</span>
+            <button className="notif-popup__title cc-link" title="Центр активности" onClick={()=>{setOpen(false);window.dispatchEvent(new CustomEvent('cc-open',{detail:{section:'events'}}))}}>Активность ↗</button>
             <button
               className="hub-choice alert-config"
               aria-pressed={settings}

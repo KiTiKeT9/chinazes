@@ -42,6 +42,9 @@ app.whenReady().then(async () => {
   await capture('chinazes-first');
   await click('.pick-save');
   await wait(1000);
+  assert.equal(await count('.cc-shell [data-section="desk"][aria-pressed="true"]'),1);
+  await click('[aria-label="Закрыть управление"]');
+  await wait(150);
   await capture('chinazes-selected');
   await load();
   assert.equal(await count('.service-picker'),0);

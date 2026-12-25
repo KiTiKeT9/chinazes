@@ -1,0 +1,104 @@
+.desk-wall {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  text-align: left;
+  background: #efeeff08;
+  border: 1px solid #eeebff21;
+  border-radius: 17px;
+  padding: 15px 16px;
+  color: #f6f5ff;
+  font-size: 13px;
+}
+.desk-wall-top,
+.desk-actions,
+.desk-wall label,
+.desk-symbol {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.desk-wall-top strong {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 3px;
+}
+.desk-wall .desk-symbol {
+  flex: none;
+  justify-content: center;
+  width: 43px;
+  height: 43px;
+  background: color-mix(in srgb, var(--iris, #c8baff) 12%, transparent);
+  color: var(--iris, #c8baff);
+  border-radius: 13px;
+}
+.desk-wall small {
+  display: block;
+  color: #c5c3d7;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.desk-wall small[role='alert'] {
+  color: #ffaca1;
+}
+.desk-actions {
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.desk-wall .desk-actions button,
+.desk-wall .desk-actions select,
+.desk-wall-top .desk-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #edefff0b;
+  border: 1px solid #f0eaff24;
+  font: inherit;
+  font-size: 12.5px;
+  padding: 8px 13px;
+  min-height: 35px;
+  border-radius: 11px;
+}
+.desk-wall .desk-actions button[aria-pressed='true'] {
+  color: var(--iris, #d2b8ff);
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.desk-wall label {
+  justify-content: space-between;
+  cursor: pointer;
+}
+.desk-wall label input {
+  accent-color: var(--iris, #c8baff);
+}
+.desk-wall .desk-wall-top .desk-thumb {
+  padding: 0;
+  display: flex;
+  overflow: hidden;
+  width: 76px;
+  flex: none;
+  min-height: 0;
+  height: 48px;
+  border: 1px solid #ffffff42;
+  border-radius: 10px;
+}
+.desk-thumb img,
+.desk-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.desk-wall-top .desk-remove {
+  margin-left: auto;
+  font-size: 17px;
+  padding: 3px 10px;
+}
+.desk-wall button:hover:enabled {
+  background: #ffffff19;
+}
+.desk-wall button:disabled {
+  opacity: 0.55;
+}
+.look .desk-wall {
+  margin-block: 13px;
+}

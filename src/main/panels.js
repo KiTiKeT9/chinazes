@@ -6,7 +6,7 @@ const path = require('node:path');
 module.exports = function installPanels(getMain, show = true) {
   const windows = new Map();
   const trusted = (e) => e.sender === getMain()?.webContents && e.senderFrame === e.sender.mainFrame;
-  ipcMain.handle('panel:open', async (event, { slot, source, before }) => {
+  ipcMain.handle('panel:open', async (event, { slot, source, before, index }) => {
     if (!trusted(event) || typeof slot !== 'string' || !/^[\w.@:-]{1,160}$/.test(slot)) return false;
     const guest = webContents.fromId(source);
     if (!guest || guest.hostWebContents !== event.sender || guest.getType() !== 'webview') return false;
@@ -40,7 +40,7 @@ module.exports = function installPanels(getMain, show = true) {
     panel.on('closed', () => {
       owner.removeListener('closed', destroy);
       windows.delete(slot);
-      if (ready && !owner.isDestroyed()) owner.webContents.send('panel:returned', { slot, before });
+      if (ready && !owner.isDestroyed()) owner.webContents.send('panel:returned', { slot, before, index });
     });
     try {
       if (process.env.NODE_ENV === 'development')
@@ -58,6 +58,14 @@ module.exports = function installPanels(getMain, show = true) {
       destroy();
       return false;
     }
+  });
+  ipcMain.handle('panel:float', (event, value) => {
+    const panel = [...windows.values()].find((w) => !w.isDestroyed() && w.webContents === event.sender);
+    if (!panel || event.senderFrame !== event.sender.mainFrame) return false;
+    const pinned = value?.pinned === true;
+    panel.setOpacity(Math.max(0.45, Math.min(1, Number(value?.opacity) || 1)));
+    if (panel.isAlwaysOnTop() !== pinned) panel.setAlwaysOnTop(pinned, 'floating');
+    return { pinned: panel.isAlwaysOnTop(), opacity: panel.getOpacity() };
   });
   ipcMain.on('panel:focus', (event, slot) => {
     if (trusted(event)) {

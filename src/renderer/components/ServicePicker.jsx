@@ -40,7 +40,8 @@ export default function ServicePicker({ services, initial, onSave, onCancel }) {
         </div>
         <footer>
           {error ? <p role="alert">Не удалось сохранить выбор. Попробуй ещё раз.</p> :
-            <p>Изменить набор можно в разделе «Настройки → Приложения».</p>}
+            <p>{onCancel ? 'Изменить набор можно в разделе «Настройки → Приложения».' :
+              'Дальше откроется «Управление». Там можно выбрать тему и настроить рабочее пространство.'}</p>}
           {onCancel && <button type="button" onClick={onCancel}>Отмена</button>}
           <button className="pick-save" type="button" disabled={!picked.size}
             onClick={()=>setError(!onSave(picked))}>{onCancel ? 'Сохранить' : 'Продолжить'} <span aria-hidden="true">→</span></button>

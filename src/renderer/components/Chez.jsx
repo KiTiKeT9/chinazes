@@ -51,7 +51,10 @@ export default function Chez({ speaking, busy, listening, desktop, character, pr
   );
   const [failed, setFailed] = useState(false);
   const [reaction, setReaction] = useState(null);
+  const [mood,feel]=useState(0)
+  useEffect(()=>{let timer;const change=e=>{feel(e.detail);clearTimeout(timer);timer=setTimeout(()=>feel(0),8000)};window.addEventListener('cc-mood',change);return()=>{clearTimeout(timer);window.removeEventListener('cc-mood',change)}},[])
   const canvas = useAvatar(three, {
+    mood,
     character,
     speaking,
     busy,
@@ -66,7 +69,7 @@ export default function Chez({ speaking, busy, listening, desktop, character, pr
     localStorage.setItem(modelKey(profileId), three ? 'yes' : 'no');
   }, [three, profileId]);
   return (
-    <section className="chez">
+    <section className="chez" data-mood={mood}>
       {three ? (
         <canvas
           ref={canvas}

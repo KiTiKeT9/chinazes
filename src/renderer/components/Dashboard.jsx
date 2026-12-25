@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
+import { widgetGrid } from './widgetGrid.mjs';
 import { read } from '../hub.js';
 import { serviceOf } from '../panes.js';
 import { BrandIcon } from './Icons.jsx';
@@ -309,19 +310,51 @@ export default function Dashboard({ services, visit, search, features }) {
       ? [...new Set(stored.filter((k) => Object.hasOwn(names, k)))]
       : ['clock', 'note', 'recent'];
   });
+  const [sizes, resize] = useState(() => read('chinazes:widget-size', {}));
+  const board = useRef(null);
+  const [pixels, measure] = useState(800);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
+    observer.observe(board.current);
+    return () => observer.disconnect();
+  }, []);
+  function store(next) {
+    resize(next);
+    save('chinazes:widget-size', next);
+  }
+  function size(id, props) {
+    store({ ...sizes, [id]: { ...sizes[id], ...props } });
+  }
+  const free = sizes.grid === true;
   const shown = items.filter((id) => id !== 'note' || features.notes);
+  const { layout, columns, empty } = widgetGrid(shown, sizes, pixels);
+  function position(source, cell, target) {
+    if (!layout[source] || source === target) return;
+    const next = { ...sizes };
+    for (const id of shown) next[id] = { ...sizes[id], cell: layout[id] };
+    next[source].cell = cell;
+    if (target) next[target].cell = layout[source];
+    // Give the dragged widget priority, and let the layout resolve size conflicts.
+    const result = widgetGrid([source, ...shown.filter((k) => k !== source)], next, pixels);
+    for (const id of shown) next[id].cell = result.layout[id];
+    store(next);
+  }
   function apply(next) {
     set(next);
     save(key, next);
   }
   function move(source, target) {
     if (!items.includes(source) || !items.includes(target) || source === target) return;
+    if (free) {
+      position(source, layout[target], target);
+      return;
+    }
     const next = items.filter((a) => a !== source);
     next.splice(items.indexOf(target), 0, source);
     apply(next);
   }
   return (
-    <section className="dashboard">
+    <section ref={board} className="dashboard">
       <div className="dash-row dash-top">
         <button onClick={search}>
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2">
@@ -348,17 +381,73 @@ export default function Dashboard({ services, visit, search, features }) {
                 {shown.includes(id) ? '✓' : '+'} {label}
               </button>
             ))}
-          <small>Перетаскивай карточки или меняй их порядок стрелками.</small>
+          <button aria-pressed={free} onClick={() => store({ ...sizes, grid: !free })}>
+            Свободная сетка
+          </button>
+          {free && <button onClick={() => store({ grid: true })}>Сбросить сетку</button>}
+          <small>
+            {free
+              ? 'Перетащи карточку в свободную ячейку или на другую карточку.'
+              : 'Перетаскивай карточки или меняй их порядок стрелками.'}
+          </small>
         </div>
       )}
       {shown.length > 0 && (
-        <div className="dash-cards">
+        <div
+          className="dash-cards"
+          style={
+            free
+              ? {
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(' + columns + ',minmax(0,1fr))',
+                  gridAutoRows: 'minmax(144px,auto)',
+                }
+              : undefined
+          }
+        >
+          {free &&
+            edit &&
+            empty.map((cell) => (
+              <div
+                key={cell.row + '-' + cell.col}
+                className="dash-empty"
+                style={{ gridRow: cell.row + 1, gridColumn: cell.col + 1 }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.classList.add('over');
+                }}
+                onDragLeave={(e) => e.currentTarget.classList.remove('over')}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.classList.remove('over');
+                  position(e.dataTransfer.getData('application/x-hub-card'), cell);
+                }}
+              >
+                ＋
+              </div>
+            ))}
           {shown.map((id, i) => {
             const Widget = widgets[id];
+            const { row, col, span } = layout[id];
             return (
               <article
                 key={id}
                 data-widget={id}
+                style={
+                  free
+                    ? {
+                        gridRow: row + 1,
+                        gridColumn: col + 1 + ' / span ' + span,
+                        minHeight: sizes[id]?.tall ? 224 : undefined,
+                        maxWidth: '100%',
+                        margin: 0,
+                      }
+                    : {
+                        flexBasis: { 2: '380px', 3: '100%' }[sizes[id]?.width],
+                        minHeight: sizes[id]?.tall ? 224 : undefined,
+                        marginLeft: sizes[id]?.indent ? '10%' : undefined,
+                      }
+                }
                 draggable={edit}
                 onDragStart={(e) => e.dataTransfer.setData('application/x-hub-card', id)}
                 onDragOver={(e) => {
@@ -374,6 +463,33 @@ export default function Dashboard({ services, visit, search, features }) {
                 {edit ? (
                   <>
                     <b>{names[id]}</b>
+                    <div className="cc-size">
+                      <select
+                        aria-label="Ширина карточки"
+                        value={sizes[id]?.width || 1}
+                        onChange={(e) => size(id, { width: Number(e.target.value) })}
+                      >
+                        <option value={1}>Обычная</option>
+                        <option value={2}>Широкая</option>
+                        <option value={3}>На весь ряд</option>
+                      </select>
+                      <button
+                        title="Изменить высоту"
+                        aria-pressed={!!sizes[id]?.tall}
+                        onClick={() => size(id, { tall: !sizes[id]?.tall })}
+                      >
+                        ↕
+                      </button>
+                      {!free && (
+                        <button
+                          title="Отступ слева"
+                          aria-pressed={!!sizes[id]?.indent}
+                          onClick={() => size(id, { indent: !sizes[id]?.indent })}
+                        >
+                          ⇥
+                        </button>
+                      )}
+                    </div>
                     <div className="dash-row">
                       <button
                         aria-label="Сдвинуть влево"

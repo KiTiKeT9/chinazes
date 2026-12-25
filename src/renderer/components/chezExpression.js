@@ -7,6 +7,7 @@ const faceShader = `
 varying vec3 vFace;
 varying float vFacing;
 uniform vec3 expression;
+uniform float mood;
 
 float maskEdge(float d, float blur) {
   return 1.0-smoothstep(-blur,blur,d);
@@ -26,7 +27,7 @@ vec3 eyelid(vec3 skin, vec2 pos, float side, float blink) {
 }
 vec3 lips(vec3 skin,vec2 pos,float jaw,float width) {
   vec2 p=pos-vec2(442.,227.);
-  p.y += .09*p.x;
+  p.y += .09*p.x + mood * 3.8 * min(1.,p.x*p.x/320.);
   // Soft falloff into the cheeks. Both mouth corners remain attached to the face.
   float fade=maskEdge(abs(p.x)-22.,4.)*maskEdge(abs(p.y-2.)-12.,4.);
   skin=mix(skin,vec3(.969,.657,.565),fade);
@@ -48,10 +49,12 @@ vec3 lips(vec3 skin,vec2 pos,float jaw,float width) {
 
 export function expressionFor(head) {
   const values = new T.Vector3(0, 0, 1);
+  const feeling={value:0};
   const blink = createBlink();
   const material = head.getObjectByName('Face').material;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.expression = { value: values };
+    shader.uniforms.mood=feeling;
     shader.vertexShader =
       'varying vec3 vFace;\nvarying float vFacing;\nuniform vec3 expression;\n' +
       shader.vertexShader.replace(
@@ -84,7 +87,8 @@ export function expressionFor(head) {
     `,
       );
   };
-  return (time, dt, sleepy=0) => {
+  return (time, dt, sleepy=0, mood=0) => {
+    feeling.value=T.MathUtils.damp(feeling.value,mood,6,dt);
     const [opening, width] = voiceShape();
     values.x = Math.max(sleepy,blink(time));
     values.y = T.MathUtils.damp(values.y, opening, opening > values.y ? 38 : 29, dt);

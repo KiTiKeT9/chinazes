@@ -12,7 +12,17 @@ contextBridge.exposeInMainWorld('chinazes', {
     ipcRenderer.on('appearance:picture',listener);
     return ()=>ipcRenderer.removeListener('appearance:picture',listener);
   },
+  center:{
+   desktopWallpaper: request=>ipcRenderer.invoke('center:wallpaper', request),
+   metrics:()=>ipcRenderer.invoke('center:metrics'),
+   backup:(data,pass)=>ipcRenderer.invoke('center:export',data,pass),
+   restore:pass=>ipcRenderer.invoke('center:import',pass),
+   merge:key=>ipcRenderer.invoke('center:merge',key),
+   forget:()=>ipcRenderer.invoke('center:forget'),
+   onEvent:callback=>{const fn=(_,data)=>callback(data);ipcRenderer.on('center:event',fn);return()=>ipcRenderer.removeListener('center:event',fn)}
+  },
   panels: {
+    float:value=>ipcRenderer.invoke('panel:float',value),
     open: data=>ipcRenderer.invoke('panel:open',data),
     focus: slot=>ipcRenderer.send('panel:focus',slot),
     notify: data=>ipcRenderer.send('panel:notify',data),

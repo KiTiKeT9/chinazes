@@ -71,6 +71,7 @@ function StopIcon() {
   );
 }
 
+import {assistantIntent,moodFor} from './labPolicy.mjs'
 export default function AIChatPanel(props) {
   return (
     <AssistantHost {...props}>
@@ -556,6 +557,16 @@ function Conversation({
       }
       return;
     }
+    if(!desktop&&!once&&!sources&&!images.length&&profile.id==='chez'){
+      const action=assistantIntent(text)
+      if(action){
+        if(action.mode==='launch'&&!profile.launch){setNotice('Включи запуск в профиле Чез.');return}
+        if(action.section==='events'&&!allowed(profile,'controls')){setNotice('Включи навык управления.');return}
+        mic.stop()
+        window.dispatchEvent(new CustomEvent('cc-open',{detail:action}))
+        return
+      }
+    }
     if (!once && !sources && (await work.prepare(text, images, undefined, spoken))) return;
     if (!once && !sources && !images.length && actionCandidate(text)) {
       if (!profile.launch && /^(?:чез[,\s]+)?(?:открой|запусти)\s/i.test(text)) {
@@ -627,6 +638,7 @@ function Conversation({
     let thought = '',
       stats;
     function reply(content, failed = false) {
+      if(content)window.dispatchEvent(new CustomEvent('cc-mood',{detail:moodFor(content.slice(-460))}))
       const scope = failed || isDot || sources || once ? { local: true } : device ? { device: true } : {};
       setMessages([
         ...messages,

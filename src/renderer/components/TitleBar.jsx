@@ -1,3 +1,4 @@
+import {CenterButton} from './Center'
 import AudioMixer from './AudioMixer.jsx';
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
@@ -62,6 +63,7 @@ export default function TitleBar({ glass, tools, viewControls, services, onOpenS
         </span>
       </div>
       {tools}
+      <CenterButton/>
       <AudioMixer services={services}/>
       <NotificationsBell services={services} onOpenService={onOpenService} />
       <ChangelogPopup />
