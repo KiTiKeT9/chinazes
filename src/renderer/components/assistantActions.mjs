@@ -1,4 +1,4 @@
-const aliases = {
+export const aliases = {
   вк: 'vk',
   вконтакте: 'vk',
   ютуб: 'youtube',
@@ -113,7 +113,21 @@ export function planActions(text, services, launch) {
   // Everything after a note prefix is literal text, even when it resembles another command.
   const source = text.trim().replace(/^чез[,\s]+/i, '');
   const marker = source.search(/(?:^|[,;\n]\s*(?:и\s+)?|\sи\s+)(?:(?:создай|добавь) заметку|заметка)[:\s]/i);
-  const head = marker < 0 ? source : source.slice(0, marker);
+  let head = marker < 0 ? source : source.slice(0, marker);
+  // Vosk may return words, digits, or a mixture. Keep text inside notes verbatim.
+  const size = head.match(/\s+(?:в пропорции\s+)?([\dа-я]+)(?:\s+(?:на|к)\s+|\s*[\/:]\s*)([\dа-я]+)[.!?]?$/i);
+  let ratio;
+  if (
+    size &&
+    /^(?:открой|запусти|расположи)\s/i.test(head) &&
+    /(?:слева|справа|сверху|снизу|рядом|друг над другом)[,\s]*$/i.test(head.slice(0, size.index))
+  ) {
+    const [a, b] = size.slice(1).map((s) => numbers[s.toLowerCase()] ?? Number(s));
+    if (!Number.isInteger(a) || a < 15 || a > 85 || a + b !== 100)
+      throw Error('Выбери пропорции от 15 на 85 до 85 на 15. В сумме нужно 100.');
+    ratio = a / 100;
+    head = head.slice(0, size.index).replace(/,$/, '');
+  }
   // Offline speech recognition usually drops punctuation between steps.
   const parts = head
     .replace(/(слева|справа|сверху|снизу)\s+(?!и\s)/gi, '$1, ')
@@ -221,6 +235,12 @@ export function planActions(text, services, launch) {
       continue;
     }
     throw Error('Не удалось разобрать «' + part + '». Открой «Команды», чтобы посмотреть примеры.');
+  }
+  if (ratio) {
+    const step = steps.find((s) => s.kind === 'layout') || steps.filter((s) => s.kind === 'open').at(1);
+    if (!step) throw Error('Для пропорций укажи две панели.');
+    step.ratio = ratio;
+    step.label += ' · ' + Math.round(100 * ratio) + ' / ' + Math.round(100 * (1 - ratio));
   }
   if (steps.filter((s) => s.kind === 'timer').length > 1) throw Error('Можно задать один таймер за раз.');
   return steps;

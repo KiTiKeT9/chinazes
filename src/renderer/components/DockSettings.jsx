@@ -111,6 +111,16 @@ export default function DockSettings({ uiPrefs, updateUI, services, onManage, pi
             ))}
           </div>
           <p>Панель также можно перетащить за шесть точек у кнопки «Главная».</p>
+          <label className="feature-toggle">
+            <span className="feature-toggle__meta">
+              <span className="feature-toggle__name">Автоматически скрывать панель</span>
+              <span className="feature-toggle__desc">Подведи мышь к полоске у края окна. На главной панель останется видимой.</span>
+            </span>
+            <span className="switch">
+              <input type="checkbox" checked={uiPrefs.autoHide} onChange={e=>updateUI({autoHide:e.target.checked})}/>
+              <span className="switch__slider"/>
+            </span>
+          </label>
           <div className="dock-pref-head">
             <h3>
               На панели · {services.filter((s) => !removed.has(s.id)).length} из {services.length}

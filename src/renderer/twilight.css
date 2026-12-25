@@ -909,9 +909,6 @@
   .twilight .ai-chat-panel__input {
     margin-block: 2px 8px;
   }
-  .twilight .app__body {
-    --edge: 14px;
-  }
   .app.twilight {
     --edge: 14px;
     --gap: 14px;

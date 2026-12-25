@@ -155,6 +155,10 @@ app
       return;
     }
     await wait(3800);
+    if(process.argv.includes('--personal')){
+      await require('./personal-scenarios.cjs')({win,run,click,guest,check,capture,q:query,ids,vk,yt,tt,asset,ipcMain});
+      app.exit(0);return;
+    }
     if(process.argv.includes('--dock')){
       await require('./dock-scenarios.cjs')({win,run,click,guest,check,capture,q:query,ids,vk,yt,asset});
       app.exit(0);return;
@@ -349,4 +353,4 @@ app
     console.error(error);
     app.exit(1);
   });
-setTimeout(() => app.exit(2), 50000);
+setTimeout(() => app.exit(2), process.argv.includes('--personal') ? 85000 : 50000);

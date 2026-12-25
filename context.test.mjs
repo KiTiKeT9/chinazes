@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import { layoutFor, planActions } from './src/renderer/components/assistantActions.mjs';
 const services = ['VK', 'YouTube', 'Spotify'].map((name) => ({ name, id: name.toLowerCase() }));
 const plan = (text, launch = true) => planActions(text, services, launch);
+test('Чез понимает численные и голосовые пропорции и не меняет текст заметки', () => {
+  for (const ratio of ['70 на 30', 'семьдесят на тридцать', '70/30', '70:30']) {
+    assert.equal(plan('Открой ВК слева и YouTube справа ' + ratio)[1].ratio, 0.7);
+  }
+  assert.throws(() => plan('Открой ВК слева и YouTube справа 80 на 90'));
+  assert.throws(() => plan('Открой ВК слева и YouTube справа 70 на 30', false));
+  assert.equal(plan('Расположи окна рядом 60 на 40')[0].ratio, 0.6);
+  assert.equal(plan('Заметка: слева 70 на 30')[0].value, 'слева 70 на 30');
+});
 test('Чез открывает Лолку по русскому и английскому названию только из включённых приложений', () => {
   const apps = [...services, { id: 'lolka', name: 'Lolka' }];
   const open = planActions('Открой Lolka', apps, true);

@@ -171,6 +171,17 @@ function Conversation({
   const [notice, setNotice] = useState('');
   const [page, setPage] = useState('');
   const lastRequest = useRef(assistantRequest);
+  useEffect(()=>{
+    if(desktop)return;
+    const fill=e=>{
+      setPage('');
+      if(!e.detail)return;
+      if(input.trim())setNotice('Сохрани или отправь текущий текст. Запрос из поиска не заменил черновик.');
+      else setInput(e.detail);
+    };
+    window.addEventListener('chinazes:ask',fill);
+    return()=>window.removeEventListener('chinazes:ask',fill);
+  },[desktop,input]);
   useEffect(() => {
     if (open && assistantRequest !== lastRequest.current && !busy && !saving) {
       lastRequest.current = assistantRequest;

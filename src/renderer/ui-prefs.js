@@ -13,6 +13,7 @@ export const SIDEBAR_SIZES = {
 const DEFAULTS = {
   sidebarSize: 'medium',
   dockEdge: 'bottom',
+  autoHide: false,
   unpinned: [],
   features: {
     cobrowse: true,
@@ -30,6 +31,7 @@ export function loadUIPrefs() {
     return {
       sidebarSize: SIDEBAR_SIZES[raw.sidebarSize] ? raw.sidebarSize : DEFAULTS.sidebarSize,
       dockEdge: ['left','right','top','bottom'].includes(raw.dockEdge) ? raw.dockEdge : DEFAULTS.dockEdge,
+      autoHide: raw.autoHide === true,
       unpinned: Array.isArray(raw.unpinned) ? raw.unpinned.filter(id=>typeof id==='string') : [],
       features: { ...DEFAULTS.features, ...(raw.features || {}) },
     };

@@ -124,10 +124,15 @@ export default function MusicBar({ activeServiceId }) {
   }, [activeId, activeServiceId,priority]);
 
   useEffect(()=>{
-    window.dispatchEvent(new CustomEvent('chinazes-selected-media',{
+    const announce=()=>window.dispatchEvent(new CustomEvent('chinazes-selected-media',{
       detail:{serviceId:active?.id, state:active?.state},
     }));
-  },[active?.id,active?.state?.paused,active?.state?.volume]);
+    const control=e=>{if(['play','pause','next','prev'].includes(e.detail) && active?.webview?.isConnected)send(e.detail)};
+    announce();
+    window.addEventListener('chinazes:media-request',announce);
+    window.addEventListener('chinazes:player',control);
+    return()=>{window.removeEventListener('chinazes:media-request',announce);window.removeEventListener('chinazes:player',control)};
+  },[active?.id,active?.webview,active?.state?.paused,active?.state?.volume,active?.state?.title]);
   useEffect(()=>{setSeekDraft(null);},[activeId]);
 
   // Sync volume slider when active state changes (but not while user is sliding).

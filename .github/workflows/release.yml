@@ -41,7 +41,7 @@ jobs:
           npm run setup:quick
 
       - name: Run unit tests
-        run: node --test dot.test.cjs quick.test.cjs chez.test.mjs context.test.mjs voice.test.mjs studio.test.mjs history.test.mjs local-ai.test.cjs work.test.mjs
+        run: node --test dot.test.cjs quick.test.cjs chez.test.mjs context.test.mjs voice.test.mjs studio.test.mjs history.test.mjs local-ai.test.cjs work.test.mjs shortcuts.test.cjs snow.test.mjs
 
       - name: Build and check Windows release
         shell: pwsh
@@ -53,7 +53,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run verify:release
 
-      - name: Upload verified files to a draft release
+      - name: Upload verified files and publish the approved 2.0.3 release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -65,4 +65,19 @@ jobs:
             exit 0
           }
           $installer = 'release/Chinazes-Setup-' + $tag.Substring(1) + '.exe'
-          gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title "Chinazes $tag" --generate-notes
+          if ($tag -cne 'v2.0.3') {
+            gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title "Chinazes $tag" --generate-notes
+            exit $LASTEXITCODE
+          }
+          $files = Get-Item -LiteralPath $installer, "$installer.blockmap", 'release/latest.yml'
+          gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title 'Chinazes 2.0.3' --notes-file docs/releases/v2.0.3.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $draft = gh release view $tag --json isDraft,isPrerelease,assets | ConvertFrom-Json
+          if (!$draft.isDraft -or $draft.isPrerelease -or $draft.assets.Count -ne 3) {
+            throw 'Expected a draft with all three Windows update files.'
+          }
+          foreach ($file in $files) {
+            $match = @($draft.assets | Where-Object { $_.name -ceq $file.Name -and $_.size -eq $file.Length })
+            if ($match.Count -ne 1) { throw "Missing or incomplete upload for $($file.Name)" }
+          }
+          gh release edit $tag --draft=false --latest

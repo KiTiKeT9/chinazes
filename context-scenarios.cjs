@@ -110,6 +110,12 @@ module.exports = async function ({ win, run, click, guest, check, capture, query
   await check(prefs + '.mixer.vk.volume', 35);
   await check(prefs + '.dnd', true);
   await check(prefs + '.dnd', false, 4500);
+  await send('Открой YouTube слева и ВК справа семьдесят на тридцать');
+  await exists('.ctx-confirm');
+  await click('.ctx-confirm');
+  await check(q('.split-size')+'.value','70');
+  await check(ids, guests);
+  console.log('PASS Chez applied spoken split ratio after approval, same live tabs');
   await send('Таймер на 1 секунду');
   await click('.ctx-confirm');
   await exists('.as-alarm');

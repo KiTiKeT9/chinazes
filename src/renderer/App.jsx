@@ -2,7 +2,8 @@ import {canDetach} from './components/GuestLife.jsx';
 import {dropZone,DropHint} from './components/SplitTools.jsx';
 import Workspaces, {useWorkspaces,WorkspaceList} from './components/Workspaces.jsx';
 import React, { useReducer, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { panesReducer, serviceOf, initialPanes } from './panes.js';
+import { panesReducer, serviceOf, initialPanes,paneSlots } from './panes.js';
+import LayoutMenu from './components/LayoutMenu.jsx';
 import ServicePane from './components/ServicePane.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import TitleBar from './components/TitleBar.jsx';
@@ -18,8 +19,10 @@ import AppsLauncher from './components/AppsLauncher.jsx';
 import CoBrowse from './components/CoBrowse.jsx';
 import AIriIntegration from './components/AIriIntegration.jsx';
 import LaunchScreen from './components/LaunchScreen.jsx';
-import {useAppearance} from './components/Appearance.jsx';
+import {useAppearance,SceneArt} from './components/Appearance.jsx';
 import Snowfall from './components/Snowfall.jsx';
+import {rememberTabs} from './components/Dashboard.jsx';
+import QuickFind from './components/QuickFind.jsx';
 import ServicePicker from './components/ServicePicker.jsx';
 import SplashScreen from './components/SplashScreen.jsx';
 import { applyTheme, getStoredTheme } from './themes.js';
@@ -70,6 +73,11 @@ export default function App() {
   const {glass}=appearance.prefs;
   const [chatWide,setChatWide]=useState(false);
   const [home,setHome]=useState(false);
+  const [quick,setQuick]=useState(false);
+  const registry=useRef(new Map());
+  const closed=useRef([]);
+  const pendingRestore=useRef(null);
+  const rememberClosed=useCallback(item=>{closed.current=[item,...closed.current].slice(0,20)},[]);
   const [chatWidth,setChatWidth]=useState(()=>Math.min(52,Math.max(28,Number(localStorage.getItem('chinazes:chat-width'))||35)));
   const [returnToApp,reveal]=useReducer(n=>n+1,0);
   const showApp=useCallback(()=>{setHome(false);reveal()},[]);
@@ -100,11 +108,14 @@ export default function App() {
   const [focus,setFocus]=useState(null);
   const [expanded,setExpanded]=useState(false);
   const currentSlot=focus || panes.left;
+  useEffect(()=>rememberTabs([panes.left,panes.right,...(panes.extra||[])].filter(Boolean)),[panes.left,panes.right,panes.extra]);
   const active = serviceOf(currentSlot);
   const secondary = focus ? null : serviceOf(panes.right);
   const [splitRatio, setSplitRatio] = useState(loadSplitRatio);
   const [axis,setAxis]=useState(()=>localStorage.getItem('chinazes:axis')==='column'?'column':'row');
-  function applyLayout(direction,ratio) {
+  const [cross,setCross]=useState(()=>Math.max(.2,Math.min(.8,Number(localStorage.getItem('chinazes:cross'))||.5)));
+  function applyLayout(direction,ratio,second) {
+    if(second!=null){const value=Math.max(.2,Math.min(.8,second));setCross(value);localStorage.setItem('chinazes:cross',String(value))}
     setAxis(direction);
     setSplitRatio(ratio);
     localStorage.setItem('chinazes:axis',direction);
@@ -119,7 +130,7 @@ export default function App() {
     return ()=>window.removeEventListener('chinazes:space',showApp);
   },[showApp]);
   const dragOrder=useRef(null);
-  useEffect(()=>setFocus(null),[panes.left,panes.right]);
+  useEffect(()=>setFocus(null),[panes.left,panes.right,panes.extra]);
   const dragService={
     start(){dragOrder.current=order;},
     cancel(){setDrop(false);},
@@ -184,7 +195,7 @@ export default function App() {
   }, []);
 
   const webviewRefs = useRef({});
-  const assistantHub = useAssistantHub({ panes, focus, axis, ratio: splitRatio, applyLayout, setFocus,
+  const assistantHub = useAssistantHub({ panes, focus, axis, ratio: splitRatio, applyLayout, setFocus, showApp,
     views: webviewRefs, services: sidebarServices, dispatch, detached });
   const dragRef = useRef(null);
 
@@ -336,7 +347,16 @@ export default function App() {
       showApp();
       dispatch({type:'open',id:svc.id});
     };
+    function shortcut(key){
+      if(picker||settingsOpen||appsOpen||notesOpen||coBrowseOpen)return;
+      if(key==='find')setQuick(open=>!open);
+      if(key==='restore'&&!quick)restoreClosed();
+    }
     const onKey = (e) => {
+      if(e.ctrlKey&&!e.altKey&&!e.metaKey&&((e.code==='KeyK'&&!e.shiftKey)||(e.code==='KeyT'&&e.shiftKey))){
+        e.preventDefault();if(!e.repeat)shortcut(e.shiftKey?'restore':'find');return;
+      }
+      if(quick)return;
       if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
       if (e.key < '0' || e.key > '9') return;
       const tag = (e.target?.tagName || '').toLowerCase();
@@ -346,6 +366,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     const escape = () => {
+      if(quick){setQuick(false);return}
       if (picker || settingsOpen || appsOpen || notesOpen || coBrowseOpen || chatWide) return;
       if (drop || document.querySelector('.dock-guide,.hub-pop,.dock-tools')) return;
       if (expanded) setExpanded(false);
@@ -355,13 +376,13 @@ export default function App() {
       if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat) escape();
     };
     window.addEventListener('keydown', onEscape);
-    const off = window.chinazes?.app?.onHotkey?.(({ key }) => key === 'Escape' ? escape() : switchTo(key));
+    const off = window.chinazes?.app?.onHotkey?.(({ key }) => key === 'Escape' ? escape() : ['find','restore'].includes(key)?shortcut(key):!quick&&switchTo(key));
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keydown', onEscape);
       off?.();
     };
-  }, [dockServices, picker, settingsOpen, expanded, drop, appsOpen, notesOpen, coBrowseOpen, chatWide]);
+  }, [dockServices, picker, settingsOpen, expanded, drop, appsOpen, notesOpen, coBrowseOpen, chatWide,quick,panes]);
 
   // Ctrl+Shift+I / F12 — open DevTools for the currently focused webview.
   useEffect(() => {
@@ -411,31 +432,70 @@ export default function App() {
     showApp();
     dispatch({type:opts.split ? 'split' : 'open', id});
   }, []);
+  function visitSlot(slot){
+    const id=serviceOf(slot);
+    if(!sidebarServices.some(s=>s.id===id))return;
+    if(detached.current.has(id)){window.chinazes.panels.focus(detached.current.get(id));return}
+    showApp();setFocus(null);dispatch({type:'visit',slot});
+  }
+  function restoreClosed(){
+    while(closed.current.length){
+      const item=closed.current[0];
+      const id=serviceOf(item.slot);
+      if(detached.current.has(id)){setPanelError('Сначала верни отдельное окно.');return}
+      closed.current.shift();
+      if(!sidebarServices.some(s=>s.id===id))continue;
+      setPanelError('');
+      if(item.pane){
+        setFocus(null);showApp();
+        applyLayout(item.axis,item.ratio,item.cross);
+        dispatch({type:'workspace',slots:item.slots.filter(s=>sidebarServices.some(v=>v.id===serviceOf(s))&&!detached.current.has(serviceOf(s)))});
+        return;
+      }
+      const group=registry.current.get(item.slot);
+      if(group)group.restore(item);
+      else pendingRestore.current=item;
+      visitSlot(item.slot);
+      return;
+    }
+    setPanelError('Нет недавно закрытых вкладок.');
+  }
+  function changePane(action){
+    if(action.type==='closeAt')rememberClosed({pane:true,slot:action.slot,slots:paneSlots(panes),axis,ratio:splitRatio,cross});
+    dispatch(action)
+  }
+  function askAssistant(prompt){
+    setNotesOpen(false);setAiChatOpen(true);
+    window.dispatchEvent(new CustomEvent('chinazes:ask',{detail:prompt}));
+  }
 
   // Drag-to-resize divider. The transparent overlay (.resize-overlay below) intercepts
   // pointer events while dragging so the embedded <webview> tags don't capture them
   // (which is what was causing the slow / sticky drag).
-  const onDividerMouseDown = useCallback((e) => {
+  const onDividerMouseDown = useCallback((e,other=false) => {
     e.preventDefault();
     const container = dragRef.current;
     if (!container) return;
     setResizing(true);
     const rect = container.getBoundingClientRect();
-    let lastRatio = splitRatio;
+    let lastRatio = other?cross:splitRatio;
     const onMove = (ev) => {
-      const size=axis==='column' ? (ev.clientY-rect.top)/rect.height : (ev.clientX-rect.left)/rect.width;
-      lastRatio = Math.min(0.85, Math.max(0.15, size));
-      setSplitRatio(lastRatio);
+      const size=(axis==='column')!==other ? (ev.clientY-rect.top)/rect.height : (ev.clientX-rect.left)/rect.width;
+      const min=other ? 0.2 : 0.15;
+      lastRatio = Math.min(1-min, Math.max(min, size));
+      (other?setCross:setSplitRatio)(lastRatio);
     };
     const onUp = () => {
       setResizing(false);
-      try { localStorage.setItem(SPLIT_RATIO_KEY, String(lastRatio)); } catch {}
+      try { localStorage.setItem(other?'chinazes:cross':SPLIT_RATIO_KEY, String(lastRatio)); } catch {}
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('blur',onUp);
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
-  }, [splitRatio,axis]);
+    window.addEventListener('blur',onUp);
+  }, [splitRatio,axis,cross]);
 
   function saveSelection(selected) {
     const hidden = new Set(allServices.map(s=>s.id).filter(id=>!selected.has(id)));
@@ -448,17 +508,25 @@ export default function App() {
   const onHome=glass&&(home||!active);
   const canExpand=glass && !!active && !home && !picker && !chatWide;
   useEffect(()=>{if(!canExpand)setExpanded(false)},[canExpand]);
-  const slots=focus ? [focus] : [panes.left,panes.right].filter(Boolean);
+  const slots=focus ? [focus] : paneSlots(panes);
+  const multi=slots.length>2;
+  function arrange(keys,dir){
+    if(keys.some(slot=>detached.current.has(serviceOf(slot))))return false;
+    showApp();setFocus(null);applyLayout(dir,.5,.5);
+    dispatch({type:'workspace',slots:keys});return true;
+  }
   const toggleChat=()=>{setNotesOpen(false);setAiChatOpen(open=>!open)};
   return (
     <div
       className={'app'+(glass?' twilight':'')+(onHome?' at-home':'')+(picker?' choosing-apps':'')}
       data-scene={appearance.scene.id}
       data-dock={glass?uiPrefs.dockEdge:undefined}
+      data-hide-dock={glass && uiPrefs.autoHide && !onHome && !picker && !expanded && !chatWide ? 'true':undefined}
       data-expanded={canExpand&&expanded?'true':undefined}
       style={{...appearance.style,'--chat-width':chatWidth+'vw', '--accent': activeSvc?.accent || '#5865f2', '--accent-gradient': activeSvc?.gradient || 'linear-gradient(135deg, #7289da 0%, #5865f2 100%)', '--media-accent': mediaPlaying ? mediaAccent : (activeSvc?.accent || '#5865f2') }}
     >
-      {glass&&<div className="scene-art" aria-hidden="true"/>}
+      {glass&&<SceneArt appearance={appearance} active={onHome&&!settingsOpen&&!chatWide&&!picker&&!appsOpen&&!notesOpen&&!quick&&!coBrowseOpen}/>}
+      {uiPrefs.autoHide && !onHome && !picker && !expanded && !chatWide && glass && <div className="dock-sensor" aria-hidden="true"/>}
       {appearance.snow && !chatWide && !expanded && !settingsOpen && <Snowfall density={appearance.prefs.snowDensity} />}
       {appearance.notice&&<div className="look-notice" role="status">{appearance.notice}</div>}
       <div className="app__glow" />
@@ -466,7 +534,9 @@ export default function App() {
         glass={glass}
         viewControls={canExpand && <ViewControls
           expanded={expanded} toggle={()=>setExpanded(value=>!value)}
-          slots={slots} services={allServices} views={webviewRefs} axis={axis} />}
+          slots={slots} services={allServices} views={webviewRefs} axis={axis}>
+          <LayoutMenu services={orderedServices} panes={panes} axis={axis} apply={arrange}/>
+        </ViewControls>}
         tools={!picker && <Workspaces spaces={spaces} glass={glass}/>}
         services={sidebarServices}
         onOpenService={onSelectService}
@@ -503,7 +573,7 @@ export default function App() {
           })}
           dragService={dragService}
           active={active}
-          secondary={secondary}
+          secondary={slots.slice(1).map(serviceOf)}
           onSelect={onSelectService}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenNotes={uiPrefs.features.notes ? () => setNotesOpen(true) : null}
@@ -513,16 +583,18 @@ export default function App() {
           onOpenYouTubeMiniPlayer={hiddenIds.has('youtube') ? null : openYouTubeMiniPlayer}
           proxyStatus={proxyState.status}
         />
-        <main inert={onHome||picker||chatWide?'':undefined} className={`app__content ${secondarySvc ? 'app__content--split' : ''} ${resizing ? 'app__content--resizing' : ''}`} ref={dragRef} data-axis={axis}>
+        <main data-tiles={multi?slots.length:undefined} style={multi?{'--col':(axis==='column'?cross:splitRatio)*100+'%','--row':(axis==='column'?splitRatio:cross)*100+'%'}:undefined} inert={onHome||picker||chatWide?'':undefined} className={`app__content ${secondarySvc ? 'app__content--split' : ''} ${resizing ? 'app__content--resizing' : ''}`} ref={dragRef} data-axis={axis}>
           {drop!==false && <DropHint zone={drop}/>}
           {resizing && <div className="resize-overlay" />}
           {panes.mounted.map(slot => {
             const service=sidebarServices.find(s=>s.id===serviceOf(slot));
             return service && <ServicePane key={slot} glass={glass} slot={slot} service={service} panes={panes}
               detach={detach} axis={axis} focus={focus} setFocus={setFocus} applyLayout={applyLayout}
-              dispatch={dispatch} views={webviewRefs} ratio={splitRatio} onSettings={()=>setSettingsOpen(true)} />;
+              registry={registry} rememberClosed={rememberClosed} pendingRestore={pendingRestore}
+              dispatch={changePane} views={webviewRefs} ratio={splitRatio} onSettings={()=>setSettingsOpen(true)} />;
           })}
           {secondarySvc && !focus && <div className="pane-divider" style={{order:1}} onMouseDown={onDividerMouseDown} aria-label="Изменить ширину панелей"/>}
+          {multi&&<div className="grid-divider" onMouseDown={e=>onDividerMouseDown(e,true)} aria-label="Размер второго ряда"/>}
         </main>
         </>}
       </div>
@@ -533,6 +605,8 @@ export default function App() {
       )}
       {splashDone && !picker && (onHome || (!glass && !settingsOpen && !active && (launchScreenEnabled || !orderedServices.length))) && (
         <LaunchScreen
+          search={()=>setQuick(true)} features={uiPrefs.features}
+          visit={visitSlot}
           glass={glass}
           unpinned={uiPrefs.unpinned}
           setPinned={setPinned}
@@ -543,6 +617,10 @@ export default function App() {
         />
       )}
       {panelError && <button className="hub-error" onClick={()=>setPanelError('')}>{panelError} ×</button>}
+      {quick&&<QuickFind services={orderedServices} panes={panes} registry={registry} views={webviewRefs}
+        open={onSelectService} visit={visitSlot} assistant={askAssistant} features={uiPrefs.features}
+        settings={key=>openSettings(key==='dock'&&!glass?'appearance':key)} close={()=>setQuick(false)}
+        canRestore={!!closed.current.length} restore={restoreClosed}/>}
       <SettingsModal
         tab={settingsTab}
         setTab={setSettingsTab}

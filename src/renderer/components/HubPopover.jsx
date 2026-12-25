@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 
 export function HubIcon({ name }) {
   const icons = {
+    grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
     spaces: 'M3 4h18v16H3zM11 4v16M11 11h10',
     audio: 'M5 4v9m0 4v3M12 4v3m0 4v9M19 4v8m0 4v4M3 13h4v4H3zM10 7h4v4h-4zM17 12h4v4h-4z',
     pop: 'M14 4h6v6m0-6L10 14m0-9H4v15h15v-6',

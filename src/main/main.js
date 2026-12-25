@@ -137,6 +137,12 @@ function createWindow() {
       try {
         contents.on('before-input-event', (event, input) => {
           if (input.type !== 'keyDown') return;
+          if (input.control && !input.alt && !input.meta && ((input.code === 'KeyK' && !input.shift) || (input.code === 'KeyT' && input.shift)) &&
+              mainWindow && !mainWindow.isDestroyed() && contents.hostWebContents === mainWindow.webContents) {
+            event.preventDefault();
+            if(!input.isAutoRepeat) mainWindow.webContents.send('app:hotkey', {key:input.shift?'restore':'find'});
+            return;
+          }
           if (input.key === 'Escape' && !input.isAutoRepeat && !input.control && !input.alt && !input.shift && !input.meta) {
             if (mainWindow && !mainWindow.isDestroyed() && contents.hostWebContents === mainWindow.webContents)
               mainWindow.webContents.send('app:hotkey', {key:'Escape'});

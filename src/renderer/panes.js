@@ -3,7 +3,54 @@
 export const serviceOf = (key) => key?.split('@')[0].replace(/:copy$/, '') || null;
 export const initialPanes = (id) => ({ left: id, right: null, mounted: id ? [id] : [] });
 
+export const paneSlots = (state) => [state.left, state.right, ...(state.extra || [])].filter(Boolean);
 export function panesReducer(state, action) {
+  const slots = paneSlots(state);
+  const assign = (list, mounted = state.mounted) => {
+    const [left = null, right = null, ...extra] = [...new Set(list.filter(Boolean))].slice(0, 4);
+    return {
+      left,
+      right,
+      ...(extra.length ? { extra } : {}),
+      mounted: [...new Set([...mounted, left, right, ...extra].filter(Boolean))],
+    };
+  };
+  if (action.type === 'workspace') return assign(action.slots);
+  if (action.type === 'closeAt' || (state.extra && action.type === 'detach')) {
+    if (!slots.includes(action.slot) || slots.length === 1) return state;
+    return assign(
+      slots.filter((s) => s !== action.slot),
+      state.mounted.filter((s) => s !== action.slot),
+    );
+  }
+  if (action.type === 'visit') {
+    if (slots.includes(action.slot)) return state;
+    return assign([action.slot, ...slots.slice(1)]);
+  }
+  if (state.extra) {
+    if (action.type === 'visible') {
+      const kept = state.mounted.filter((k) => action.ids.includes(serviceOf(k)));
+      if (kept.length === state.mounted.length) return state;
+      const showing = slots.filter((k) => kept.includes(k));
+      return assign(showing.length ? showing : [action.ids[0]], kept);
+    }
+    if (['place', 'open', 'split'].includes(action.type)) {
+      const existing = slots.findIndex((s) => serviceOf(s) === action.id);
+      if (action.type === 'split' && existing > 0)
+        return panesReducer(state, { type: 'closeAt', slot: slots[existing] });
+      const index =
+        action.type === 'open' || action.before ? 0 : action.type === 'split' ? Math.min(3, slots.length) : 1;
+      if (existing >= 0) {
+        if (action.type === 'split' || existing === index) return state;
+        [slots[existing], slots[index]] = [slots[index], slots[existing]];
+      } else slots[index] = state.mounted.find((k) => serviceOf(k) === action.id) || action.id;
+      return assign(slots);
+    }
+  }
+  return basicLayout(state, action);
+}
+
+function basicLayout(state, action) {
   const { left, right, mounted } = state;
   const { id } = action;
   const without = (key) => mounted.filter((k) => k !== key);
@@ -39,10 +86,6 @@ export function panesReducer(state, action) {
         right: action.before ? left : key,
         mounted: add(mounted, key),
       };
-    }
-    case 'workspace': {
-      const [a, b = null] = action.slots;
-      return { left: a, right: b, mounted: action.slots.reduce(add, mounted) };
     }
     case 'visible': {
       const kept = mounted.filter((k) => action.ids.includes(serviceOf(k)));

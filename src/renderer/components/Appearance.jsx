@@ -21,6 +21,8 @@ const defaults = {
   blur: 0,
   snow: 'auto',
   snowDensity: 60,
+  radius: 22,
+  spacing: 18,
 };
 
 function readAppearance() {
@@ -32,20 +34,24 @@ function readAppearance() {
     return {
       glass: saved.glass !== false,
       scene:
-        scenes.some((s) => s.id === saved.scene) || saved.scene === 'custom' ? saved.scene : defaults.scene,
+        scenes.some((s) => s.id === saved.scene) || ['custom', 'movie'].includes(saved.scene)
+          ? saved.scene
+          : defaults.scene,
       shade: value('shade', 85),
       opacity: value('opacity', 95, 28),
       blur: value('blur', 28),
       snow: Object.hasOwn(snowModes, saved.snow) ? saved.snow : defaults.snow,
       snowDensity: value('snowDensity', 100, 10),
+      radius: value('radius', 36, 8),
+      spacing: value('spacing', 36, 6),
     };
   } catch {
     return defaults;
   }
 }
 
-// Store just one local image in a separate database. No path, URL or data URI in preferences.
-async function wallpaperStore(action, image) {
+// One picture and one video. Never put a file path or binary payload in preferences.
+async function wallpaperStore(action, image, slot = 'custom') {
   const db = await new Promise((resolve, reject) => {
     const req = indexedDB.open('chinazes-wallpaper', 1);
     req.onupgradeneeded = () => req.result.createObjectStore('images');
@@ -58,10 +64,10 @@ async function wallpaperStore(action, image) {
       const store = tx.objectStore('images');
       const req =
         action === 'read'
-          ? store.get('custom')
+          ? store.get(slot)
           : action === 'remove'
-            ? store.delete('custom')
-            : store.put(image, 'custom');
+            ? store.delete(slot)
+            : store.put(image, slot);
       tx.oncomplete = () => resolve(req.result);
       tx.onabort = () => reject(tx.error);
     });
@@ -92,6 +98,63 @@ async function decodeWallpaper(file) {
   }
 }
 
+async function validateVideo(file) {
+  if (!['video/mp4', 'video/webm'].includes(file.type) || file.size > 120 * 1024 * 1024)
+    throw Error('Выбери MP4 или WebM до 120 МБ.');
+  const url = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  try {
+    video.muted = true;
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('Не удалось прочитать видео.')), 12000);
+      video.onloadeddata = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      video.onerror = () => {
+        clearTimeout(timer);
+        reject(Error('Этот видеофайл не поддерживается. Попробуй WebM.'));
+      };
+      video.src = url;
+    });
+    if (!video.videoWidth || !video.videoHeight || video.videoWidth * video.videoHeight > 3840 * 2160)
+      throw Error('Нужно видео с разрешением до 4K.');
+  } finally {
+    video.removeAttribute('src');
+    video.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function SceneArt({ appearance, active }) {
+  const ref = useRef(null);
+  const url = appearance.scene.id === 'movie' ? appearance.movie : '';
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    function sync() {
+      if (!active || document.hidden || media.matches) video.pause();
+      else video.play().catch(() => {});
+    }
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    media.addEventListener('change', sync);
+    return () => {
+      video.pause();
+      document.removeEventListener('visibilitychange', sync);
+      media.removeEventListener('change', sync);
+    };
+  }, [url, active]);
+  return (
+    <div className="scene-art" aria-hidden="true">
+      {url && (
+        <video className="scene-video" ref={ref} src={url} muted loop playsInline disablePictureInPicture />
+      )}
+    </div>
+  );
+}
+
 export function useAppearance() {
   const [prefs, setPrefs] = useState(readAppearance);
   const [season, setSeason] = useState(() => snowActive('auto'));
@@ -115,6 +178,13 @@ export function useAppearance() {
   }, [prefs.glass, prefs.snow]);
   const snow = prefs.glass && (prefs.snow === 'auto' ? season : snowActive(prefs.snow));
   const [custom, setCustom] = useState('');
+  const [movie, setMovie] = useState('');
+  useEffect(
+    () => () => {
+      if (movie) URL.revokeObjectURL(movie);
+    },
+    [movie],
+  );
   const [busy, setBusy] = useState(true);
   const [error, report] = useState('');
   const [notice, announce] = useState('');
@@ -122,9 +192,10 @@ export function useAppearance() {
   const revision = useRef(0);
   useEffect(() => {
     const current = ++revision.current;
-    wallpaperStore('read')
-      .then((image) => {
+    Promise.all([wallpaperStore('read'), wallpaperStore('read', null, 'movie')])
+      .then(([image, video]) => {
         if (current === revision.current && image instanceof Blob) setCustom(URL.createObjectURL(image));
+        if (current === revision.current && video instanceof Blob) setMovie(URL.createObjectURL(video));
       })
       .catch(() => {
         if (current === revision.current) report('Не удалось загрузить свой фон.');
@@ -168,6 +239,28 @@ export function useAppearance() {
       }),
     [busy],
   );
+  async function changeMovie(file) {
+    if (busy) return;
+    setBusy(true);
+    report('');
+    try {
+      if (file) {
+        await validateVideo(file);
+        const blob = file.slice(0, file.size, file.type);
+        await wallpaperStore('save', blob, 'movie');
+        setMovie(URL.createObjectURL(blob));
+        update({ scene: 'movie' });
+      } else {
+        await wallpaperStore('remove', null, 'movie');
+        setMovie('');
+        if (prefs.scene === 'movie') update({ scene: defaults.scene });
+      }
+    } catch (e) {
+      report(e instanceof DOMException ? 'Не удалось сохранить видео. Проверь свободное место.' : e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function upload(file, fromWeb = false) {
     if (busy || !file) return;
     setBusy(true);
@@ -205,14 +298,18 @@ export function useAppearance() {
     }
   }
   const scene =
-    prefs.scene === 'custom' && custom
-      ? { id: 'custom', url: custom, label: 'Мой фон' }
-      : scenes.find((s) => s.id === prefs.scene) || scenes[0];
+    prefs.scene === 'movie' && movie
+      ? { id: 'movie', url: '', label: 'Видеофон' }
+      : prefs.scene === 'custom' && custom
+        ? { id: 'custom', url: custom, label: 'Мой фон' }
+        : scenes.find((s) => s.id === prefs.scene) || scenes[0];
   const style = {
     '--scene-image': scene.url ? 'url("' + scene.url + '")' : 'none',
     '--shade': prefs.shade / 100,
     '--glass-opacity': prefs.opacity / 100,
     '--scene-blur': prefs.blur + 'px',
+    '--panel-radius': prefs.radius + 'px',
+    '--panel-space': prefs.spacing + 'px',
   };
   return {
     prefs,
@@ -221,6 +318,8 @@ export function useAppearance() {
     scene,
     snow,
     custom,
+    movie,
+    changeMovie,
     upload,
     remove,
     busy,
@@ -234,6 +333,7 @@ export function useAppearance() {
 export default function Appearance({ appearance }) {
   const { prefs, update, scene, custom, upload, remove, busy, error, search, setSearch } = appearance;
   const input = useRef(null);
+  const fileVideo = useRef(null);
   const [query, setQuery] = useState('');
   const [address, navigate] = useState('https://www.google.com/imghp');
   const browser = useRef(null);
@@ -317,6 +417,39 @@ export default function Appearance({ appearance }) {
               </div>
             )}
           </div>
+          <div className="look-row video-choose">
+            <input
+              type="file"
+              hidden
+              accept="video/mp4,video/webm"
+              aria-label="Выбрать видеофон"
+              ref={fileVideo}
+              onChange={(e) => {
+                if (e.target.files[0]) appearance.changeMovie(e.target.files[0]);
+                e.target.value = '';
+              }}
+            />
+            <div>
+              {appearance.movie && (
+                <button
+                  disabled={busy}
+                  aria-pressed={scene.id === 'movie'}
+                  onClick={() => update({ scene: 'movie' })}
+                >
+                  ▶ Видеофон
+                </button>
+              )}
+              <button disabled={busy} onClick={() => fileVideo.current.click()}>
+                {appearance.movie ? 'Заменить видео' : '＋ Видеофон'}
+              </button>
+              {appearance.movie && (
+                <button disabled={busy} onClick={() => appearance.changeMovie(null)}>
+                  Удалить видео
+                </button>
+              )}
+            </div>
+            <small>MP4 и WebM до 120 МБ, без звука. При открытии сайта видео встаёт на паузу.</small>
+          </div>
           <div className="look-web">
             <button onClick={() => setSearch(!search)} aria-expanded={search}>
               {search ? 'Закрыть поиск' : 'Найти фон в Google'}
@@ -375,7 +508,7 @@ export default function Appearance({ appearance }) {
             </div>
           </div>
           <div className="look-preview" aria-label="Предпросмотр оформления">
-            <div className="scene-art" />
+            <SceneArt appearance={appearance} active={!search} />
             {appearance.snow && <Snowfall density={prefs.snowDensity} />}
             <div className="look-sample">
               <span>✦</span>
@@ -387,6 +520,8 @@ export default function Appearance({ appearance }) {
             ['shade', 'Затемнение фона', 0, 85],
             ['blur', 'Размытие фона', 0, 28],
             ['opacity', 'Плотность панелей', 28, 95],
+            ['radius', 'Скругление углов', 8, 36],
+            ['spacing', 'Отступы', 6, 36],
           ].map(([k, label, min, max]) => (
             <label className="look-slider" key={k}>
               {label}
@@ -400,7 +535,7 @@ export default function Appearance({ appearance }) {
               />
               <output>
                 {prefs[k]}
-                {k === 'blur' ? ' px' : '%'}
+                {['blur', 'radius', 'spacing'].includes(k) ? ' px' : '%'}
               </output>
             </label>
           ))}

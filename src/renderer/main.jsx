@@ -6,6 +6,7 @@ import { syncFilter } from './plugins.js';
 import './styles.css';
 import './twilight.css';
 import './dock.css';
+import './workspace.css';
 
 import AIChatPanel from './components/AIChatPanel.jsx';
 const panel = location.hash === '#panel';

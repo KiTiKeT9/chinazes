@@ -4,9 +4,19 @@
 
 Скачать последний релиз: [github.com/KiTiKeT9/chinazes/releases](https://github.com/KiTiKeT9/chinazes/releases)
 
-![Главная Chinazes с зимним оформлением и закреплёнными приложениями](docs/winter.png)
+![Настраиваемая главная Chinazes с виджетами и закреплёнными приложениями](docs/home.png)
 
 ---
+
+## Настраиваемая главная и четыре окна · 2.0.3
+
+- В стиле «Сумерки» нажми **Настроить главную**. Добавь часы, блокнот, погоду, недавние вкладки и плеер. Порядок карточек можно менять мышью.
+- Открой приложение и нажми **Расположение окон**. Выбери от одной до четырёх панелей, перетащи границы и сохрани раскладку в рабочих пространствах.
+- **Ctrl+K** открывает поиск по приложениям, играм, вкладкам, настройкам и командам Чез. **Ctrl+Shift+T** возвращает закрытые вкладки и панели текущего сеанса.
+- В настройках панели доступно автоскрытие. В оформлении можно изменить отступы, скругление и выбрать видеофон с автопаузой.
+- Чез понимает пропорции окон. Попробуй «Открой YouTube слева и Telegram справа семьдесят на тридцать».
+
+[Подробнее о новых функциях](docs/personal.md)
 
 ## Зимнее обновление · 2.0.2
 
@@ -71,8 +81,8 @@
 
 ```powershell
 npm.cmd run build
-.\node_modules\.bin\electron-builder.cmd --win --x64 --publish never --config.directories.output=release/2.0.2
-node scripts/verify-release.cjs release/2.0.2
+.\node_modules\.bin\electron-builder.cmd --win --x64 --publish never --config.directories.output=release/2.0.3
+node scripts/verify-release.cjs release/2.0.3
 .\node_modules\.bin\electron.cmd workspace-smoke.cjs --context --studio --packaged
 ```
 
@@ -257,4 +267,4 @@ npm run verify:release
 
 ### GitHub Releases
 
-Рабочий процесс [Release](.github/workflows/release.yml) запускается при отправке тега вида `v1.21.0`. Версия тега должна совпадать с `package.json`. После сборки и проверки он создаёт черновик релиза. Для ручного релиза добавь к одному тегу установщик, одноимённый файл `.exe.blockmap` и `latest.yml` из одной сборки. Для стабильного обновления опубликуй обычный релиз в [KiTiKeT9/chinazes](https://github.com/KiTiKeT9/chinazes/releases).
+Рабочий процесс [Release](.github/workflows/release.yml) запускается при отправке тега вида `v2.0.3`. Версия тега должна совпадать с `package.json`. После сборки и проверки он создаёт черновик релиза. Для `v2.0.3` процесс также сверяет имена и размеры трёх загруженных файлов и публикует релиз как Latest. Для следующих версий нужно опубликовать черновик вручную в [GitHub Releases](https://github.com/KiTiKeT9/chinazes/releases). Установщик, одноимённый файл `.exe.blockmap` и `latest.yml` должны быть из одной сборки.

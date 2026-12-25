@@ -289,7 +289,7 @@ export default function Sidebar({
             dragService={dragService}
             index={idx}
             isActive={!isHome&&active === svc.id}
-            isSecondary={!isHome&&secondary === svc.id}
+            isSecondary={!isHome&&secondary.includes(svc.id)}
             onSelect={onSelect}
             dragging={dragging}
             setDragging={setDragging}

@@ -7,6 +7,7 @@ import TabbedServiceView from './TabbedServiceView.jsx';
 import ZapretPanel from './ZapretPanel.jsx';
 import OrganizerPanel from './OrganizerPanel.jsx';
 import { BrandIcon } from './Icons.jsx';
+import { paneSlots } from '../panes.js';
 
 export default function ServicePane({
   glass,
@@ -22,10 +23,15 @@ export default function ServicePane({
   detach,
   views,
   onSettings,
+  registry,
+  rememberClosed,
+  pendingRestore,
 }) {
   const primary = slot === panes.left;
-  const visible = focus ? slot === focus : primary || slot === panes.right;
+  const index = paneSlots(panes).indexOf(slot);
+  const visible = focus ? slot === focus : index >= 0;
   const split = !!panes.right;
+  const backLabel = panes.extra ? 'Вернуть все панели' : 'Вернуть обе панели';
   const registerRef = useCallback(
     (el) => {
       if (el) views.current[slot] = el;
@@ -38,6 +44,7 @@ export default function ServicePane({
   return (
     <div
       data-slot={slot}
+      data-cell={index}
       className={'pane ' + (visible ? (primary ? 'pane--primary' : 'pane--secondary') : 'pane--background')}
       style={
         visible
@@ -51,48 +58,52 @@ export default function ServicePane({
     >
       {visible && (split || (glass && !service.tabbed)) && (
         <div className="pane__header">
-          {glass && <span className="pane-logo" data-icon={service.icon} style={{'--accent':service.accent}}>
-            {service.iconUrl ? <img src={service.iconUrl} alt=""/> : <BrandIcon id={service.icon}/>}
-          </span>}
+          {glass && (
+            <span className="pane-logo" data-icon={service.icon} style={{ '--accent': service.accent }}>
+              {service.iconUrl ? <img src={service.iconUrl} alt="" /> : <BrandIcon id={service.icon} />}
+            </span>
+          )}
           <span className="pane__name">{service.name}</span>
-          {split && <>
-          {primary && !focus && <SplitTools axis={axis} ratio={ratio} applyLayout={applyLayout} />}
-          {primary && !focus && (
-            <button
-              className="pane__swap"
-              title="Поменять местами"
-              aria-label="Поменять местами"
-              onClick={() => dispatch({ type: 'swap' })}
-            >
-              ⇄
-            </button>
+          {split && (
+            <>
+              {primary && !focus && <SplitTools axis={axis} ratio={ratio} applyLayout={applyLayout} />}
+              {primary && !focus && (
+                <button
+                  className="pane__swap"
+                  title={panes.extra ? 'Поменять местами первые две панели' : 'Поменять местами'}
+                  aria-label={panes.extra ? 'Поменять местами первые две панели' : 'Поменять местами'}
+                  onClick={() => dispatch({ type: 'swap' })}
+                >
+                  ⇄
+                </button>
+              )}
+              <button
+                className="hub-icon pane-focus"
+                aria-pressed={!!focus}
+                title={focus ? backLabel + ' · Esc' : 'Развернуть панель'}
+                aria-label={focus ? backLabel : 'Развернуть панель'}
+                onClick={() => setFocus(focus ? null : slot)}
+              >
+                <HubIcon name={focus ? (axis === 'column' ? 'stack' : 'side') : 'full'} />
+              </button>
+              {!service.virtual && detach && (
+                <button
+                  className="hub-icon pane-pop"
+                  title="Открепить в отдельное окно с перезагрузкой"
+                  onClick={() => detach(slot)}
+                >
+                  <HubIcon name="pop" />
+                </button>
+              )}
+              <button
+                className="pane__close"
+                aria-label={'Закрыть ' + service.name}
+                onClick={() => dispatch({ type: 'closeAt', slot })}
+              >
+                ×
+              </button>
+            </>
           )}
-          <button
-            className="hub-icon pane-focus"
-            aria-pressed={!!focus}
-            title={focus ? 'Вернуть обе панели · Esc' : 'Развернуть панель'}
-            aria-label={focus ? 'Вернуть обе панели' : 'Развернуть панель'}
-            onClick={() => setFocus(focus ? null : slot)}
-          >
-            <HubIcon name={focus ? (axis === 'column' ? 'stack' : 'side') : 'full'} />
-          </button>
-          {!service.virtual && detach && (
-            <button
-              className="hub-icon pane-pop"
-              title="Открепить в отдельное окно с перезагрузкой"
-              onClick={() => detach(slot)}
-            >
-              <HubIcon name="pop" />
-            </button>
-          )}
-          <button
-            className="pane__close"
-            aria-label={'Закрыть ' + service.name}
-            onClick={() => dispatch({ type: primary ? 'closeLeft' : 'closeRight' })}
-          >
-            ×
-          </button>
-          </>}
         </div>
       )}
       <div className="pane__body" key="body">
@@ -102,7 +113,15 @@ export default function ServicePane({
           <OrganizerPanel visible={visible} />
         ) : (
           <GuestLife service={service} active={visible || service.tabbed} getView={() => views.current[slot]}>
-            <View service={service} visible={visible} mediaServiceId={slot} registerRef={registerRef} />
+            <View
+              service={service}
+              visible={visible}
+              mediaServiceId={slot}
+              registerRef={registerRef}
+              registry={registry}
+              rememberClosed={rememberClosed}
+              pendingRestore={pendingRestore}
+            />
           </GuestLife>
         )}
       </div>

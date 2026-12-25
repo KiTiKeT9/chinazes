@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { getHub, read, updateHub } from '../hub.js';
-import { serviceOf } from '../panes.js';
+import { serviceOf, paneSlots } from '../panes.js';
 import HubPopover, { HubIcon } from './HubPopover.jsx';
 
 const key = 'chinazes:workspaces';
@@ -33,15 +33,30 @@ export function useWorkspaces({ panes, dispatch, services, ratio, axis, applyLay
     }
   }
   function save(name) {
-    const keys = [panes.left, panes.right].filter(Boolean);
+    const keys = paneSlots(panes);
     if (!keys.length) return false;
     const entries = keys.map((slot, i) =>
-      snapshot(slot, services, i && serviceOf(slot) === serviceOf(keys[0])),
+      snapshot(
+        slot,
+        services,
+        keys.slice(0, i).some((k) => serviceOf(slot) === serviceOf(k)),
+      ),
     );
     const mixer = Object.fromEntries(
       entries.map(({ id }) => [id, getHub().mixer[id] || { volume: 100, muted: false }]),
     );
-    return write([...items, { id: crypto.randomUUID(), name, entries, ratio, axis, mixer }]);
+    return write([
+      ...items,
+      {
+        id: crypto.randomUUID(),
+        name,
+        entries,
+        ratio,
+        axis,
+        cross: Number(localStorage.getItem('chinazes:cross')) || 0.5,
+        mixer,
+      },
+    ]);
   }
   function load(item) {
     if (item.entries.some((e) => !services.some((s) => s.id === e.id))) return false;
@@ -74,17 +89,18 @@ export function useWorkspaces({ panes, dispatch, services, ratio, axis, applyLay
       if (data) localStorage.setItem(storage(target, entry.tabbed), data);
       return target;
     });
-    applyLayout(item.axis, item.ratio);
+    applyLayout(item.axis, item.ratio, item.cross || 0.5);
     updateHub({ mixer: { ...getHub().mixer, ...item.mixer } });
     dispatch({ type: 'workspace', slots });
-    localStorage.setItem('chinazes:space-current',item.id);
+    localStorage.setItem('chinazes:space-current', item.id);
     window.dispatchEvent(new Event('chinazes:space'));
     return true;
   }
   function remove(item) {
     if (!write(items.filter((v) => v.id !== item.id))) return;
-    localStorage.removeItem('chinazes:space-profile:'+item.id);
-    if(localStorage.getItem('chinazes:space-current')===item.id)localStorage.removeItem('chinazes:space-current');
+    localStorage.removeItem('chinazes:space-profile:' + item.id);
+    if (localStorage.getItem('chinazes:space-current') === item.id)
+      localStorage.removeItem('chinazes:space-current');
     window.dispatchEvent(new Event('chinazes:space'));
     for (const e of item.entries)
       if (!panes.mounted.includes(scoped(e, item.id)))
@@ -188,7 +204,7 @@ export function WorkspaceList({ spaces, compact = false, close }) {
             {edit
               ? 'Новое название'
               : 'Сохранить · ' +
-                [panes.left, panes.right]
+                paneSlots(panes)
                   .filter(Boolean)
                   .map((slot) => label(serviceOf(slot)))
                   .join(' + ')}
@@ -219,9 +235,9 @@ export function WorkspaceList({ spaces, compact = false, close }) {
   );
 }
 export default function Workspaces({ spaces, glass }) {
-  const current=spaces.items.find(item=>item.id===localStorage.getItem('chinazes:space-current'));
+  const current = spaces.items.find((item) => item.id === localStorage.getItem('chinazes:space-current'));
   return (
-    <HubPopover title="Рабочие пространства" icon="spaces" label={glass&&(current?.name||'Пространства')}>
+    <HubPopover title="Рабочие пространства" icon="spaces" label={glass && (current?.name || 'Пространства')}>
       {(close) => <WorkspaceList spaces={spaces} close={close} />}
     </HubPopover>
   );

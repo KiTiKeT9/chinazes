@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import Dashboard from './Dashboard.jsx';
 import { motion } from 'framer-motion';
 import { ServiceIcon } from './Icons.jsx';
 import useLaunchAnimations from './LaunchAnimations.jsx';
@@ -19,7 +20,7 @@ const BLOBS = [
   { color1: '#1DB954', color2: '#1ED760', w: 450, h: 300, x: '80%', y: '70%', dur: 21, drift: 16 },
 ];
 
-export default function LaunchScreen({ spaces, services, onManage, onSelect, glass, unpinned, setPinned }) {
+export default function LaunchScreen({ spaces, services, onManage, onSelect, glass, unpinned, setPinned, visit, search, features }) {
   const screenRef = useRef(null);
   useLaunchAnimations(screenRef, !glass);
   const svcMap = {};
@@ -95,6 +96,7 @@ export default function LaunchScreen({ spaces, services, onManage, onSelect, gla
           {(!glass||!services.length)&&<p className="launch-screen__subtitle">{services.length ? 'Выбери приложение для запуска' : 'Все приложения отключены'}</p>}
         </div>
 
+        {glass&&<Dashboard services={services} visit={visit} search={search} features={features}/>}
         {spaces}
         <div className="launch-screen__categories">
           {(services.length <= 6 ? [{id:'compact',items:services}] : cats).map((cat) => (

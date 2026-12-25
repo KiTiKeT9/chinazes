@@ -49,7 +49,7 @@ function TabGuest({id,setup,...props}) {
   return <webview ref={bind} {...props} src={initialUrl.current}/>;
 }
 
-export default function TabbedServiceView({ service, visible, registerRef, mediaServiceId }) {
+export default function TabbedServiceView({ service, visible, registerRef, mediaServiceId,registry,rememberClosed,pendingRestore }) {
   const [initial] = useState(()=>loadTabs(service, mediaServiceId));
   const [tabs, setTabs] = useState(initial.tabs);
   const [activeId, setActiveId] = useState(initial.activeId);
@@ -83,7 +83,23 @@ export default function TabbedServiceView({ service, visible, registerRef, media
     setActiveId(t.id);
   }, [service.url]);
 
+  useEffect(()=>{
+    if(!registry)return;
+    function restore({url,title,index}){
+      const item={id:nextTabId(),initialUrl:url,url,title,favicon:null};
+      setTabs(old=>[...old.slice(0,index),item,...old.slice(index)]);setActiveId(item.id)
+    }
+    registry.current.set(mediaServiceId,{tabs,restore,activate:setActiveId});
+    if(pendingRestore.current?.slot===mediaServiceId){
+      restore(pendingRestore.current);pendingRestore.current=null;
+    }
+    return()=>registry.current.delete(mediaServiceId);
+  },[tabs,mediaServiceId,registry,pendingRestore]);
   const closeTab = useCallback((id) => {
+    const index=tabs.findIndex(t=>t.id===id);
+    if(index<0||tabs.length<2)return;
+    const {url,title}=tabs[index];
+    if(/^https?:\/\//i.test(url))rememberClosed?.({url,title,index,slot:mediaServiceId});
     setTabs((arr) => {
       const idx = arr.findIndex((t) => t.id === id);
       if (idx === -1 || arr.length === 1) return arr;
@@ -95,7 +111,7 @@ export default function TabbedServiceView({ service, visible, registerRef, media
       return next;
     });
     delete webviewRefs.current[id];
-  }, [activeId]);
+  }, [activeId,tabs,mediaServiceId,rememberClosed]);
 
   const patchTab = useCallback((id, patch) => {
     setTabs((arr) => arr.map((t) => (t.id === id ? { ...t, ...patch } : t)));

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useAudio } from '../audio.js';
 import { stepSkills, parseRecipe } from './studioPolicy.mjs';
 import { getHub, updateHub } from '../hub.js';
-import { serviceOf } from '../panes.js';
+import { serviceOf, paneSlots } from '../panes.js';
 import { layoutFor, planActions } from './assistantActions.mjs';
 
 // Fixed extraction code. No prompt, model output or page text is interpolated.
@@ -42,13 +42,17 @@ const scripts = {
 };
 function visible(state) {
   const { panes, focus, services, axis, views } = state;
-  const slots = focus ? [focus] : [panes.left, panes.right].filter(Boolean);
+  const slots = focus ? [focus] : paneSlots(panes);
   return slots.flatMap((slot, i) => {
     const svc = services.find((s) => s.id === serviceOf(slot));
     const view = views.current[slot];
     if (!view?.isConnected || !svc || svc.virtual) return [];
     const side =
-      slots.length === 1 ? '' : (axis === 'row' ? ['Слева', 'Справа'] : ['Сверху', 'Снизу'])[i] + ' · ';
+      slots.length === 1
+        ? ''
+        : slots.length > 2
+          ? 'Панель ' + (i + 1) + ' · '
+          : (axis === 'row' ? ['Слева', 'Справа'] : ['Сверху', 'Снизу'])[i] + ' · ';
     try {
       const url = new URL(view.getURL());
       if (!['http:', 'https:'].includes(url.protocol)) return [];
@@ -111,8 +115,13 @@ async function apply(steps, state) {
   if (Object.keys(patch).length && !updateHub(patch)) throw Error('Не удалось сохранить настройки.');
   if (steps.some((s) => ['open', 'layout', 'swap'].includes(s.kind))) {
     setFocus(null);
-    applyLayout(layout.axis, ratio);
-    dispatch({ type: 'workspace', slots: layout.slots });
+    state.showApp?.();
+    const pair = steps.filter((s) => s.kind === 'open').length === 2;
+    applyLayout(layout.axis, steps.find((s) => s.ratio)?.ratio ?? (pair ? 0.5 : ratio));
+    dispatch({
+      type: 'workspace',
+      slots: steps.some((s) => s.kind === 'open') ? layout.slots : [...layout.slots, ...(panes.extra || [])],
+    });
   }
   for (const s of steps)
     if (s.kind === 'note') {
@@ -135,7 +144,7 @@ export function useAssistantHub(state) {
     signals.current = channel;
     return () => channel.close();
   }, []);
-  const appKey = [state.panes.left, state.panes.right].filter(Boolean).map(serviceOf).join(',');
+  const appKey = paneSlots(state.panes).map(serviceOf).join(',');
   useEffect(() => {
     if (appKey) signals.current.postMessage('apps');
   }, [appKey]);

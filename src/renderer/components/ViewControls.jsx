@@ -35,7 +35,7 @@ function ZoomControls({ pages, views }) {
     const guests = pages.map(({ slot }) => views.current[slot]).filter(Boolean);
     const refresh = () => {
       setValues(measure());
-      setShared(sharesZoom(guests));
+      setShared(guests.length === 2 && pages.length === 2 && sharesZoom(guests));
       setError(false);
     };
     refresh();
@@ -103,6 +103,7 @@ function ZoomControls({ pages, views }) {
   return (
     <>
       {pages.length === 2 && row('Обе вкладки', -1, values)}
+      {pages.length > 2 && row('Все вкладки', -1, values)}
       {!shared && pages.map(({ label }, index) => row(label, index, [values[index]]))}
       <small role="status">
         {error || values.includes(null)
@@ -115,20 +116,28 @@ function ZoomControls({ pages, views }) {
   );
 }
 
-export default function ViewControls({ expanded, toggle, slots, services, views, axis }) {
+export default function ViewControls({ expanded, toggle, slots, services, views, axis, children }) {
   const pages = slots.flatMap((slot, i) => {
     const service = services.find((item) => item.id === serviceOf(slot));
     if (!service || service.virtual) return [];
     const side = axis === 'column' ? ['Сверху', 'Снизу'] : ['Слева', 'Справа'];
-    return [{ slot, label: (slots.length > 1 ? side[i] + ' · ' : '') + service.name }];
+    return [
+      {
+        slot,
+        label: (slots.length > 2 ? i + 1 + ' · ' : slots.length > 1 ? side[i] + ' · ' : '') + service.name,
+      },
+    ];
   });
   const title = expanded
     ? 'Вернуть панель приложений · Esc'
-    : slots.length === 2
-      ? 'Расширить обе вкладки'
-      : 'Расширить вкладку';
+    : slots.length > 2
+      ? 'Расширить все вкладки'
+      : slots.length === 2
+        ? 'Расширить обе вкладки'
+        : 'Расширить вкладку';
   return (
     <div className="view-controls">
+      {children}
       <button
         className="expand-workspace"
         aria-pressed={expanded}
