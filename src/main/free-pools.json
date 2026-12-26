@@ -1,0 +1,20 @@
+[
+  {
+    "id": "mahdibland",
+    "name": "V2RayAggregator",
+    "desc": "Общий список V2RayAggregator",
+    "url": "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge_base64.txt"
+  },
+  {
+    "id": "pawdroid",
+    "name": "Pawdroid Free",
+    "desc": "Подборка серверов Pawdroid",
+    "url": "https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub"
+  },
+  {
+    "id": "freefq",
+    "name": "freefq",
+    "desc": "Публичный список freefq",
+    "url": "https://raw.githubusercontent.com/freefq/free/master/v2"
+  }
+]

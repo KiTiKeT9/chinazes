@@ -1,3 +1,4 @@
+import { speechChunks } from './spokenText.mjs';
 import { mouthAt, trackVoice } from './chezFace.mjs';
 // One local decoder per renderer. The microphone exists only while capturing a turn.
 let loading, unload;
@@ -126,7 +127,8 @@ export function listen({ ready, partial, result, failed, pause = 0, grammar }) {
 
 function playNative(ctx, data, next, rate) {
   const pcm = atob(data.pcm);
-  const buffer = ctx.createBuffer(1, pcm.length / 2, 16000);
+  const sampleRate=data.sampleRate||16000;
+  const buffer = ctx.createBuffer(1, pcm.length / 2, sampleRate);
   const samples = buffer.getChannelData(0);
   for (let i = 0; i < samples.length; ++i) {
     const n = pcm.charCodeAt(2 * i) | (pcm.charCodeAt(2 * i + 1) << 8);
@@ -141,7 +143,7 @@ function playNative(ctx, data, next, rate) {
   source.start(start);
   trackVoice(() => {
     const time = Math.max(0, (ctx.getOutputTimestamp?.().contextTime ?? ctx.currentTime) - start) * rate;
-    const frame = Math.floor(time * 16000);
+    const frame = Math.floor(time * sampleRate);
     let sum = 0;
     for (let i = frame; i < Math.min(frame + 480, samples.length); i += 4) sum += samples[i] * samples[i];
     const power = Math.sqrt(sum / 120);
@@ -196,13 +198,17 @@ function playBrowser(text, next, error, rate, voice) {
   };
 }
 
-export function say(text, done, rate = 1, voice = '', engine = 'auto') {
-  const clean = text
-    .replace(/```[\s\S]*?```/g, ' Код в чате. ')
-    .replace(/https?:\/\/\S+/g, 'ссылка в чате')
-    .replace(/[*#_`]/g, '')
-    .trim();
-  const chunks = clean.match(/.{1,190}(?:\s|$)|.{1,190}/g) || [];
+export function voiceFor(profile){
+  if(profile.engine==='silero')return profile.sileroVoice||'baya';
+  return profile.engine==='browser'?profile.browserVoice:profile.engine==='piper'?(profile.piperVoice||'irina'):
+    profile.engine==='speechkit'?(profile.speechkitVoice||'marina'):profile.voiceName;
+}
+export function expressionFor(profile) {
+  return profile.engine==='silero'?{mood:profile.sileroMood||'auto',strength:profile.sileroStrength??65}:undefined;
+}
+export function say(text, done, rate = 1, voice = '', engine = 'auto', {expression,preview=false,onPlayback}={}) {
+  const chunks = speechChunks(text,210,engine==='silero');
+  const neural=engine==='silero'||engine==='piper'||engine==='speechkit';
   const api = window.chinazes.chez;
   let stopped = false,
     cancel,
@@ -223,8 +229,12 @@ export function say(text, done, rate = 1, voice = '', engine = 'auto') {
     stop();
     done(message);
   }
-  const failed = () => finish('Не удалось озвучить ответ. Проверь синтезатор и русский голос в профиле.');
-  const prepare = () => (engine === 'browser' ? null : api.synthesize(chunks[0], voice).catch(() => null));
+  const failed = () => finish(engine==='speechkit'?'SpeechKit не ответил. Проверь API-ключ, доступ к синтезу и подключение.':
+    engine==='silero'?'Не удалось озвучить ответ. Проверь пакет Silero в профиле.':
+    engine==='piper'?'Не удалось озвучить ответ. Проверь установку голоса Piper в профиле.':
+    'Не удалось озвучить ответ. Проверь синтезатор и русский голос в профиле.');
+  const prepare=()=>engine==='browser'?null:(preview?api.previewVoice(voice,engine,rate,expression)
+    :api.synthesize(chunks[0],voice,engine,rate,expression)).catch(()=>null);
   async function next() {
     if (stopped) return;
     trackVoice(null);
@@ -240,14 +250,15 @@ export function say(text, done, rate = 1, voice = '', engine = 'auto') {
         ctx ||= new AudioContext();
         await ctx.resume();
         if (stopped) return;
-        cancel = playNative(ctx, data, next, rate);
+        cancel = playNative(ctx, data, next, neural?1:rate);
+        onPlayback?.();
         if (chunks.length) pending = prepare();
         return;
       } catch {
         /* Let the platform's browser voice try this chunk. */
       }
     }
-    if (engine === 'native') return failed();
+    if (engine === 'native'||neural) return failed();
     cancel = playBrowser(phrase, next, failed, rate, voice);
   }
   next().catch(failed);

@@ -58,6 +58,10 @@ export function AnswerStats({ stats }) {
       </span>
       <span>Ответ {generated} ток.</span>
       {reasoning > 0 && <span>Размышления {format(reasoning)} ток.</span>}
+      {stats.prefill>0 && <span>Чтение {format(Math.round(stats.prefill))} ток/с</span>}
+      {stats.cached!=null && input>0 && <span title={format(stats.cached)+' из '+prompt+' входных токенов использованы повторно'}>Кэш {format(stats.cached*100/input)}%</span>}
+      {stats.accepted!=null && <span title="Доля принятых предложений MTP">MTP {format(stats.accepted*100)}%</span>}
+      {stats.omitted>0 && <span className="strata-omitted" title="Старые сообщения остались в истории, но не вошли в этот запрос">Вне контекста · {stats.omitted} сообщ.</span>}
     </div>
   );
 }

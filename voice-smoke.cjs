@@ -1,18 +1,26 @@
-// Isolated profile. No live API, microphone or speaker output.
+// Isolated profile, no microphone or speaker output. Only --strata-live uses a real local endpoint.
 const { app, ipcMain, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const wait = require('node:timers/promises').setTimeout;
-const ai = require('./src/main/ai-provider');
-const speech = require('./src/main/chez-tts');
+const appRoot=process.argv.includes('--packaged')?path.join(__dirname,'release',process.env.CHINAZES_TEST_BUILD||'chez-voices','win-unpacked','resources','app.asar'):__dirname;
+const ai = require(path.join(appRoot,'src/main/ai-provider'));
+const speech = require(path.join(appRoot,'src/main/chez-tts'));
 app.setPath('userData', fs.mkdtempSync(path.join(app.getPath('temp'), 'chinazes-voice-')));
 const requests = [],
   spoken = [],
   claims = [];
+const strataLive = process.argv.includes('--strata-live');
+const nativeFetch = global.fetch;
 let offline = false;
 global.fetch = async (url, options) => {
+  if (strataLive) {
+    assert.ok(url.startsWith('http://127.0.0.1:18082/v1/') || url==='http://127.0.0.1:18082/metrics');
+    return nativeFetch(url, options);
+  }
   const local = url.startsWith('http://localhost:');
+  if (url.endsWith('/api/ps')) return Response.json({ models: [] });
   if (url.endsWith('/api/v1/models'))
     return Response.json({
       models: [
@@ -49,7 +57,7 @@ app
       width: 410,
       height: 690,
       frame: false,
-      webPreferences: { preload: path.resolve('src/main/preload.js'), backgroundThrottling: false },
+      webPreferences: { preload: path.join(appRoot,'src/main/preload.js'), backgroundThrottling: false },
     });
     const c = window.webContents;
     c.setAudioMuted(true);
@@ -62,11 +70,33 @@ app
       prompt: 'private prompt',
     }));
     ipcMain.handle('chez:voices', () => voices);
+    const neural=process.argv.includes('--piper');
+    const silero=process.argv.includes('--silero')?require(path.join(appRoot,'src/main/chez-silero')):null;
+    const piper=require(path.join(appRoot,'src/main/chez-piper'));
+    const voiceRoot=path.join(app.getPath('appData'),'chinazes','voices');
+    const previewed=[];
+    ipcMain.handle('chez:voice-catalog',()=>({silero:silero?.catalog(voiceRoot),packs:neural?piper.catalog(voiceRoot):[],speechkit:false}));
+    ipcMain.handle('chez:voice-preview',async(_,id,engine,rate,expression)=>{
+      if(silero&&engine==='silero'){
+        const result=await silero.voice(c,voiceRoot,id,'Ого, у нас получилось! Спасибо, что ты рядом. Хочешь попробовать ещё?',rate,expression);
+        if(result){
+          const data=Buffer.from(result.pcm,'base64');
+          previewed.push({id,expression,hz:result.sampleRate,length:data.length,hash:require('node:crypto').createHash('sha256').update(data).digest('hex')});
+        }
+        return result;
+      }
+      if(!neural||engine!=='piper')return null;
+      console.log('Piper test',id,engine,rate);
+      const result=await piper.voice(c,voiceRoot,id,'Привет! Я Чез. Как тебе мой голос?',rate);
+      if(result)previewed.push([result.sampleRate,Buffer.from(result.pcm,'base64').length]);
+      return result;
+    });
     ipcMain.handle('chez:preferences', () => ({ provider:'dot', prompt:'', hotkey:'F9' }));
     ipcMain.handle('chez:dot-status', () => ({ available: false }));
     ipcMain.handle('chez:claim', (_e, on) => claims.push(on));
-    ipcMain.handle('chez:speak', (_e, text, name) => {
-      spoken.push({ text, name });
+    ipcMain.handle('chez:speak', (_e, text, name, engine, rate, expression) => {
+      spoken.push({ text, name, engine, rate, expression });
+      if(silero&&engine==='silero')return silero.voice(c,voiceRoot,name,text,rate,expression);
       return { pcm: Buffer.alloc(16000 * 2 * 20).toString('base64'), cues: [] };
     });
     ipcMain.handle('chez:stop-speech', () => {});
@@ -104,7 +134,151 @@ app
       );
       await wait(80);
     }
-    await c.loadFile('dist/index.html', { hash: 'chez' });
+    await c.loadFile(path.join(appRoot,'dist/index.html'), { hash: 'chez' });
+    if (silero) {
+      assert.ok(silero.catalog(voiceRoot).installed);
+      await click('.voice-profile');
+      await input('[aria-label="Синтез речи"]','silero');
+      await check(q('.silero-voices button')+'.getAttribute("aria-pressed")==="true"');
+      await click('[aria-label="Аниме"] button:nth-child(2)');
+      await run(q('.silero-voices')+'.scrollIntoView({block:"center",behavior:"instant"})');
+      await c.capturePage();c.invalidate();await wait(400);
+      fs.writeFileSync(path.join(app.getPath('temp'),'chinazes-silero-preview.png'),(await c.capturePage()).toPNG());
+      for(const [i,id] of ['baya','kseniya','xenia','mio','aki','yuna'].entries()){
+        const group=i<3?'Голос Silero':'Аниме';
+        await click('[aria-label="'+group+'"] button:nth-child('+(i%3+1)+')');
+        if(i===5){
+          await input('[aria-label="Интонация"]','gentle');
+          await input('[aria-label="Выразительность"]','80');
+        }
+        await click('.voice-demo');
+        for(let n=0;n<400&&previewed.length<=i;n++)await wait(75);
+        assert.equal(previewed[i]?.id,id);
+        assert.equal(previewed[i]?.hz,48000);
+        assert.ok(previewed[i]?.length>30000);
+        await check(q('.voice-demo')+'.textContent.includes("Остановить")');
+        await click('.voice-demo');
+      }
+      assert.equal(new Set(previewed.map(p=>p.hash)).size,6);
+      assert.deepEqual(previewed[4].expression,{mood:'auto',strength:65});
+      assert.deepEqual(previewed[5].expression,{mood:'gentle',strength:80});
+      await click('.as-primary');
+      await check(q('.voice-profile'));
+      await run('[...document.querySelectorAll("button")].find(b=>b.textContent==="Проба голоса").click()');
+      for(let i=0;i<50&&!spoken.length;i++)await wait(75);
+      assert.equal(spoken[0]?.name,'yuna');
+      assert.deepEqual(spoken[0]?.expression,{mood:'gentle',strength:80});
+      await click('.voice-profile');
+      await check(q('[aria-label="Синтез речи"]')+'.value==="silero"');
+      await check(q('[aria-label="Интонация"]')+'.value==="gentle"');
+      await check(q('[aria-label="Выразительность"]')+'.value==="80"');
+      await check(q('[aria-label="Аниме"] button:nth-child(3)')+'.getAttribute("aria-pressed")==="true"');
+      silero.dispose(c);
+      console.log('PASS Silero, six distinct 48 kHz previews, stop, saved expression in profile and chat');
+      app.exit(0);return;
+    }
+    if (neural) {
+      assert.ok(piper.catalog(voiceRoot).find(v=>v.id==='irina')?.installed);
+      await click('.voice-profile');
+      await input('[aria-label="Синтез речи"]','piper');
+      await check(q('[aria-label="Голос"]')+'.value==="irina"');
+      await check(q('.voice-demo')+'.textContent.includes("Послушать")');
+      await run(q('.voice-options')+'.scrollIntoView({block:"start",behavior:"instant"})');
+      await c.capturePage();c.invalidate();await wait(400);
+      fs.writeFileSync(path.join(app.getPath('temp'),'chinazes-piper-preview.png'),(await c.capturePage()).toPNG());
+      await click('.voice-demo');
+      for(let i=0;i<160&&!previewed.length;i++)await wait(75);
+      assert.equal(previewed[0]?.[0],22050,'real neural audio');
+      assert.ok(previewed[0][1]>30000);
+      await click('.voice-demo');
+      await input('[aria-label="Синтез речи"]','speechkit');
+      await check(q('.voice-cloud'));
+      assert.equal(await run(q('.voice-demo')+'.disabled'),true);
+      await input('[aria-label="Синтез речи"]','piper');
+      await click('.as-primary');
+      await check(q('.voice-profile'));
+      await click('.voice-profile');
+      await check(q('[aria-label="Синтез речи"]')+'.value==="piper"');
+      piper.dispose(c);
+      console.log('PASS Piper preview, local PCM, stop, SpeechKit key guard, saved voice',previewed);
+      app.exit(0);return;
+    }
+    if (strataLive) {
+      const bridge = 'window.chinazes.ai';
+      const state = () => run(bridge + '.listLocalModels("strata")');
+      const start = await state();
+      assert.ok(!start.online && start.models.length && start.installed, 'Requires a stopped Strata APEX installation');
+      const model = start.models[0];
+      const picker = '.model-picker select';
+      const shot = async (name) => {
+        if (!process.env.CHINAZES_CAPTURE) return;
+        await c.capturePage();
+        await run(q('.as-source') + '.scrollIntoView({block:"start",behavior:"instant"})');
+        c.invalidate();
+        await wait(300);
+        const file = path.join(app.getPath('temp'), 'chinazes-strata-' + name + '.png');
+        fs.writeFileSync(file, (await c.capturePage()).toPNG());
+        console.log(file);
+      };
+      await click('.voice-profile');
+      await check(q('.as-form option[value="strata"]'));
+      await click('.as-source__modes button:nth-child(2)');
+      await check(q('.as-source select')+'.value==="strata"');
+      await check(q('.model-picker option[value='+JSON.stringify(model)+']'));
+      if(start.models.length>1) await input(picker,model);
+      await check(q(picker)+'.value==='+JSON.stringify(model));
+      assert.equal(await run(q('.model-picker option[value="__custom"]')), null);
+      await shot('disk');
+      await click('.local-power');
+      await check(q('.local-service[data-state="loaded"]'),185000);
+      try {
+        assert.ok((await state()).loaded.includes(model));
+        assert.equal((await state()).details[model].activeContext,65536);
+        await check(q('.strata-monitor meter'),10000);
+        await shot('ready');
+        await click('.strata-choice [data-value="fast"]');
+        await check(q('.strata-choice [data-value="fast"][aria-pressed="true"]'));
+        await click('.as-form .as-primary');
+        await visible('Локально · ' + model);
+        await input('.ai-chat-textarea', 'Ответь только словом готово.');
+        await click('.chez-send');
+        await check(q('.ai-stats')+'?.innerText.includes("Кэш")',60000);
+        await check(q('.ai-stats')+'?.innerText.includes("Чтение")');
+        assert.equal(await run(q('.ai-reasoning')),null);
+        await click('.strata-toggle');
+        await check(q('.strata-monitor meter'),10000);
+        await check(q('.ai-chat-textarea')+'.getBoundingClientRect().bottom < innerHeight+1');
+        await click('.strata-choice [data-value="full"]');
+        await click('.strata-choice [data-value="131072"]');
+        await check(q('.strata-apply button'));
+        assert.equal((await state()).details[model].activeContext,65536);
+        await click('.strata-apply button');
+        await check(q('.model-quick')+'?.disabled===false && '+q('.strata-toggle')+'?.textContent.includes("128K")',190000);
+        assert.equal((await state()).details[model].activeContext,131072);
+        await check(q('.strata-monitor meter'),10000);
+        if(process.env.CHINAZES_CAPTURE) {
+          await c.capturePage();
+          c.invalidate();
+          await wait(450);
+          fs.writeFileSync(path.join(app.getPath('temp'),'chinazes-strata-chat.png'), (await c.capturePage()).toPNG());
+        }
+        await click('.strata-toggle');
+        await click('.voice-profile');
+        await check(q(picker)+'.value==='+JSON.stringify(model));
+        await check(q('.local-service[data-state="loaded"]'));
+        await click('.as-form .as-primary');
+        await check(q('.model-quick[data-loaded="true"]'));
+        await click('.model-quick');
+        await check(q('.model-quick[data-loaded="false"]'), 25000);
+        assert.equal((await state()).details[model].context,131072);
+        assert.equal((await state()).online, false);
+        console.log('PASS Strata live: 64K, monitor, fast mode, chat, 128K restart, profile save, unload');
+      } finally {
+        if ((await state()).online) await run(bridge+'.localServer("strata","unload",'+JSON.stringify(model)+')');
+      }
+      app.exit(0);
+      return;
+    }
     if (process.argv.includes('--profiles')) {
       await require('./profile-scenarios.cjs')({
         ai,

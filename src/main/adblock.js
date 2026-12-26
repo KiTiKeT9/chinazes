@@ -23,10 +23,13 @@ function createFilter() {
   return {
     configure(value) { flags = { global: value?.global === true, vk: value?.vk === true }; },
     status() { return { ...flags, blocked }; },
-    attach(ses, isVk) {
+    attach(ses, isVk, canRequest) {
       if (sessions.has(ses)) return;
       sessions.add(ses);
-      ses.webRequest.onBeforeRequest({urls: ['http://*/*', 'https://*/*']}, (details, done) => {
+      const urls = ['http://*/*', 'https://*/*'];
+      if (canRequest) urls.push('ws://*/*', 'wss://*/*');
+      ses.webRequest.onBeforeRequest({urls}, (details, done) => {
+        if (canRequest && !canRequest()) return done({ cancel: true });
         const cancel = shouldBlock(details, isVk, flags);
         if (cancel) blocked++;
         done({ cancel });

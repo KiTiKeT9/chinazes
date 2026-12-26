@@ -45,18 +45,22 @@ function loadLastUrl(serviceId, fallback) {
   return fallback;
 }
 
-export default function ServiceView({ service, visible, registerRef, mediaServiceId }) {
+export default function ServiceView({ service, visible, registerRef, mediaServiceId, onFailure, covered }) {
   const ref = useRef(null);
   const [loading, setLoading] = useState(true);
   // Use the last-known URL (persisted across app restarts) as initial src.
   const initialUrl = useRef(loadLastUrl(mediaServiceId || service.id, service.url)).current;
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     const wv = ref.current;
     if (!wv) return;
     registerRef?.(wv);
-    const onStart = () => setLoading(true);
+    const onStart = () => { setLoading(true); onFailure?.(''); };
     const onStop = () => setLoading(false);
+    const onFail = (e) => {
+      if (e.isMainFrame && e.errorCode !== -3) onFailure?.('Ошибка загрузки страницы (' + e.errorCode + ').');
+    };
+    wv.addEventListener('did-fail-load', onFail);
     const onDomReady = () => {
       // Per-service custom CSS injection (e.g. Gmail dark mode).
       try {
@@ -98,6 +102,7 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
     wv.addEventListener('did-navigate-in-page', onNavigate);
     
     return () => {
+      wv.removeEventListener('did-fail-load', onFail);
       wv.removeEventListener('did-start-loading', onStart);
       wv.removeEventListener('did-stop-loading', onStop);
       wv.removeEventListener('dom-ready', onDomReady);
@@ -109,7 +114,7 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
 
       registerRef?.(null);
     };
-  }, [registerRef, service.id, service.name, mediaServiceId]);
+  }, [registerRef, service.id, service.name, mediaServiceId, onFailure]);
 
   // Built-in defaults — services where audio should keep playing in background
   // (voice calls, streams, music). Custom services default to `false` (user can
@@ -143,16 +148,16 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
     };
   }, [service.id, service.custom]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     const wv = ref.current;
     if (!wv) return;
     const allowBg = keepBg && bgEligible;
-    setMediaMode(wv,visible,allowBg);
-  }, [visible, keepBg, bgEligible, service.id]);
+    setMediaMode(wv,visible && !covered,allowBg);
+  }, [visible, keepBg, bgEligible, service.id, covered]);
 
   const allowBg = keepBg && bgEligible;
   const containerStyle = !visible
-    ? allowBg
+    ? allowBg || service.id === 'tiktok'
       ? { opacity: 0, visibility: 'hidden', position: 'absolute', pointerEvents: 'none', width: '100%', height: '100%' }
       : { display: 'none' }
     : {};
@@ -180,7 +185,7 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
         src={initialUrl}
         partition={service.partition}
         allowpopups="true"
-        webpreferences="autoplayPolicy=document-user-activation-required"
+        webpreferences={service.id === 'tiktok' ? 'autoplayPolicy=no-user-gesture-required' : 'autoplayPolicy=document-user-activation-required'}
         style={{ width: '100%', height: '100%' }}
       />
     </motion.div>

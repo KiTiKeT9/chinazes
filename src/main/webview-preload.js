@@ -540,6 +540,8 @@ console.warn = function (...args) {
   // Keep the page player's own volume separate from the application gain.
   const levels=new WeakMap();
   let gain=1, blockClips=false, tiktok=false, allowedUntil=0;
+  let feedMode='visible', feedAutoplay=true, suspended=null;
+  const feedHost = /(^|\.)tiktok\.com$/.test(location.hostname);
   function adjust(m,base){
     const old=levels.get(m);
     if(base===undefined)base=old && Math.abs(m.volume-old.output)<0.00001 ? old.base : m.volume;
@@ -548,10 +550,14 @@ console.warn = function (...args) {
     if(Math.abs(m.volume-output)>0.00001)m.volume=output;
   }
   function stopAutoplay(m){
-    if(!blockClips || m.tagName!=='VIDEO')return;
-    const clip=tiktok || /(^|\.)tiktok\.com$/.test(location.hostname) ||
-      (/(^|\.)youtube\.com$/.test(location.hostname) && location.pathname.startsWith('/shorts/'));
-    if(clip && !m.paused && !navigator.userActivation?.isActive && Date.now()>allowedUntil)m.pause();
+    if(m.tagName!=='VIDEO' || m.paused)return;
+    if(tiktok && feedMode==='off') {
+      m.pause();
+      return;
+    }
+    const block = tiktok || feedHost ? !feedAutoplay :
+      blockClips && /(^|\.)youtube\.com$/.test(location.hostname) && location.pathname.startsWith('/shorts/');
+    if(block && !navigator.userActivation?.isActive && Date.now()>allowedUntil)m.pause();
   }
   for(const name of ['pointerdown','keydown'])document.addEventListener(name,e=>{if(e.isTrusted)allowedUntil=Date.now()+1500;},true);
   document.addEventListener('play',e=>{
@@ -559,11 +565,29 @@ console.warn = function (...args) {
   },true);
   document.addEventListener('volumechange',e=>{if(e.target instanceof HTMLMediaElement)adjust(e.target);},true);
   ipcRenderer.on('chinazes:policy',(_,options)=>{
-    const changed=options.previews && !blockClips;
+    const previousMode=feedMode;
+    const nextAutoplay=options.tiktokAutoplay!==false;
+    const changed=options.tiktok || feedHost ? feedAutoplay && !nextAutoplay : options.previews && !blockClips;
+    feedAutoplay=nextAutoplay;
+    feedMode=options.mode;
     gain=options.gain;blockClips=options.previews;tiktok=options.tiktok;
+    if(tiktok && feedMode==='off' && previousMode!=='off') {
+      // Remember only the current clip. Never start a manually paused or recycled player.
+      const videos=[...document.querySelectorAll('video')].filter(v=>!v.paused && !v.ended && v.currentSrc);
+      const video=videos.find(v=>v===recent) || videos.find(v=>!v.muted) || videos[0];
+      suspended=video ? {video,src:video.currentSrc} : null;
+    }
     for(const m of document.querySelectorAll('audio,video')){
       adjust(m);
-      if(changed)stopAutoplay(m);
+      if(changed || (tiktok && feedMode==='off'))stopAutoplay(m);
+    }
+    if(tiktok && feedMode==='visible' && suspended) {
+      const {video,src}=suspended;
+      suspended=null;
+      if(feedAutoplay && video.isConnected && video.paused && !video.ended &&
+        src===video.currentSrc && ![...document.querySelectorAll('video')].some(v=>!v.paused)) {
+        video.play().catch(()=>{});
+      }
     }
     window.postMessage({__chinazesAlerts:options.notifications},location.origin);
   });

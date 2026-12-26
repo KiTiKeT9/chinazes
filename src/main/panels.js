@@ -65,6 +65,10 @@ module.exports = function installPanels(getMain, show = true) {
     const pinned = value?.pinned === true;
     panel.setOpacity(Math.max(0.45, Math.min(1, Number(value?.opacity) || 1)));
     if (panel.isAlwaysOnTop() !== pinned) panel.setAlwaysOnTop(pinned, 'floating');
+    // Some Windows desktops ignore the floating level for detached players.
+    if (process.platform === 'win32' && pinned && !panel.isAlwaysOnTop()) {
+      panel.setAlwaysOnTop(true, 'pop-up-menu');
+    }
     return { pinned: panel.isAlwaysOnTop(), opacity: panel.getOpacity() };
   });
   ipcMain.on('panel:focus', (event, slot) => {

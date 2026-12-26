@@ -1,30 +1,26 @@
-import { Client, GatewayIntentBits, REST, Routes, Collection } from 'discord.js';
-import { readdirSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
+import { Music, musicCommands } from './music.js';
+import { MediaError } from './sources.js';
 
-dotenv.config();
+const standalone = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
+if (standalone) dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)) });
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-// AIRI IPC Bridge (communicates with Chinazes main process)
-let airiBridge = null;
-
-class AIRIDiscordBot {
+export class AIRIDiscordBot {
   constructor() {
     this.client = new Client({
       intents: [
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
-        GatewayIntentBits.MessageContent,
-        GatewayIntentBits.GuildMembers,
+        GatewayIntentBits.GuildVoiceStates,
+        ...(process.env.AIRI_MESSAGE_CONTENT === '1' ? [GatewayIntentBits.MessageContent] : []),
       ],
+      allowedMentions: { parse: [], repliedUser: false },
     });
 
-    this.commands = new Collection();
-    this.allowedChannels = new Set();
+    this.guildId = process.env.DISCORD_GUILD_ID?.trim();
+    this.music = new Music();
     this.userConversations = new Map();
     this.autoReplyEnabled = new Set();
     
@@ -32,19 +28,27 @@ class AIRIDiscordBot {
   }
 
   setupEventHandlers() {
-    this.client.on('ready', () => {
+    this.client.once(Events.ClientReady, () => {
       console.log(`[AIRI Bot] Logged in as ${this.client.user.tag}`);
       this.registerSlashCommands();
     });
 
-    this.client.on('interactionCreate', async (interaction) => {
+    this.client.on(Events.VoiceStateUpdate, (previous, next) => {
+      this.music.voiceChanged(previous, next, this.client.user?.id);
+    });
+    this.client.on(Events.GuildDelete, guild => this.music.stop(guild.id));
+    this.client.on(Events.Error, error => console.error('[AIRI Bot] Discord:', error.code || error.name));
+
+    this.client.on(Events.InteractionCreate, async (interaction) => {
       if (!interaction.isChatInputCommand()) return;
-      await this.handleCommand(interaction);
+      await this.handleCommand(interaction).catch(error => {
+        console.warn('[AIRI Bot] Interaction expired or unavailable:', error.code || error.name);
+      });
     });
 
     this.client.on('messageCreate', async (message) => {
       // Ignore bot messages and DMs
-      if (message.author.bot || !message.guild) return;
+      if (message.author.bot || !message.guild || !message.content) return;
       
       await this.handleMessage(message);
     });
@@ -52,6 +56,7 @@ class AIRIDiscordBot {
 
   async registerSlashCommands() {
     const commands = [
+      ...musicCommands,
       {
         name: 'airi',
         description: 'AIRI AI assistant commands',
@@ -109,24 +114,33 @@ class AIRIDiscordBot {
       },
     ];
 
-    const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
-    
     try {
-      console.log('[AIRI Bot] Registering slash commands...');
-      await rest.put(
-        Routes.applicationCommands(this.client.user.id),
-        { body: commands }
-      );
-      console.log('[AIRI Bot] Slash commands registered');
+      const guildId = this.guildId;
+      const guild = guildId && this.client.guilds.cache.get(guildId);
+      if (guildId && !guild) throw Error('Проверь DISCORD_GUILD_ID и приглашение бота на сервер.');
+      const manager = guild ? guild.commands : this.client.application.commands;
+      const existing = await manager.fetch();
+      // Preserve unrelated commands registered for the same application.
+      for (const command of commands) {
+        const entry = existing.find(c => c.name === command.name && c.type === 1);
+        if (!entry) await manager.create(command);
+        else if (!entry.equals(command, true)) await manager.edit(entry.id, command);
+      }
+      console.log('[AIRI Bot] Slash commands ready:', commands.map(c => '/' + c.name).join(' '));
     } catch (error) {
-      console.error('[AIRI Bot] Failed to register commands:', error);
+      console.error('[AIRI Bot] Failed to register commands:', error.code || error.message);
     }
   }
 
   async handleCommand(interaction) {
-    const subcommand = interaction.options.getSubcommand();
-    
     try {
+      if (!interaction.inCachedGuild()) throw new MediaError('Эта команда доступна только на сервере.');
+      if (this.guildId && interaction.guildId !== this.guildId) throw new MediaError('Для этого сервера бот не настроен.');
+      if (interaction.commandName !== 'airi') {
+        if (musicCommands.some(c => c.name === interaction.commandName)) return await this.music.command(interaction);
+        return;
+      }
+      const subcommand = interaction.options.getSubcommand();
       switch (subcommand) {
         case 'status':
           await this.cmdStatus(interaction);
@@ -145,11 +159,11 @@ class AIRIDiscordBot {
           break;
       }
     } catch (error) {
-      console.error('[AIRI Bot] Command error:', error);
-      await interaction.reply({ 
-        content: '❌ An error occurred. Please try again.',
-        ephemeral: true 
-      });
+      const expected = error instanceof MediaError;
+      if (!expected) console.error('[AIRI Bot] Command failed:', error.code || error.name);
+      const content = expected ? error.message : 'Не удалось выполнить команду. Проверь права бота и подключение.';
+      if (interaction.deferred || interaction.replied) return interaction.editReply({ content });
+      return interaction.reply({ content, flags: MessageFlags.Ephemeral });
     }
   }
 
@@ -259,6 +273,7 @@ class AIRIDiscordBot {
 
   async handleMessage(message) {
     // Check if auto-replies enabled for this channel
+    if (this.guildId && message.guildId !== this.guildId) return;
     if (!this.autoReplyEnabled.has(message.channelId)) return;
 
     // Check if message mentions the bot or contains @airi
@@ -267,13 +282,13 @@ class AIRIDiscordBot {
                       content.includes('@airi') || 
                       content.includes('airi');
 
-    if (!isMention && !this.autoReplyEnabled.has(message.channelId)) return;
+    if (!isMention && process.env.AIRI_MESSAGE_CONTENT !== '1') return;
 
     // Get message context (last 10 messages)
     const context = await this.getMessageContext(message.channel, 10);
 
     // Build conversation history for this user
-    const userKey = `discord:${message.author.id}`;
+    const userKey = `discord:${message.guildId}:${message.channelId}:${message.author.id}`;
     const userHistory = this.userConversations.get(userKey) || [];
 
     try {
@@ -298,7 +313,7 @@ class AIRIDiscordBot {
           { role: 'user', content: message.content, timestamp: Date.now() },
           { role: 'assistant', content: response, timestamp: Date.now() }
         );
-        this.userConversations.set(userKey, userHistory);
+        this.userConversations.set(userKey, userHistory.slice(-20));
       }
     } catch (error) {
       console.error('[AIRI Bot] Message handling error:', error);
@@ -374,34 +389,35 @@ class AIRIDiscordBot {
     }
   }
 
-  async start() {
-    if (!process.env.DISCORD_TOKEN) {
-      console.error('[AIRI Bot] DISCORD_TOKEN not set in environment');
+  async start(token = process.env.DISCORD_TOKEN) {
+    if (!token) {
+      console.error('[AIRI Bot] Заполни DISCORD_TOKEN в discord-bot/.env и повтори запуск.');
       return false;
     }
 
     try {
-      await this.client.login(process.env.DISCORD_TOKEN);
+      await this.client.login(token);
       return true;
     } catch (error) {
-      console.error('[AIRI Bot] Failed to start:', error);
+      console.error('[AIRI Bot] Failed to start:', error.code || error.name);
+      await this.stop();
       return false;
     }
   }
 
   async stop() {
-    if (this.client.isReady()) {
-      await this.client.destroy();
-    }
+    this.music.stop();
+    await this.client.destroy();
   }
 }
 
-// Create and export singleton
 const bot = new AIRIDiscordBot();
 
-// Start if run directly
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  bot.start();
+if (standalone) {
+  const shutdown = async () => { await bot.stop(); };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+  bot.start().then(ok => { if (!ok) process.exitCode = 1; });
 }
 
 export default bot;

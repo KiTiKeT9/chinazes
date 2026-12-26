@@ -11,11 +11,176 @@ function temp(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+const {fitHistory,thinkingFor,hardware}=require('./src/main/strata-chat');
+test('Strata counts overflowing history by whole exchanges, preserving role, current message and cacheable prefix',async()=>{
+  const history=Array.from({length:40},(_,i)=>({role:i%2?'assistant':'user',content:'текст'.repeat(220)+i}));
+  const messages=[{role:'system',content:'role'},...history,{role:'user',content:'Текущий вопрос'}];
+  const count=async (url,{body})=>{
+    assert.equal(url,'http://127.0.0.1:18082/v1/messages/count_tokens');
+    const {messages:parts,system}=JSON.parse(body);
+    assert.equal(system,'role');
+    assert.equal(parts[0].role,'user');
+    return Response.json({input_tokens:parts.length*1000});
+  };
+  const trim=await fitHistory(messages,'model',32768,count);
+  assert.equal(trim.omitted,14);
+  assert.deepEqual(trim.messages,[messages[0],...messages.slice(15)]);
+  const full=await fitHistory(messages,'model',65536,count);
+  assert.deepEqual(full.messages,messages);
+  assert.equal(messages.length,42);
+  await assert.rejects(fitHistory([messages[0],{role:'user',content:'X'.repeat(50000)}],'model',32768,
+    async()=>Response.json({input_tokens:32881})),/не помещается/);
+});
+test('Strata short histories avoid tokenization and unavailable counters fall back conservatively',async()=>{
+  const item={role:'user',content:'small task'};
+  const short=await fitHistory([item],'model',65536,()=>assert.fail());
+  assert.equal(short.messages[0],item);
+  const old={role:'user',content:'abc'.repeat(11000)};
+  const result=await fitHistory([old,{role:'assistant',content:'ok'},item],'model',32768,async()=>Response.json({}, {status:404}));
+  assert.equal(result.omitted,2);
+  assert.deepEqual(result.messages,[item]);
+});
+test('Strata thinking mode is conservative and keeps full reasoning for complex tasks and images',()=>{
+  const plain=[{role:'user',content:'Привет!'}];
+  assert.equal(thinkingFor('auto',plain),false);
+  assert.equal(thinkingFor('full',plain),true);
+  assert.equal(thinkingFor('fast',plain),false);
+  assert.equal(thinkingFor('auto',[{role:'user',content:'Привет, проверь код.'}]),true);
+  assert.equal(thinkingFor('auto',[{role:'user',content:[{type:'image_url'}]}]),true);
+});
+test('Strata monitor returns numeric hardware totals only',async()=>{
+  const view=await hardware(async()=>Response.json({hardware:{gpu_mem_total:12900,gpu_mem_used:10000,gpu_util:89,ram_total:64000,ram_used:19000},requests:[{text:'private'}]}));
+  assert.equal(view.gpuUtil,89);
+  assert.equal(view.gpuUsed,10000);
+  assert.equal(view.ramTotal,64000);
+  assert.ok(!JSON.stringify(view).includes('private'));
+});
+test('Strata combines split timing and usage events and measures cache and MTP',async()=>{
+  const events=[{choices:[{delta:{content:'ok'}}]},{timings:{predicted_per_second:152,prompt_per_second:2350,draft_n:8,draft_n_accepted:6}},{choices:[],usage:{prompt_tokens:200,completion_tokens:2,prompt_tokens_details:{cached_tokens:165}}}];
+  const stats=await readStream(new Response(events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')).body,{provider:'strata',messages:[],onChunk(){}});
+  assert.equal(stats.cached,165);assert.equal(stats.accepted,.75);
+  assert.equal(stats.rate,152);assert.equal(stats.prefill,2350);assert.equal(stats.estimatedRate,false);
+});
 const offline = async () => {
   throw Error('offline');
 };
 const catalog = () =>
   Response.json({ data: [{ id: 'tiny' }, { id: 'private:cloud' }, { id: 'text-embedding-1' }] });
+
+test('Strata scans complete APEX tiers as one model per pack and survives a restart', async t => {
+  const dir = temp(t);
+  const root = path.join(dir,'APEX-Nano');
+  const write = file => {
+    const dest = path.join(root,file);
+    fs.mkdirSync(path.dirname(dest),{recursive:true});
+    fs.writeFileSync(dest,'test');
+  };
+  const absent = async () => { throw Object.assign(Error('offline'),{cause:{code:'ECONNREFUSED'}}); };
+  const settings = {request:absent, strataOptions:{roots:[dir],find:async()=>dir,launch:()=>assert.fail('scan must not launch a process')}};
+  const local = createLocalAI(dir,settings);
+  write('Nano/trunk40-Nano.gguf');
+  write('mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf');
+  assert.deepEqual((await local.list('strata')).models,[]);
+  for(const file of ['Nano/PLE-Nano-Q4_0.gguf','expert-profile-40x256.bin','Nano/pack/index.txt',
+    'Nano/pack/dense.bin','Nano/pack/native_experts.txt']) write(file);
+  for(const file of ['tokenizer.json','chat_template.jinja','vocab.json','merges.txt','token_type.json']) {
+    write('Nano/pack/tokenizer/'+file);
+  }
+  for(const file of ['dense.bin','dense.txt','experts.bin','experts.txt']) write('mtp-q8-runtime/'+file);
+  const id = 'qwen4-35b-a3b-ud-iq3_xxs';
+  const info = await local.list('strata');
+  assert.deepEqual(info.models,[id]);
+  assert.equal(info.details[id].vision,true);
+  assert.equal(info.details[id].mtp,true);
+  assert.equal(info.details[id].context,65536);
+  const pack = (await local.strata.discover()).get(id);
+  const config = require('./src/main/strata').runConfig(pack,dir);
+  assert.equal(config.exe,'component:strata-q4-lite');
+  assert.equal(config.args[config.args.indexOf('--max-context')+1],'65536');
+  assert.equal(config.args[config.args.indexOf('--kv')+1],'int8');
+  assert.equal(config.qwen4_mtp_spec,3);
+  assert.equal(config.args[config.args.indexOf('--prefill')+1],'4096');
+  await assert.rejects(local.strata.configure({model:id,context:777,thinking:'fast'}),/контекст/);
+  await assert.rejects(local.strata.configure({model:'missing',context:65536,thinking:'auto'}),/установленную/);
+  await local.strata.configure({model:id,context:131072,thinking:'fast'});
+  assert.equal(config.qwen4_mtp_mode,'on');
+  assert.ok(config.args.includes('--vision'));
+  assert.ok(!JSON.stringify(config).includes('.ps1'));
+  await assert.rejects(local.change('strata','load','../unknown'),/не найдена/);
+  await assert.rejects(local.ensure('strata',id),/Загрузить/);
+  await local.strata.addFolder(path.join(root,'Nano'));
+  const restarted = createLocalAI(dir,{request:absent,strataOptions:{roots:[]}});
+  assert.deepEqual((await restarted.list('strata')).models,[id]);
+  const prefs=(await restarted.list('strata')).details[id];
+  assert.equal(prefs.context,131072);
+  assert.equal(prefs.thinking,'fast');
+  assert.ok(require('./src/main/strata').runConfig(pack,dir,prefs).args.includes('131072'));
+});
+
+test('Strata accepts only its own API, does not stop someone else’s server or guess the context',async t=>{
+  const request = async () => Response.json({data:[{id:'active',owned_by:'strata',status:{value:'loaded'},context_length:16384}]});
+  const local = createLocalAI(temp(t),{request,strataOptions:{roots:[], find:async()=>null}});
+  const info = await local.list('strata');
+  assert.equal(info.external,true);
+  assert.deepEqual(info.loaded,['active']);
+  assert.equal(await contextLimit('strata','active',request),16384);
+  assert.equal(await contextLimit('strata','other',request),undefined);
+  await local.ensure('strata','active');
+  await assert.rejects(local.change('strata','unload','active'),/вне Chinazes/);
+  await assert.rejects(local.strata.change('restart','active'),/вне Chinazes/);
+  assert.equal(await local.strata.metrics('active'),null);
+  await assert.rejects(local.ensure('strata','other'),/Загрузить/);
+  await assert.rejects(require('./src/main/strata').running(async()=>catalog()),/Порт/);
+  await local.close();
+});
+
+test('Ollama controls only installed models, supports :latest and rejects concurrent changes',async t=>{
+  const writes=[];
+  let loaded=false;
+  const local=createLocalAI(temp(t),{find:()=>null, request:async(url,opts)=>{
+    if (url.endsWith('/api/ps')) return Response.json({models:loaded?[{model:'tiny:latest'}]:[]});
+    if (url.endsWith('/api/generate')) {
+      assert.equal(opts.redirect,'error');
+      assert.equal(opts.method,'POST');
+      const body=JSON.parse(opts.body);
+      writes.push(body);
+      loaded=body.keep_alive!==0;
+      return Response.json({done:true});
+    }
+    return catalog();
+  }});
+  await assert.rejects(local.change('ollama','load','private:cloud'),/списка/);
+  const pending=local.change('ollama','load','tiny');
+  assert.throws(()=>local.change('ollama','unload','tiny'),/Дождись/);
+  await pending;
+  assert.deepEqual((await local.list('ollama')).loaded,['tiny']);
+  await local.change('ollama','load','tiny');
+  await local.change('ollama','unload','tiny');
+  assert.deepEqual(writes,[{model:'tiny',stream:false,keep_alive:-1},{model:'tiny',stream:false,keep_alive:0}]);
+});
+
+test('LM Studio loads a catalog key and unloads only its specific running instance', async t=>{
+  const writes=[];
+  let instances=[];
+  const local=createLocalAI(temp(t),{find:()=>null, request:async(url,opts)=>{
+    if(url.endsWith('/api/v1/models')) return Response.json({models:[
+      {type:'llm', key:'tiny', loaded_instances:instances},{type:'embedding',key:'embed'},
+    ]});
+    if(opts.method==='POST') {
+      writes.push([new URL(url).pathname, JSON.parse(opts.body)]);
+      instances=url.endsWith('/load')?[{id:'custom'}]:[];
+      return Response.json({instance_id:'custom'});
+    }
+    return catalog();
+  }});
+  await local.change('lmstudio_tools','load','tiny');
+  assert.deepEqual((await local.list('lmstudio')).loaded,['custom','tiny']);
+  instances.push({id:'other'});
+  await assert.rejects(local.change('lmstudio','unload','tiny'),/конкретный/);
+  instances.pop();
+  await local.change('lmstudio','unload','tiny');
+  assert.deepEqual(writes,[['/api/v1/models/load',{model:'tiny'}],['/api/v1/models/unload',{instance_id:'custom'}]]);
+});
 
 test('Explicit opt-in survives a restart and coalesces LM Studio + Tools and normal launches', async (t) => {
   const dir = temp(t);

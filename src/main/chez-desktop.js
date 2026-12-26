@@ -1,7 +1,7 @@
 const { app, BrowserWindow, globalShortcut, ipcMain, screen, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
-const { synthesize, cancelSpeech, voices } = require('./chez-tts');
+const { synthesize, cancelSpeech, voices, voiceCatalog, installVoice, saveSpeechKey } = require('./chez-tts');
 const { startWalk } = require('./chez-walk');
 const { createDot } = require('./chez-dot');
 const { watchMouse } = require('./chez-mouse');
@@ -97,7 +97,13 @@ function installChez(getMain, dot = createDot(require('electron'))) {
     return dot.ask(sender, text);
   });
   handle('dot-cancel', (sender) => dot.cancel(sender));
-  handle('speak', (sender, text, voice) => (panels.has(sender) ? synthesize(sender, text, voice) : null));
+  handle('voice-catalog',()=>voiceCatalog());
+  handle('voice-install',(_,id)=>installVoice(id));
+  handle('speech-key',(_,key)=>saveSpeechKey(key));
+  handle('speak', (sender,text,voice,engine,rate,expression) => (panels.has(sender) ? synthesize(sender,text,voice,engine,rate,expression) : null));
+  handle('voice-preview',(sender,voice,engine,rate,expression)=>synthesize(sender,
+    engine==='silero'?'Ого, у нас получилось! Спасибо, что ты рядом. Хочешь попробовать ещё?':'Привет! Я Чез. Как тебе мой голос? Можем обсудить игру или просто поболтать.',
+    voice,engine,rate,expression));
   handle('voices', sender => voices(sender));
   handle('stop-speech', (sender) => cancelSpeech(sender));
   let stopMouse;

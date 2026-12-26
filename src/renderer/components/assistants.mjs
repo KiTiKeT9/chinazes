@@ -86,9 +86,11 @@ export function systemPrompt(profile, base, question) {
   const query = words(question);
   const facts = visibleFacts(profile)
     .filter((f) => !f.device || isLocalModel(profile.provider))
-    .map((f) => ({ ...f, score: [...words(f.text)].filter((w) => query.has(w)).length }))
+    .map((f,index) => ({ ...f, index, score: [...words(f.text)].filter((w) => query.has(w)).length }))
     .sort((a, b) => b.score - a.score)
     .slice(0, 8)
+    // Keep an identical set of facts in the same order so follow-ups reuse the prompt prefix.
+    .sort((a,b) => profile.provider==='strata' ? a.index-b.index : 0)
     .map((f) => f.text);
   if (!facts.length) return role;
   return (

@@ -1,0 +1,6 @@
+!.env.example
+.tools/
+music/
+.env
+.env.local
+node_modules/

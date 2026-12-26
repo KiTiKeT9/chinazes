@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { providerCatalog } from './providerCatalog.js';
-import LocalServer, { useLocalServer } from './LocalServer.jsx';
+import { useLocalServer } from './LocalServer.jsx';
 import ModelPicker from './ModelPicker.jsx';
 
 const categories = { simple: 'Разговор', reasoning: 'Код и анализ', vision: 'Изображения' };
@@ -17,7 +17,7 @@ function Rule({ type, rule, providers, change }) {
           const provider = e.target.value;
           change({
             provider: provider || null,
-            model: providers[provider]?.defaultModel || null,
+            model: providers[provider]?.local ? null : providers[provider]?.defaultModel || null,
             apiKey: '',
           });
         }}
@@ -33,7 +33,8 @@ function Rule({ type, rule, providers, change }) {
         <ModelPicker
           key={rule.provider}
           info={info}
-          local={control.local}
+          control={control}
+          autoSelect={false}
           model={rule.model}
           onChange={(model) => change({ model })}
         />
@@ -130,7 +131,7 @@ export default function ModelConnections({ back }) {
               const id = e.target.value;
               secret('');
               say('');
-              select({ provider: id, model: providers[id].selectedModel || providers[id].defaultModel });
+              select({ provider: id, model: providers[id].selectedModel || (providers[id].local ? '' : providers[id].defaultModel) });
             }}
           >
             {Object.entries(providers).map(([id, p]) => (
@@ -140,9 +141,7 @@ export default function ModelConnections({ back }) {
               </option>
             ))}
           </select>
-          {info.local ? (
-            <LocalServer control={control} />
-          ) : (
+          {!info.local && (
             <>
               <input
                 className="input input--dark"
@@ -167,14 +166,14 @@ export default function ModelConnections({ back }) {
           <ModelPicker
             key={provider}
             info={info}
-            local={control.local}
+            control={control}
             model={model}
             onChange={(model) => select({ provider, model })}
           />
           <div className="as-tools ai-test-row">
             <button
               className="ai-chip"
-              disabled={!info.local && !key && !info.hasKey}
+              disabled={info.local ? !control.local?.models?.includes(model) || !!control.local.busy : !key && !info.hasKey}
               onClick={() =>
                 run(async () => {
                   const result = await ai.chat({
@@ -190,7 +189,7 @@ export default function ModelConnections({ back }) {
             >
               Проверить подключение
             </button>
-            <button className="ai-chip ai-chip--accent" onClick={() => run(() => update(true))}>
+            <button className="ai-chip ai-chip--accent" disabled={info.local && !control.local?.models?.includes(model)} onClick={() => run(() => update(true))}>
               Сделать основной
             </button>
           </div>

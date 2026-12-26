@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import LocalServer from './LocalServer.jsx';
 
 export function ProviderLink({ href, children }) {
   if (!href) return null;
@@ -15,13 +16,19 @@ export function ProviderLink({ href, children }) {
   );
 }
 
-export default function ModelPicker({ info, model, local, onChange }) {
+export default function ModelPicker({ info, model, control, onChange, autoSelect = true }) {
+  const local = control?.local;
   const [custom, setCustom] = useState(false);
   const [draft, setDraft] = useState('');
   const selected = model || (info.local ? '' : info.defaultModel) || '';
   const installed = info.local && local?.state === 'ok' ? local.models : [];
   const models = info.local ? installed : info.models || [];
   const other = selected && !models.includes(selected);
+  useEffect(() => {
+    if (autoSelect && info.local && installed.length === 1 && (!selected || selected === 'local-model') && installed[0] !== selected) {
+      onChange(installed[0]);
+    }
+  }, [autoSelect, selected, installed, info.local, onChange]);
   const valid = /^[a-z0-9][a-z0-9._:+/@-]{0,199}$/i.test(draft.trim());
   function apply() {
     if (!valid) return;
@@ -33,6 +40,7 @@ export default function ModelPicker({ info, model, local, onChange }) {
       <select
         className="input"
         aria-label="Модель"
+        disabled={info.local && (!models.length || !!local?.busy || !!local?.busyAction)}
         value={custom ? '__custom' : selected}
         onChange={(e) => {
           const id = e.target.value;
@@ -43,24 +51,23 @@ export default function ModelPicker({ info, model, local, onChange }) {
       >
         {!selected && (
           <option value="" disabled>
-            Выбери скачанную модель
+            {info.local && !models.length ? (!local || local.busy ? 'Поиск моделей…' : 'Нет доступных моделей') : 'Выбери скачанную модель'}
           </option>
         )}
         {other && (
           <option value={selected}>
-            {info.local && selected === info.defaultModel
-              ? 'Выбери скачанную модель'
-              : selected + ' · сохранённая'}
+            {info.local ? (local?.busy ? 'Поиск моделей…' : 'Выбери скачанную модель') : selected + ' · сохранённая'}
           </option>
         )}
         {models.map((id) => (
           <option key={id} value={id}>
-            {id}
+            {local?.details?.[id]?.name || id}{local?.loaded?.includes(id) && models.length > 1 ? ' · в памяти' : ''}
           </option>
         ))}
-        <option value="__custom">Ввести ID модели…</option>
+        {!info.local && <option value="__custom">Ввести ID модели…</option>}
       </select>
-      {custom && (
+      {info.local && <LocalServer control={control} model={selected} name={info.label} />}
+      {custom && !info.local && (
         <div className="model-picker__edit">
           <input
             className="input input--dark"

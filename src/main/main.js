@@ -38,6 +38,11 @@ let mainWindow;
 require('./panels')(()=>mainWindow);
 require('./center')(()=>mainWindow);
 const adFilter = require('./adblock').createFilter();
+let tiktokRoute;
+function applyServiceProxy(ses) {
+  if (ses === tiktokRoute?.session) return tiktokRoute.applyGlobal();
+  return proxyManager.applyToSession(ses);
+}
 ipcMain.on('plugins:filter', (event, flags) => {
   if (event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame)
     adFilter.configure(flags);
@@ -131,7 +136,7 @@ function createWindow() {
       if (contents.session !== session.defaultSession)
         adFilter.attach(contents.session, contents.session === session.fromPartition('persist:vk'));
       try { suppressSecurityPrompts(contents.session); } catch {}
-      try { proxyManager.applyToSession(contents.session); } catch {}
+      applyServiceProxy(contents.session).catch(() => {});
       // Forward Ctrl+1…9 / Ctrl+0 hotkeys from inside webviews to the host
       // renderer. Without this the keystroke is consumed by the focused page
       // (e.g. YouTube treats Ctrl+1 as a no-op, Discord steals digits, etc.).
@@ -164,7 +169,7 @@ function createWindow() {
 async function applyProxyToAllServiceSessions() {
   for (const partition of SERVICE_PARTITIONS) {
     const ses = session.fromPartition(partition);
-    await proxyManager.applyToSession(ses);
+    await applyServiceProxy(ses);
   }
 }
 
@@ -414,6 +419,7 @@ app.whenReady().then(async () => {
       applyProxyToAllServiceSessions().catch(() => {});
     },
   });
+  tiktokRoute = require('./tiktok').installTikTok(() => mainWindow, adFilter);
 
   createWindow();
 
@@ -617,16 +623,22 @@ ipcMain.on('window:close', () => mainWindow?.close());
 ipcMain.handle('proxy:get-state', () => proxyManager.getState());
 ipcMain.handle('proxy:get-config', () => proxyManager.getStoredConfig());
 ipcMain.handle('proxy:import-link', async (_e, input) => {
-  return proxyManager.importLink(input);
+  const result = await proxyManager.importLink(input);
+  tiktokRoute?.refreshProfiles();
+  return result;
 });
 ipcMain.handle('proxy:refresh-subscription', async () => {
-  return proxyManager.refreshSubscription();
+  const result = await proxyManager.refreshSubscription();
+  tiktokRoute?.refreshProfiles();
+  return result;
 });
 ipcMain.handle('proxy:probe-servers', async (_e, opts) => {
   return proxyManager.probeServers(opts || {});
 });
 ipcMain.handle('proxy:clear-xray', async () => {
-  return proxyManager.clearXrayConfig();
+  const result = proxyManager.clearXrayConfig();
+  tiktokRoute?.refreshProfiles();
+  return result;
 });
 ipcMain.handle('proxy:select-server', async (_e, index) => {
   return proxyManager.selectServer(index);

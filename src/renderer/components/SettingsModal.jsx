@@ -1,3 +1,4 @@
+import { TikTokSettings } from './TikTok.jsx';
 import ResourceSettings from './ResourceSettings.jsx';
 import Appearance from './Appearance.jsx';
 import {keepAudio as loadKeepAudio} from '../hub.js';
@@ -11,7 +12,11 @@ import { UA_PRESETS, getStoredUA, setStoredUA } from '../user-agents.js';
 import { FREE_POOLS } from '../free-pools.js';
 import { detectCountry } from '../country-flags.js';
 
-const FREE_POOL_URLS = new Set(FREE_POOLS.map((p) => p.url));
+const FREE_POOL_URLS = new Set([
+  ...FREE_POOLS.map((p) => p.url),
+  // Keep the safety notice for subscriptions imported before this feed went offline.
+  'https://raw.githubusercontent.com/Barabama/FreeNodes/main/nodes/v2rayn.txt',
+]);
 const SAFETY_ACK_KEY = 'chinazes:free-pool-safety-ack';
 
 const ENGINES = [
@@ -899,6 +904,7 @@ export default function SettingsModal({
             </div>
 
             <section className="modal__body">
+              <TikTokSettings config={config} />
               {engine === 'xray' && (
                 <>
                   <p className="modal__hint">

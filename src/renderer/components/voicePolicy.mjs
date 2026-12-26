@@ -26,7 +26,7 @@ export function isStop(text, phrase) {
   );
 }
 
-export const isLocalModel = (provider) => ['ollama', 'lmstudio', 'lmstudio_tools'].includes(provider);
+export const isLocalModel = (provider) => ['ollama', 'lmstudio', 'lmstudio_tools', 'strata'].includes(provider);
 
 // One explicit request. Never reuse the original conversation, attachments or profile.
 export function cloudRequest(text, destination) {

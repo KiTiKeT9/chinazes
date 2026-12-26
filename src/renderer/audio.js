@@ -54,11 +54,15 @@ function apply(view, g) {
     gain: Math.max(0, Math.min(1, mix.volume / 100)) * (duck ? 0.25 : 1),
     previews: prefs.blockPreviews,
     tiktok: id === 'tiktok',
+    tiktokAutoplay: prefs.tiktokAutoplay !== false,
+    mode,
     notifications: !prefs.dnd && alertsFor(id) !== 'off',
   };
   try {
-    if (view.isAudioMuted() !== muted) view.setAudioMuted(muted);
     view.send('chinazes:policy', settings);
+  } catch {}
+  try {
+    if (view.isAudioMuted() !== muted) view.setAudioMuted(muted);
   } catch {} // Reapplied at dom-ready.
 }
 function update(force = false) {

@@ -387,8 +387,10 @@ async function fetchSubscription(url) {
       `Tip: if the URL is like "https://server.example.com/" with no path — it is probably the VPN server itself, not a subscription. You need the raw vless://... link from your provider.`
     );
   }
-  const body = (await res.text()).trim();
+  return parseSubscription((await res.text()).trim());
+}
 
+function parseSubscription(body) {
   let text = body;
   if (!/^(vless|vmess|trojan|ss|hysteria2|hy2):\/\//m.test(body)) {
     // Try base64
@@ -431,6 +433,7 @@ function isSubscriptionUrl(str) {
 
 module.exports = {
   parseShareLink,
+  parseSubscription,
   fetchSubscription,
   isSubscriptionUrl,
 };

@@ -75,6 +75,12 @@ const PROVIDERS = {
     baseUrl: 'https://api.mistral.ai/v1',
     vision: true,
   },
+  strata: {
+    label: 'Strata', local: true, models: [], vision: true,
+    desc: 'Локальные модели Strata · Qwen4 APEX',
+    modelsUrl: 'https://github.com/crl33/strata/blob/main/docs/TERMINAL.md',
+    baseUrl: 'http://127.0.0.1:18082/v1',
+  },
   ollama: {
     label: 'Ollama',
     models: ['qwen3:4b', 'gemma3:4b', 'qwen3:8b'],

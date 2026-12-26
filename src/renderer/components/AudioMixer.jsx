@@ -5,7 +5,7 @@ import HubPopover, { HubIcon } from './HubPopover.jsx';
 
 export default function AudioMixer({ services }) {
   const { playing, calls } = useAudio();
-  const { ducking, blockPreviews, priority } = useHub();
+  const { ducking, blockPreviews, tiktokAutoplay, priority } = useHub();
   const list = services.filter((s) => !s.virtual);
   return (
     <HubPopover title="Микшер" icon="audio" indicator={!!playing.length}>
@@ -71,8 +71,15 @@ export default function AudioMixer({ services }) {
               onChange={(e) => updateHub({ ducking: e.target.checked })}
             />
           </label>
+          {list.some(s => s.id === 'tiktok') && (
+            <label className="hub-setting">
+              Автозапуск TikTok
+              <input type="checkbox" checked={!!tiktokAutoplay}
+                onChange={e => updateHub({ tiktokAutoplay: e.target.checked })} />
+            </label>
+          )}
           <label className="hub-setting">
-            Без автозапуска TikTok и Shorts
+            Без автозапуска Shorts
             <input
               type="checkbox"
               checked={blockPreviews}

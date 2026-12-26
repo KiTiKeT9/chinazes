@@ -613,7 +613,7 @@ export default function App() {
             return service && <ServicePane key={slot} glass={glass} slot={slot} service={service} panes={panes}
               detach={detach} axis={axis} focus={focus} setFocus={setFocus} applyLayout={applyLayout}
               registry={registry} rememberClosed={rememberClosed} pendingRestore={pendingRestore}
-              dispatch={changePane} views={webviewRefs} ratio={splitRatio} onSettings={()=>setSettingsOpen(true)} />;
+              dispatch={changePane} views={webviewRefs} ratio={splitRatio} covered={onHome || chatWide || !!picker} onSettings={()=>openSettings('connection')} />;
           })}
           {secondarySvc && !focus && <div className="pane-divider" style={{order:1}} onMouseDown={onDividerMouseDown} aria-label="Изменить ширину панелей"/>}
           {multi&&<div className="grid-divider" onMouseDown={e=>onDividerMouseDown(e,true)} aria-label="Размер второго ряда"/>}

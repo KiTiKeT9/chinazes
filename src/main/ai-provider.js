@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, ipcMain, safeStorage } = require('electron');
+const { app, ipcMain, safeStorage, dialog } = require('electron');
 const { compressMessages } = require('./tokenjuice.js');
 
 const { PROVIDERS, generationParams } = require('./ai-models');
@@ -231,16 +231,19 @@ function resolveTarget(messages, provider, apiKey, model, trusted) {
 // ---------------------- chat ----------------------
 
 async function chat({ messages, provider, apiKey, model, skipCompression }, options = {}) {
-  // TokenJuice compression
-  if (!skipCompression && messages) messages = compressMessages(messages);
-
   // Model Routing: определяем тип задачи и выбираем модель/провайдер/key
   const { p, key, m } = resolveTarget(messages, provider, apiKey, model, options.trusted !== false);
 
   if (!PROVIDERS[p]) throw new Error('Unknown AI provider: ' + p);
   if (PROVIDERS[p].local && /[:-]cloud$/i.test(m)) throw new Error('Выбери скачанную локальную модель без пометки cloud.');
   if (!key && !PROVIDERS[p].local) throw new Error('Добавь ключ в разделе «Ассистенты → Подключения и правила».');
-  if (PROVIDERS[p].local && options.trusted !== false) await localAI?.ensure(p);
+  if (p === 'strata') {
+    if(options.trusted===false) throw Error('Только для интерфейса Chinazes');
+    return localAI.strata.withChat(m,messages,options.signal,(history,extra)=>
+      chatOpenAICompatible({messages:history,key:'local',model:m,provider:p,options,extra}));
+  }
+  if(!skipCompression && messages) messages=compressMessages(messages);
+  if (PROVIDERS[p].local && options.trusted !== false) await localAI?.ensure(p, m);
   if (p === 'gemini') return chatGemini({ messages, key, model: m, options });
   return chatOpenAICompatible({ messages, key: key || 'local', model: m, provider: p, options });
 }
@@ -269,7 +272,7 @@ function normalizeOpenAIMessages(messages) {
   });
 }
 
-async function chatOpenAICompatible({ messages, key, model, provider, options = {} }) {
+async function chatOpenAICompatible({ messages, key, model, provider, options = {}, extra }) {
   const prov = PROVIDERS[provider] || {};
   const url = prov.baseUrl + '/chat/completions';
   const normalized = normalizeOpenAIMessages(messages);
@@ -279,6 +282,7 @@ async function chatOpenAICompatible({ messages, key, model, provider, options = 
     model,
     messages: normalized,
     ...generationParams(provider, model, options),
+    ...extra,
   };
 
   // Add tools if provider supports them and tools are enabled
@@ -365,9 +369,6 @@ async function chatGemini({ messages, key, model }) {
 // Streaming chat. Sends incremental tokens to the renderer via ai:stream-chunk
 // (channel keyed by request id) and a final ai:stream-done.
 async function chatStream({ requestId, messages, provider, apiKey, model, skipCompression, rule }, sender, trusted = true, signal) {
-  // TokenJuice compression
-  if (!skipCompression && messages) messages = compressMessages(messages);
-
   const explicitRule = trusted && rule && Object.hasOwn(ROUTING_CONFIG.rules,rule) && getRouteForTask(rule);
   if(explicitRule?.provider===provider && explicitRule?.apiKey)apiKey=explicitRule.apiKey;
   const { p, key, m } = resolveTarget(messages, provider, apiKey, model, trusted);
@@ -383,8 +384,18 @@ async function chatStream({ requestId, messages, provider, apiKey, model, skipCo
   if (!key && !PROVIDERS[p].local) { send('ai:stream-done', { error: 'Не настроен ключ для ' + PROVIDERS[p].label + '.' }); return; }
 
   try {
-    if (PROVIDERS[p].local && trusted) await localAI?.ensure(p);
     const onChunk = chunk => send('ai:stream-chunk', chunk);
+    if (p==='strata') {
+      if(!trusted) throw Error('Только для интерфейса Chinazes');
+      const stats=await localAI.strata.withChat(m,messages,signal,async(history,extra,info)=>{
+        const result=await streamOpenAICompat({messages:history,key:'local',model:m,provider:p,signal,extra},onChunk);
+        return {...result,...info};
+      });
+      send('ai:stream-done',{stats});
+      return;
+    }
+    if(!skipCompression && messages) messages=compressMessages(messages);
+    if (PROVIDERS[p].local && trusted) await localAI?.ensure(p, m);
     const stats = p === 'gemini'
       ? await streamGemini({ messages, key, model: m, signal }, onChunk)
       : await streamOpenAICompat({ messages, key: key || 'local', model: m, provider: p, signal }, onChunk);
@@ -395,7 +406,7 @@ async function chatStream({ requestId, messages, provider, apiKey, model, skipCo
   }
 }
 
-async function streamOpenAICompat({ messages, key, model, provider, signal }, onChunk) {
+async function streamOpenAICompat({ messages, key, model, provider, signal, extra }, onChunk) {
   const prov = PROVIDERS[provider] || {};
   const native = provider === 'ollama';
   const url = native ? new URL('/api/chat', prov.baseUrl).href : prov.baseUrl + '/chat/completions';
@@ -407,7 +418,7 @@ async function streamOpenAICompat({ messages, key, model, provider, signal }, on
     method: 'POST',
     ...(prov.local && {redirect: 'error'}),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model, messages: normalized, stream: true,
+    body: JSON.stringify({ model, messages: normalized, stream: true, ...extra,
       ...(native ? {options: params} : {...params, ...(includeUsage && {stream_options: {include_usage:true}})}) }),
   });
   if (!res.ok) {
@@ -458,7 +469,11 @@ function register() {
   require('./assistant-work').installWork(panelOnly);
   panelOnly('ai:set-config', patch =>
     connections.update(patch.provider || getConfig().provider, patch.apiKey, true, patch.model));
-  panelOnly('ai:providers', () => connections.catalog());
+  panelOnly('ai:providers', async () => {
+    const catalog = connections.catalog();
+    catalog.strata.detected = (await localAI.strata.discover()).size > 0;
+    return catalog;
+  });
   panelOnly('ai:import-connections', entries => connections.importKeys(entries));
   panelOnly('ai:set-connection', (id,key) => {
     connections.update(id,key);
@@ -466,6 +481,19 @@ function register() {
   });
   panelOnly('ai:list-local-models', provider => localAI.list(provider));
   panelOnly('ai:local-server', async (provider, action, value) => {
+    if (action === 'load' || action === 'unload') return localAI.change(provider, action, value);
+    if (provider==='strata') {
+      if(action==='settings') return localAI.strata.configure(value);
+      if(action==='metrics') return localAI.strata.metrics(value);
+      if(action==='restart') return localAI.strata.change('restart',value);
+    }
+    if (provider === 'strata' && action === 'folder') {
+      const selection = await dialog.showOpenDialog({
+        title: 'Выбери папку модели Strata APEX', properties: ['openDirectory'],
+      });
+      if (!selection.canceled && selection.filePaths.length) await localAI.strata.addFolder(selection.filePaths[0]);
+      return;
+    }
     if (action === 'auto') return localAI.setAuto(provider, value);
     if (action === 'start') return localAI.start(provider);
     throw Error('Неизвестная команда сервера');

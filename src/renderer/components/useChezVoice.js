@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { listen, say } from './chezSpeech.js';
+import { listen, say, voiceFor, expressionFor } from './chezSpeech.js';
 import { wakeInput, isStop } from './voicePolicy.mjs';
 import { duckForAssistant } from '../audio.js';
 
@@ -76,8 +76,9 @@ export function useChezVoice({ open, busy, configuring, send, setNotice, profile
         if (error) setNotice(error);
       },
       profile.rate,
-      profile.engine === 'browser' ? profile.browserVoice : profile.voiceName,
+      voiceFor(profile),
       profile.engine,
+      {expression:expressionFor(profile)},
     );
   }
   useEffect(() => {

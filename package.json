@@ -1,6 +1,6 @@
 {
   "name": "chinazes",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "Desktop hub with Project AIri integration (Live2D/VRM avatars, model store), Zapret 2, AI assistant, notes, games, co-browsing and Xray/v2ray proxy.",
   "main": "src/main/main.js",
   "scripts": {
@@ -12,6 +12,9 @@
     "setup:dot": "powershell.exe -NoProfile -File scripts/dot-runtime.ps1",
     "setup:quick": "node scripts/quick-runtime.cjs",
     "preview:quick": "vite build && electron quick-preview.cjs",
+    "test:piper": "electron voice-smoke.cjs --piper",
+    "test:strata": "node --test local-ai.test.cjs && vite build && electron voice-smoke.cjs --strata-live",
+    "test:tiktok": "node --test tiktok.test.cjs && vite build && electron workspace-smoke.cjs --tiktok",
     "test:notes": "node --test desktop-wallpaper.test.cjs && vite build && electron workspace-smoke.cjs --context --notes",
     "test:center": "node --test center.test.mjs && vite build && electron workspace-smoke.cjs --context --center",
     "test:workspace": "vite build && electron workspace-smoke.cjs && electron workspace-smoke.cjs --hub",
@@ -42,6 +45,7 @@
     "peerjs": "^1.5.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "sherpa-onnx-node": "1.13.8",
     "standardwebhooks": "^1.4.2",
     "three": "^0.187.0"
   },
@@ -63,7 +67,8 @@
     "productName": "Chinazes",
     "asarUnpack": [
       "node_modules/@ngrok/**/*",
-      "node_modules/@koromix/**/*"
+      "node_modules/@koromix/**/*",
+      "node_modules/sherpa-onnx-win-x64/**/*"
     ],
     "directories": {
       "output": "release"

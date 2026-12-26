@@ -5,6 +5,7 @@ const { execFile, spawn } = require('node:child_process');
 const execute = require('node:util').promisify(execFile);
 const wait = require('node:timers/promises').setTimeout;
 const { PROVIDERS } = require('./ai-models');
+const { createStrata, running } = require('./strata');
 
 function server(provider) {
   if (provider === 'lmstudio_tools') return 'lmstudio';
@@ -80,12 +81,14 @@ function createLocalAI(
   userData,
   {
     find = executable,
+    strataOptions,
     run = execute,
     launch = spawn,
     request = (...args) => fetch(...args),
     root = process.env.OLLAMA_MODELS || path.join(os.homedir(), '.ollama', 'models'),
   } = {},
 ) {
+  const strata = createStrata(userData, { request, ...strataOptions });
   const file = path.join(userData, 'local-servers.json');
   const auto = { ollama: false, lmstudio: false };
   try {
@@ -103,7 +106,9 @@ function createLocalAI(
     auto[id] = value;
     return value;
   }
+  const changes = new Map();
   async function list(provider) {
+    if (provider === 'strata') return strata.list();
     const id = server(provider);
     const failure = await pending.get(id)?.then(
       () => null,
@@ -116,6 +121,8 @@ function createLocalAI(
       installed: !!exe,
       online: !!result.online,
       models: [],
+      loaded: [],
+      busyAction: changes.get(id)?.action,
       error: result.error || (!result.online && failure),
     };
     if (result.online) {
@@ -123,6 +130,10 @@ function createLocalAI(
       if (id === 'lmstudio') {
         // The compatibility API can include embeddings or only loaded instances.
         const catalog = await studioCatalog(request);
+        status.loaded = catalog ? unique(catalog.flatMap(m => {
+          const ids = (m.loaded_instances || []).map(i => i.id);
+          return ids.length ? [m.key, ...ids] : [];
+        })) : null;
         if (catalog?.length && catalog.every((m) => m.type)) {
           models = unique(
             catalog
@@ -130,6 +141,10 @@ function createLocalAI(
               .flatMap((m) => [m.key, ...(m.loaded_instances || []).map((instance) => instance.id)]),
           );
         }
+      }
+      if (id === 'ollama') {
+        const ps = await ollamaRunning(request);
+        status.loaded = ps ? models.filter(m => ps.some(p => sameOllama(p, m))) : null;
       }
       return { ...status, ok: true, models };
     }
@@ -204,12 +219,62 @@ function createLocalAI(
       );
     return pending.get(id);
   }
+  async function operate(id, action, model) {
+    let state = await list(id);
+    if (!state.models.includes(model)) throw Error('Выбери модель из актуального списка на этом компьютере.');
+    if (!state.online && action === 'load') {
+      await start(id);
+      state = await list(id);
+    }
+    if (!state.online || !state.models.includes(model) || !state.loaded) {
+      throw Error('Сервер не сообщил состояние модели. Проверь подключение и обнови список.');
+    }
+    if (state.loaded.includes(model) === (action === 'load')) return;
+    const load = action === 'load';
+    let body, endpoint;
+    if (id === 'ollama') {
+      endpoint = '/api/generate';
+      body = { model, stream: false, keep_alive: load ? -1 : 0 };
+    } else {
+      endpoint = '/api/v1/models/' + action;
+      body = { model };
+      if (!load) {
+        const rows = (await studioCatalog(request) || []).filter(m => m.type === 'llm');
+        const instances = rows.find(m => m.key === model)?.loaded_instances || [];
+        const exact = rows.flatMap(m => m.loaded_instances || []).find(i => i.id === model);
+        const instance = exact || (instances.length === 1 && instances[0]);
+        if (!instance?.id) throw Error('Выбери конкретный загруженный экземпляр LM Studio из списка.');
+        body = { instance_id: instance.id };
+      }
+    }
+    const response = await request(new URL(endpoint, PROVIDERS[id].baseUrl).href, {
+      method: 'POST', headers: { 'Content-Type':'application/json' }, body: JSON.stringify(body),
+      redirect: 'error', signal: AbortSignal.timeout(180000),
+    });
+    const data = await response.json().catch(()=>null);
+    if (!response.ok || data?.error) throw Error('Ошибка ' + PROVIDERS[id].label + ' при ' +
+      (load ? 'загрузке' : 'выгрузке') + ' модели. Проверь доступную память и состояние сервера.');
+  }
+
+  function change(provider, action, model) {
+    if (!['load', 'unload'].includes(action) || typeof model !== 'string' || !model || closed)
+      throw Error('Недопустимая операция с моделью.');
+    if (provider === 'strata') return strata.change(action, model);
+    const id = server(provider);
+    if (changes.has(id)) throw Error('Дождись завершения операции с моделью.');
+    const task = operate(id, action, model).finally(() => changes.delete(id));
+    changes.set(id, {action, task});
+    return task;
+  }
+
   return {
-    list,
+    list, change, strata,
     setAuto,
     start,
-    ensure(provider) {
+    async ensure(provider, model) {
+      if (provider === 'strata') return strata.ensure(model);
       const id = server(provider);
+      await changes.get(id)?.task;
       return auto[id] ? start(id) : pending.get(id);
     },
     startup: () =>
@@ -221,6 +286,7 @@ function createLocalAI(
     close() {
       closed = true;
       child?.kill();
+      return strata.close();
     },
   };
 }
@@ -236,18 +302,27 @@ async function studioCatalog(request) {
   } catch {}
 }
 
+const sameOllama = (row, model) => [row.name, row.model].some(name => name === model || name === model + ':latest');
+async function ollamaRunning(request) {
+  try {
+    const response = await request(new URL('/api/ps', PROVIDERS.ollama.baseUrl).href, {
+      signal: AbortSignal.timeout(1600), redirect: 'error',
+    });
+    const rows = response.ok && (await response.json()).models;
+    if (Array.isArray(rows)) return rows;
+  } catch {}
+}
+
 async function contextLimit(provider, model, request = fetch) {
+  if (provider === 'strata') {
+    const active = await running(request).catch(() => null);
+    return active?.id === model ? active.context_length : undefined;
+  }
   const id = server(provider);
   try {
     let length;
     if (id === 'ollama') {
-      const url = new URL('/api/ps', PROVIDERS[id].baseUrl);
-      const response = await request(url.href, { signal: AbortSignal.timeout(850), redirect: 'error' });
-      if (!response.ok) return;
-      const { models } = await response.json();
-      length = models.find((m) =>
-        [m.name, m.model].some((name) => name === model || name === model + ':latest'),
-      )?.context_length;
+      length = (await ollamaRunning(request))?.find(m => sameOllama(m,model))?.context_length;
     } else {
       for (const m of (await studioCatalog(request)) || []) {
         const instances = m.loaded_instances || [];

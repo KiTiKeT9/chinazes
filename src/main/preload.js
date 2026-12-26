@@ -53,7 +53,11 @@ contextBridge.exposeInMainWorld('chinazes', {
     testDot: () => ipcRenderer.invoke('chez:dot-test'),
     askDot: text => ipcRenderer.invoke('chez:dot-ask',text),
     cancelDot: () => ipcRenderer.invoke('chez:dot-cancel'),
-    synthesize: (text, voice) => ipcRenderer.invoke('chez:speak', text, voice),
+    synthesize: (text,voice,engine,rate,expression) => ipcRenderer.invoke('chez:speak',text,voice,engine,rate,expression),
+    previewVoice:(voice,engine,rate,expression)=>ipcRenderer.invoke('chez:voice-preview',voice,engine,rate,expression),
+    voiceCatalog:()=>ipcRenderer.invoke('chez:voice-catalog'),
+    installVoice:id=>ipcRenderer.invoke('chez:voice-install',id),
+    speechKey:key=>ipcRenderer.invoke('chez:speech-key',key),
     voices: () => ipcRenderer.invoke('chez:voices'),
     cancelSpeech: () => ipcRenderer.invoke('chez:stop-speech'),
     show: () => ipcRenderer.invoke('chez:show'),
@@ -95,6 +99,14 @@ contextBridge.exposeInMainWorld('chinazes', {
     openGui:        () => ipcRenderer.invoke('zapret-panel:open-gui'),
     openFolder:     () => ipcRenderer.invoke('zapret-panel:open-folder'),
     testConnection: () => ipcRenderer.invoke('zapret-panel:test-connection'),
+  },
+  tiktok: {
+    route: (action, input) => ipcRenderer.invoke('tiktok:route', action, input),
+    onState: callback => {
+      const handler = (_, state) => callback(state);
+      ipcRenderer.on('tiktok:state', handler);
+      return () => ipcRenderer.removeListener('tiktok:state', handler);
+    },
   },
   proxy: {
     getState:       () => ipcRenderer.invoke('proxy:get-state'),

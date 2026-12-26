@@ -7,7 +7,7 @@ function hubSettings(input) {
   const out = {};
   if (!input || typeof input !== 'object') return out;
   if (modes.some(([key]) => key === input.power)) out.power = input.power;
-  for (const k of ['autoGame', 'resume', 'ducking', 'blockPreviews', 'dnd'])
+  for (const k of ['autoGame', 'resume', 'ducking', 'blockPreviews', 'tiktokAutoplay', 'dnd'])
     if (typeof input[k] === 'boolean') out[k] = input[k];
   for (const k of ['alerts', 'pinned', 'mixer']) {
     const values = input[k];

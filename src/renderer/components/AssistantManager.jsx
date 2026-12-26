@@ -3,7 +3,7 @@ import { templates, newProfile, saveFact, visibleFacts, usesDot } from './assist
 import { providerCatalog } from './providerCatalog.js';
 import { read } from '../hub.js';
 import { HubIcon } from './HubPopover.jsx';
-import LocalServer, { useLocalServer } from './LocalServer.jsx';
+import { useLocalServer } from './LocalServer.jsx';
 import ModelPicker from './ModelPicker.jsx';
 import ChezSettings from './ChezSettings.jsx';
 import VoiceOptions from './VoiceOptions.jsx';
@@ -21,7 +21,6 @@ export function Avatar({ profile }) {
 function ModelChoice({ draft, change, options, secret, setSecret, chezUsesDot }) {
   const info = options?.[draft.provider];
   const control = useLocalServer(info?.local ? draft.provider : null);
-  const { local } = control;
   const entries = Object.entries(options || {});
   const current = !draft.provider ? 'default' : info?.local ? 'device' : 'cloud';
   function pick(provider) {
@@ -46,7 +45,7 @@ function ModelChoice({ draft, change, options, secret, setSecret, chezUsesDot })
         </button>
         {groups.map(([group, label]) => {
           const items = inGroup(group);
-          const first = items.find(([, item]) => item.hasKey) || items[0];
+          const first = items.find(([, item]) => item.detected || item.hasKey) || items.find(([id]) => id === 'ollama') || items[0];
           return (
             <button
               type="button"
@@ -95,22 +94,13 @@ function ModelChoice({ draft, change, options, secret, setSecret, chezUsesDot })
         <ModelPicker
           key={draft.provider}
           info={info}
-          local={local}
+          control={control}
           model={draft.model}
-          onChange={(model) => change({ model, imageModel: undefined })}
+          onChange={(model) => change({ model, imageModel: control.local?.details?.[model]?.vision })}
         />
       )}
       {info?.local && (
         <div className="voice-options">
-          <LocalServer control={control} />
-          {draft.model && local?.state === 'ok' && !local.models.includes(draft.model) && (
-            <p>Выбранной модели нет в списке сервера. Выбери установленную модель.</p>
-          )}
-          {local?.state === 'ok' && local.models.length > 0 && !local.models.includes(draft.model) && (
-            <button type="button" className="ai-chip" onClick={() => change({ model: local.models[0] })}>
-              Выбрать {local.models[0]}
-            </button>
-          )}
           <label className="as-toggle">
             <input
               type="checkbox"
@@ -123,7 +113,7 @@ function ModelChoice({ draft, change, options, secret, setSecret, chezUsesDot })
             Локальная модель заменяет Dot и автоматический выбор в этом профиле.{' '}
             {draft.hybrid
               ? 'Для отправки текста в облако понадобится отдельное подтверждение.'
-              : 'Chinazes обращается только к выбранному локальному серверу. Используй скачанную модель.'}
+              : draft.engine==='speechkit'?'Ответ создаётся локально. При озвучке текст ответа получит Яндекс.':'Запросы к модели остаются на компьютере.'}
           </p>
         </div>
       )}
@@ -174,6 +164,14 @@ function Editor({ initial, rows, save, remove, back, close, run, options, chezUs
     change({ photo: canvas.toDataURL('image/webp', 0.9) });
   }
   async function submit() {
+    if (['piper','silero','speechkit'].includes(draft.engine)){
+      const catalog=await window.chinazes.chez.voiceCatalog();
+      if(draft.engine==='piper'&&!catalog.packs.some(p=>p.id===(draft.piperVoice||'irina')&&p.installed))
+        throw Error('Сначала скачай выбранный голос Piper.');
+      if(draft.engine==='silero'&&(!catalog.silero?.installed||!catalog.silero.speakers.some(v=>v.id===(draft.sileroVoice||'baya'))))
+        throw Error('Сначала установи пакет Silero и выбери голос.');
+      if(draft.engine==='speechkit'&&!catalog.speechkit)throw Error('Сначала сохрани ключ SpeechKit.');
+    }
     const name = draft.name.trim();
     if (!name) throw new Error('Укажи имя.');
     if (rows.some((p) => p.id !== draft.id && p.name.toLowerCase() === name.toLowerCase()))
@@ -184,7 +182,7 @@ function Editor({ initial, rows, save, remove, back, close, run, options, chezUs
       throw new Error('Выбери скачанную модель без пометки cloud.');
     if (draft.provider) {
       if (!options?.[draft.provider]) throw Error('Выбери доступного провайдера.');
-      if (!draft.model?.trim()) throw Error('Выбери модель из списка или введи её ID.');
+      if (!draft.model?.trim()) throw Error('Выбери модель из списка.');
       if (!isLocalModel(draft.provider)) {
         const current = (await providerCatalog())[draft.provider];
         if (!current?.hasKey) {

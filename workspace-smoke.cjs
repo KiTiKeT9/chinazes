@@ -15,7 +15,7 @@ if (process.argv.includes('--notes')) {
 }
 app.setPath('userData', require('node:fs').mkdtempSync(path.join(app.getPath('temp'), 'workspace-test-')));
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP m.vk.com 127.0.0.1');
-app.commandLine.appendSwitch('no-proxy-server');
+if (!process.argv.includes('--tiktok')) app.commandLine.appendSwitch('no-proxy-server');
 app
   .whenReady()
   .then(async () => {
@@ -36,6 +36,7 @@ app
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     for (const id of ['vk', 'youtube', 'tiktok', 'lolka']) {
       const ses = session.fromPartition('persist:' + id);
+      if (process.argv.includes('--tiktok')) await ses.setProxy({ mode: 'direct' });
       ses.setPermissionCheckHandler(() => false);
       ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
       ses.setPreloads([asset('src/main/webview-preload.js')]);
@@ -84,6 +85,9 @@ app
       },
     });
     if(process.argv.includes('--center') || process.argv.includes('--live-wallpaper'))require(asset('src/main/center.js'))(()=>win);
+    const ttRoute = require(asset('src/main/tiktok.js')).installTikTok(
+      () => win, require(asset('src/main/adblock.js')).createFilter(), { servers: () => [], global: ses => ses.setProxy({ mode: 'direct' }) },
+    );
     const chez = testContext && require(asset('src/main/chez-desktop.js')).installChez(() => win);
     const run = (script) => win.webContents.executeJavaScript(script);
     const capture = async (name) => {
@@ -163,6 +167,12 @@ app
         ').forEach(([k,v])=>localStorage.setItem(k,v))',
     );
     await win.loadFile(asset('dist/index.html'));
+    if (process.argv.includes('--tiktok')) {
+      await wait(3800);
+      await require('./tiktok-smoke.cjs')({run,click,check,capture,query,tt,ttRoute,base,asset,root});
+      app.exit(0);
+      return;
+    }
     if(process.env.CHINAZES_HUB_ONLY || process.argv.includes('--hub')){
       require(asset('src/main/panels.js'))(()=>win,false);
       await wait(3400);
@@ -332,8 +342,13 @@ app
         return Response.json({ candidates: [{ content: { parts: [{ text: 'one' }, { text: 'two' }] } }] });
       return Response.json({ choices: [{ message: { content: 'ok' } }] });
     };
-    for (const info of Object.values(PROVIDERS)) {
-      assert.ok(info.models.includes(info.defaultModel));
+    for (const [id, info] of Object.entries(PROVIDERS)) {
+      if (id === 'strata') {
+        // No hardcoded fallback. Only the user's detected packs can be selected.
+        assert.equal(info.local, true);
+        assert.deepEqual(info.models, []);
+        assert.equal(info.defaultModel, undefined);
+      } else assert.ok(info.models.includes(info.defaultModel), id);
       assert.equal(new URL(info.modelsUrl).protocol, 'https:');
     }
     await run('window.chinazes.ai.setConfig({provider:"openai",model:"old-model",apiKey:"fixture"})');

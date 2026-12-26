@@ -14,6 +14,7 @@ let prefs = {
   mixer: {},
   ducking: true,
   blockPreviews: true,
+  tiktokAutoplay: true,
   priority: '',
   dnd: false,
   alerts: {},

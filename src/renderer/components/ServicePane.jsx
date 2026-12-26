@@ -3,6 +3,7 @@ import { SplitTools } from './SplitTools.jsx';
 import { HubIcon } from './HubPopover.jsx';
 import GuestLife from './GuestLife.jsx';
 import React, { useCallback } from 'react';
+import { TikTokShortcut, TikTokView } from './TikTok.jsx';
 import ServiceView from './ServiceView.jsx';
 import TabbedServiceView from './TabbedServiceView.jsx';
 import ZapretPanel from './ZapretPanel.jsx';
@@ -24,6 +25,7 @@ export default function ServicePane({
   detach,
   views,
   onSettings,
+  covered,
   registry,
   rememberClosed,
   pendingRestore,
@@ -40,7 +42,8 @@ export default function ServicePane({
     },
     [views, slot],
   );
-  const View = service.tabbed ? TabbedServiceView : ServiceView;
+  const tiktok = service.id === 'tiktok';
+  const View = tiktok ? TikTokView : service.tabbed ? TabbedServiceView : ServiceView;
   // Never reparent a webview. Chromium destroys the guest when a node moves.
   return (
     <div
@@ -66,6 +69,7 @@ export default function ServicePane({
           )}
           {split&&!focus&&<button className="pane-grip" title="Перетащи на другую панель" aria-label="Переставить панель" onPointerDown={e=>paneDrag(e,slot,dispatch)}>⠿</button>}
           <span className="pane__name">{service.name}</span>
+          {tiktok && onSettings && <TikTokShortcut settings={onSettings} />}
           {split && (
             <>
               {primary && !focus && <SplitTools axis={axis} ratio={ratio} applyLayout={applyLayout} />}
@@ -118,6 +122,7 @@ export default function ServicePane({
             <View
               service={service}
               visible={visible}
+              {...(tiktok ? { settings: onSettings, covered } : {})}
               mediaServiceId={slot}
               registerRef={registerRef}
               registry={registry}

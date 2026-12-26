@@ -1,3 +1,4 @@
+import { StrataQuick } from './LocalServer.jsx';
 import { useWork } from './useWork.js';
 import { Desk } from './WorkDesk.jsx';
 import ScreenReview from './ScreenReview.jsx';
@@ -5,7 +6,7 @@ import { Reasoning, AnswerStats } from './AnswerDetails.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-import { buildMessages, command } from './chezCommands.mjs';
+import { buildMessages, command, librarySuggestion, conversationPrompt } from './chezCommands.mjs';
 import Chez from './Chez.jsx';
 import Studio from './Studio.jsx';
 import { allowed, requireSkills, skills, suggestion } from './studioPolicy.mjs';
@@ -606,12 +607,13 @@ function Conversation({
       ? ''
       : systemPrompt(sources ? { ...profile, memory: false } : profile, mic.prefs.prompt, text);
     const { user, request } = buildMessages(
-      system,
+      profile.provider==='strata' && !sources && !once ? conversationPrompt(system,spoken||mic.voice) : system,
       sources || once ? [] : messages,
       text,
       images,
       device,
       vision,
+      profile.provider === 'strata',
     );
     if (sources) {
       request[0].content +=
@@ -661,10 +663,12 @@ function Conversation({
     setNotice('');
     setBusy(true);
     try {
-      const result =
-        images.length || sources || once
-          ? null
-          : await command(text, window.chinazes, walking ? animate : null, profile.launch);
+      const localTurn = !images.length && !sources && !once;
+      const suggestedApp = localTurn && profile.launch
+        ? await librarySuggestion(text,window.chinazes,messages) : null;
+      const result = !localTurn ? null : suggestedApp
+        ? 'В библиотеке есть «'+suggestedApp+'». Запустить? Скажи «запусти её» или нажми кнопку.'
+        : await command(text, window.chinazes, walking ? animate : null, profile.launch, messages);
       if (result !== null) {
         if (actionCandidate(text))
           record(
@@ -672,10 +676,11 @@ function Conversation({
             'Запуск приложения или сайта',
             /^(Открываю|Запускаю)/.test(result) ? 'Готово' : 'Отклонено',
           );
+        const libraryCommand=!!suggestedApp||/^(?:Запускаю |Не нашла «|Уточни название игры|Не удалось запустить приложение|Несколько совпадений)/.test(result);
         setMessages([
           ...messages,
-          { ...user, local: true },
-          { role: 'assistant', content: result, local: true },
+          { ...user, local: true, libraryCommand },
+          { role:'assistant',content:result,local:true,libraryCommand,suggestedApp },
         ]);
         setBusy(false);
         mic.speak(result);
@@ -1056,6 +1061,9 @@ function Conversation({
                 {device && (
                   <div className="as-context device-state">
                     <span title={profile.model}>Локально · {profile.model}</span>
+                    {profile.provider === 'strata' && (
+                      <StrataQuick key={profile.model} model={profile.model} disabled={busy || saving || mic.enabled} report={setNotice} />
+                    )}
                     {profile.hybrid && (
                       <button
                         className="ai-chip cloud-open"
@@ -1292,6 +1300,10 @@ function Conversation({
                               )
                           : (m.content && <AnswerBody text={m.content} />) ||
                             (busy && !m.thought && start + i === messages.length - 1 ? '⏳' : '')}
+                        {m.suggestedApp && m.local && profile.launch && start+i===messages.length-1 && (
+                          <button type="button" className="ai-chip" disabled={busy || mic.enabled || saving}
+                            onClick={()=>send('Запусти её')}>Запустить {m.suggestedApp}</button>
+                        )}
                         <AnswerStats stats={m.stats} />
                       </div>
                     </div>

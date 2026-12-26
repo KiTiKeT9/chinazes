@@ -49,15 +49,36 @@ try {
 exit 0
 `;
 
+const piper=require('./chez-piper');
+const kit=require('./chez-speechkit');
+const silero=require('./chez-silero');
+const root=()=>path.join(require('electron').app.getPath('userData'),'voices');
+function voiceCatalog(){
+  return {packs:piper.catalog(root()),silero:silero.catalog(root()),speechkit:!!kit.read()};
+}
 const jobs = new Map();
 function cancelSpeech(sender) {
   jobs.get(sender)?.kill();
+  piper.dispose(sender,true);
+  silero.dispose(sender,true);
 }
 
-function synthesize(sender, text, voice) {
+async function synthesize(sender, text, voice, engine='native', rate=1, expression) {
   if (process.platform !== 'win32' || typeof text !== 'string' || !text.trim() || text.length > 1000)
     return null;
   cancelSpeech(sender);
+  const speed=[0.88,1,1.14].includes(rate)?rate:1;
+  if(engine==='silero') return silero.voice(sender,root(),voice,text,speed,expression);
+  if(engine==='piper') return piper.voice(sender,root(),voice,text,speed);
+  if(engine==='speechkit'){
+    const controller=new AbortController();
+    const job={kill:()=>controller.abort()};
+    jobs.set(sender,job);
+    sender.once('destroyed',job.kill);
+    try{return await kit.speechKit(text,voice,speed,kit.read(),controller.signal);}
+    catch{return null;}
+    finally{sender.removeListener('destroyed',job.kill);if(jobs.get(sender)===job)jobs.delete(sender);}
+  }
   return render(sender, { text, voice: typeof voice === 'string' ? voice.slice(0, 180) : '' });
 }
 let names;
@@ -98,4 +119,5 @@ function render(sender, request) {
     child.stdin.end(JSON.stringify(request), 'utf8');
   });
 }
-module.exports = { synthesize, cancelSpeech, voices };
+module.exports = { synthesize, cancelSpeech, voices,voiceCatalog,
+  installVoice:id=>id==='silero-ru'?silero.install(root()):piper.install(root(),id),saveSpeechKey:kit.save };
