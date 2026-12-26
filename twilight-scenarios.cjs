@@ -117,6 +117,24 @@ module.exports = async function ({
     q('.chat-divider') + '.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}))',
   );
   await check(q('.chat-divider') + '.getAttribute("aria-valuenow")', '37');
+  // Real mouse input also triggers the document-level outside-click handler.
+  const grab = await run(`(() => {
+    const r = document.querySelector('.chat-divider span').getBoundingClientRect();
+    return {x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2)};
+  })()`);
+  const dragChat = (type, dx) => win.webContents.sendInputEvent({
+    type, x: grab.x + dx, y: grab.y, button: 'left', clickCount: 1,
+    modifiers: type === 'mouseUp' ? [] : ['leftButtonDown'],
+  });
+  dragChat('mouseDown', 0);
+  await check('!!document.querySelector(".resizing-chat")', true);
+  for (let n = 1; n <= 12; n++) dragChat('mouseMove', -10 * n);
+  await check(q('.ai-chat-panel') + '.offsetWidth > window.innerWidth * .42', true);
+  dragChat('mouseUp', -120);
+  await check('!!document.querySelector(".resizing-chat")', false);
+  await check('Number(localStorage.getItem("chinazes:chat-width")) > 42', true);
+  await check(ids, guests);
+  console.log('PASS drag Chez divider without closing the panel or reloading the guest');
   await click('[aria-label=YouTube]', true);
   await exists('.pane--secondary');
   await capture('twilight-split');

@@ -173,6 +173,31 @@ app
       app.exit(0);
       return;
     }
+    if (process.argv.includes('--source-pages')) {
+      // Exercise the actual panel IPC guard and the reader bundled into app.asar.
+      // The provider and HTTP transport stay offline in this test.
+      const service = require(asset('src/main/web-search.js')).getWebSearch();
+      const reader = require(asset('src/main/search-pages.js'));
+      const research = reader.research;
+      service.searchWithUrls = async q => [{ url: 'https://example.org/test', title: q }];
+      reader.research = (search, query) => research(search, query, async url => ({url: url.href,
+        text:'<html><title>Test update</title><script>ignored</script><p>Patch 1.4.0.0 improves the training interface and resolves an issue with maps.</p></html>'}));
+      const result = await run('window.chinazes.ai.search("patch 1.4.0.0")');
+      assert.equal(result.checked, 1);
+      assert.match(result.results[0].passage,/training interface/);
+      assert.doesNotMatch(result.results[0].passage,/ignored/);
+      console.log('PASS packaged search IPC, source reader and extraction');
+      app.exit(0);
+      return;
+    }
+    if (process.argv.includes('--mixer')) {
+      await wait(3400);
+      await click('[aria-label="VK"]');
+      await check(query(vk) + '.isLoading()', false);
+      await require('./mixer-scenarios.cjs')({ run, click, guest, check, query, vk });
+      app.exit(0);
+      return;
+    }
     if(process.env.CHINAZES_HUB_ONLY || process.argv.includes('--hub')){
       require(asset('src/main/panels.js'))(()=>win,false);
       await wait(3400);

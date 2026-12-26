@@ -1406,6 +1406,20 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   cursor: pointer; font-family: inherit;
   transition: all 0.15s;
 }
+.chez-results { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; }
+.chez-query { display:grid; flex-basis:100%; gap:3px; font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+.chez-query strong { color:var(--iris, #afd6ff); }
+.chez-query span { opacity:.8; }
+.chez-evidence { display:flex; flex-wrap:wrap; gap:6px; max-width:100%; min-width:0; align-items:center; }
+.chez-evidence:has(details[open]) { flex-basis:100%; align-items:baseline; }
+.chez-evidence details { min-width:0; line-height:1.5; font-size:13px; white-space:normal; overflow-wrap:anywhere; }
+.chez-evidence summary { cursor:pointer; font-size:12px; }
+.chez-evidence blockquote { border-inline-start:2px solid var(--iris, #afd6ff); padding-inline-start:10px; margin:5px 0 6px; }
+.chez-results .ai-chip { max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.ai-chat-panel button.web-toggle[aria-pressed=true] {
+  color: var(--iris, #afd6ff); border-color: currentColor;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
 .ai-chip:hover:not(:disabled) {
   border-color: var(--accent);
   background: color-mix(in oklab, var(--accent) 12%, transparent);

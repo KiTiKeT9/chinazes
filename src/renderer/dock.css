@@ -72,7 +72,7 @@
   display: none;
 }
 .twilight:is([data-dock='left'], [data-dock='right']) {
-  --chat-w: clamp(360px, var(--chat-width), calc(100vw - var(--bar-space) - 450px));
+  --chat-w: clamp(360px, var(--chat-preview, var(--chat-width)), calc(100vw - var(--bar-space) - 450px));
 }
 .twilight:is([data-dock='left'], [data-dock='right']) .app__body {
   flex-direction: row;

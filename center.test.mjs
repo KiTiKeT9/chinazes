@@ -35,7 +35,7 @@ test('Чез обрабатывает фрагменты и использует
   let calls = 0;
   search.fetchText = async () => {
     calls++;
-    return JSON.stringify({ results: [{ title: 'Пример', url: 'https://example.org' }] });
+    return '<a class="result__a" href="https://example.org">Пример</a>';
   };
   assert.match((await search.explicitSearch('тест')).summary, /Пример/);
   assert.equal(calls, 1);

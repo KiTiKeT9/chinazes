@@ -50,18 +50,20 @@ function fixture(t, overrides = {}) {
   return {session,plays,notices,opens,player,enqueue};
 }
 
-test('registers music and AIRI in the selected guild without clearing other commands',async ()=>{
-  const registered=[], updated=[];
+test('registers music and updates and deletes only the obsolete AIRI command',async ()=>{
+  const registered=[], updated=[], deleted=[];
   const commands={
-    fetch:async()=>new Collection([['1',{name:'airi',type:1,id:'1',equals:()=>false}],
+    fetch:async()=>new Collection([['1',{name:'airi',type:1,id:'1',description:'AIRI AI assistant commands'}],
       ['2',{name:'unrelated',type:1,id:'2'}]]),
     create:async command=>registered.push(command.name),
     edit:async id=>updated.push(id),
+    delete:async id=>deleted.push(id),
   };
   const context={guildId:'s',client:{guilds:{cache:new Map([['s',{commands}]])}}};
   await bot.registerSlashCommands.call(context);
-  assert.deepEqual(updated,['1']);
-  assert.deepEqual(registered,musicCommands.map(command=>command.name));
+  assert.deepEqual(updated,[]);
+  assert.deepEqual(deleted,['1']);
+  assert.deepEqual(registered,[...musicCommands.map(command=>command.name),'updates']);
 });
 
 test('FIFO, pause, resume, skip, stale callback, stop and bounded queue',async t=>{

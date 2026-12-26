@@ -45,13 +45,14 @@ class WebSearch {
       request.end();
     });
   }
-  async searchDuckDuckGo(query) {
+  async searchDuckDuckGo(query, status) {
     const cacheKey = 'ddg:' + query;
     const cached = this.getCached(cacheKey);
     if (cached) return cached;
     try {
       const html = await this.fetchText('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query));
       const results = this.parseDuckDuckGoResults(html);
+      if (status && (results.length || /no-results|no results found/i.test(html))) status.responded = true;
       if (results.length) this.setCached(cacheKey, results);
       return results;
     } catch {
@@ -74,11 +75,12 @@ class WebSearch {
     }
     return results;
   }
-  async searchSearXNG(query, instance = 'https://search.sethforprivacy.com') {
+  async searchSearXNG(query, instance = 'https://search.sethforprivacy.com', status) {
     try {
       const json = JSON.parse(
         await this.fetchText(instance + '/search?q=' + encodeURIComponent(query) + '&format=json'),
       );
+      if (status && Array.isArray(json.results)) status.responded = true;
       return json.results
         .filter((r) => typeof r?.url === 'string' && /^https?:\/\//i.test(r.url))
         .slice(0, 5)
@@ -116,13 +118,12 @@ class WebSearch {
    * @param {string} query
    * @returns {Promise<Array>} Results with URLs
    */
-  async searchWithUrls(query) {
-    // Try SearXNG first, fallback to DuckDuckGo
-    let results = await this.searchSearXNG(query).catch(() => []);
-    if (results.length === 0) {
-      results = await this.searchDuckDuckGo(query);
-    }
-    return results;
+  async searchWithUrls(query, status) {
+    const text = typeof query === 'string' ? query.trim() : '';
+    if (!text || text.length > 400) return [];
+    // Use DuckDuckGo directly, and contact the fallback only on an empty response.
+    const results = await this.searchDuckDuckGo(text, status);
+    return results.length ? results : this.searchSearXNG(text, undefined, status);
   }
 
   /**

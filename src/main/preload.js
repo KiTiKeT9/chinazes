@@ -144,6 +144,7 @@ contextBridge.exposeInMainWorld('chinazes', {
     },
   },
   ai: {
+    search: query => ipcRenderer.invoke('ai:search', query),
     screens: () => ipcRenderer.invoke('ai:screen-list'),
     frame: id => ipcRenderer.invoke('ai:screen-frame', id),
     checkCode: (name,text) => ipcRenderer.invoke('ai:check-code',name,text),

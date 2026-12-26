@@ -542,10 +542,92 @@ console.warn = function (...args) {
   let gain=1, blockClips=false, tiktok=false, allowedUntil=0;
   let feedMode='visible', feedAutoplay=true, suspended=null;
   const feedHost = /(^|\.)tiktok\.com$/.test(location.hostname);
+  // VK Music can keep new Audio() outside the document or send audio through a
+  // Web Audio graph. Detached elements never bubble play/volumechange to document.
+  const vkHost = /(^|\.)vk\.(com|ru)$/.test(location.hostname);
+  const tracked = new Set(), registered = new WeakSet(), routed = new WeakSet();
+  function installVkAudio() {
+    // Use a native DOM event target across the two JS worlds. No IPC or page
+    // callbacks are exposed. The isolated preload only accepts media elements.
+    const report = (media, name = 'chinazes:vk-media') =>
+      document.dispatchEvent(new FocusEvent(name, { relatedTarget: media }));
+    const original = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (...args) {
+      report(this);
+      return original.apply(this, args);
+    };
+    window.Audio = new Proxy(window.Audio, {
+      construct(target, args, ctor) {
+        const media = Reflect.construct(target, args, ctor);
+        report(media);
+        return media;
+      },
+    });
+    if (!window.AudioNode || !window.AudioContext) return;
+    const outputs = new WeakMap(), gains = new Set();
+    let level = 1;
+    const connect = AudioNode.prototype.connect, disconnect = AudioNode.prototype.disconnect;
+    function output(dest) {
+      let master = outputs.get(dest);
+      if (!master) {
+        master = dest.context.createGain();
+        master.gain.value = level;
+        connect.call(master, dest);
+        outputs.set(dest, master);
+        gains.add(new WeakRef(master));
+      }
+      return master;
+    }
+    // Keep the site's gain controls intact. Redirect only the final hop to
+    // the speakers, preserving connect chaining and targeted disconnects.
+    AudioNode.prototype.connect = function (dest, ...args) {
+      if (this.context instanceof AudioContext && this.mediaElement instanceof HTMLMediaElement)
+        report(this.mediaElement, 'chinazes:vk-routed');
+      if (!(this.context instanceof AudioContext) || dest !== this.context.destination)
+        return connect.apply(this, arguments);
+      connect.call(this, output(dest), ...args);
+      return dest;
+    };
+    AudioNode.prototype.disconnect = function (dest, ...args) {
+      if (outputs.has(dest)) return disconnect.call(this, outputs.get(dest), ...args);
+      return disconnect.apply(this, arguments);
+    };
+    const source = AudioContext.prototype.createMediaElementSource;
+    AudioContext.prototype.createMediaElementSource = function (media) {
+      const node = source.call(this, media);
+      report(media, 'chinazes:vk-routed');
+      return node;
+    };
+    window.addEventListener('chinazes:vk-gain', event => {
+      if (!Number.isFinite(event.detail) || event.detail < 0 || event.detail > 1) return;
+      level = event.detail;
+      for (const ref of gains) {
+        const node = ref.deref();
+        if (!node || node.context.state === 'closed') gains.delete(ref);
+        else node.gain.setTargetAtTime(level, node.context.currentTime, 0.012);
+      }
+    });
+  }
+  if (vkHost) {
+    const track = event => {
+      const media = event.relatedTarget;
+      if (!(media instanceof HTMLMediaElement) || media.ownerDocument !== document) return;
+      if (event.type === 'chinazes:vk-routed') routed.add(media);
+      if (!registered.has(media)) {
+        registered.add(media);
+        tracked.add(new WeakRef(media));
+        media.addEventListener('volumechange', () => { if (!media.isConnected) adjust(media); });
+      }
+      adjust(media);
+    };
+    document.addEventListener('chinazes:vk-media', track);
+    document.addEventListener('chinazes:vk-routed', track);
+    webFrame.executeJavaScript('(' + installVkAudio.toString() + ')()').catch(() => {});
+  }
   function adjust(m,base){
     const old=levels.get(m);
     if(base===undefined)base=old && Math.abs(m.volume-old.output)<0.00001 ? old.base : m.volume;
-    const output=base*gain;
+    const output=routed.has(m) ? base : base*gain;
     levels.set(m,{base,output});
     if(Math.abs(m.volume-output)>0.00001)m.volume=output;
   }
@@ -571,6 +653,14 @@ console.warn = function (...args) {
     feedAutoplay=nextAutoplay;
     feedMode=options.mode;
     gain=options.gain;blockClips=options.previews;tiktok=options.tiktok;
+    if (vkHost) {
+      window.dispatchEvent(new CustomEvent('chinazes:vk-gain', {detail:gain}));
+      for (const ref of tracked) {
+        const media = ref.deref();
+        if (!media) tracked.delete(ref);
+        else if (!media.isConnected) adjust(media);
+      }
+    }
     if(tiktok && feedMode==='off' && previousMode!=='off') {
       // Remember only the current clip. Never start a manually paused or recycled player.
       const videos=[...document.querySelectorAll('video')].filter(v=>!v.paused && !v.ended && v.currentSrc);

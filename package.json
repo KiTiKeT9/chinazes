@@ -1,6 +1,6 @@
 {
   "name": "chinazes",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "Desktop hub with Project AIri integration (Live2D/VRM avatars, model store), Zapret 2, AI assistant, notes, games, co-browsing and Xray/v2ray proxy.",
   "main": "src/main/main.js",
   "scripts": {
@@ -17,6 +17,9 @@
     "test:tiktok": "node --test tiktok.test.cjs && vite build && electron workspace-smoke.cjs --tiktok",
     "test:notes": "node --test desktop-wallpaper.test.cjs && vite build && electron workspace-smoke.cjs --context --notes",
     "test:center": "node --test center.test.mjs && vite build && electron workspace-smoke.cjs --context --center",
+    "test:search": "node --test search.test.mjs && vite build && electron assistants-smoke.cjs --search",
+    "test:search:live": "electron search-smoke.cjs",
+    "test:mixer": "vite build && electron workspace-smoke.cjs --mixer",
     "test:workspace": "vite build && electron workspace-smoke.cjs && electron workspace-smoke.cjs --hub",
     "test:twilight": "node --test shortcuts.test.cjs snow.test.mjs && vite build && electron workspace-smoke.cjs --context --twilight",
     "test:dock": "vite build && electron workspace-smoke.cjs --context --dock",
@@ -40,6 +43,7 @@
     "@ngrok/ngrok": "1.8.1",
     "electron-updater": "^6.8.3",
     "framer-motion": "^11.11.17",
+    "htmlparser2": "10.0.0",
     "ipaddr.js": "^2.5.0",
     "koffi": "^3.5.1",
     "peerjs": "^1.5.5",

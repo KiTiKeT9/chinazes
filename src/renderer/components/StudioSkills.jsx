@@ -191,13 +191,19 @@ export function Material({ kind, profile, run, send, isDot }) {
       )}
       <p>
         {search
-          ? 'Запрос откроется в браузере и будет передан DuckDuckGo.'
+          ? (isDot ? 'Запрос откроется в DuckDuckGo.' : 'Chinazes ищет через DuckDuckGo или SearXNG и читает публичные страницы. Модель получит вопрос и фрагменты без истории и памяти.')
           : 'Получатель · ' +
             (target?.label || 'модель недоступна') +
             '. Уйдут задача, показанный материал и системный промпт. История и память исключены. В ответе могут быть цитаты.'}
       </p>
+      {search && !isDot && (
+        <button className="as-primary st-submit" disabled={!text.trim()}
+          onClick={() => run(() => send(text.trim(), null, null, undefined, true))}>
+          Найти и ответить в чате
+        </button>
+      )}
       <button
-        className="as-primary st-submit"
+        className={search && !isDot ? 'ai-chip' : 'as-primary st-submit'}
         disabled={!text.trim() || (!search && (!target || !question.trim()))}
         onClick={() =>
           run(async () => {

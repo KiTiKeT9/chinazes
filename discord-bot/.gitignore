@@ -1,5 +1,6 @@
 !.env.example
 .tools/
+.data/
 music/
 .env
 .env.local

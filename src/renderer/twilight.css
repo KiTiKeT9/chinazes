@@ -6,7 +6,7 @@
   --title-h: clamp(56px, 7.9vh, 82px);
   --dock-h: calc(var(--tab-size) + 14px);
   --foot: calc(var(--dock-h) + var(--edge) + var(--gap));
-  --chat-w: clamp(360px, var(--chat-width), calc(100vw - 450px));
+  --chat-w: clamp(360px, var(--chat-preview, var(--chat-width)), calc(100vw - 450px));
   --rad: clamp(17px, 1.6vw, 26px);
   --fg: #faf9ff;
   --fg-dim: #e1deed;
@@ -666,6 +666,12 @@
   border-radius: var(--rad);
   overflow: hidden;
 }
+.twilight.resizing-chat {
+  cursor: col-resize;
+  user-select: none;
+}
+.twilight.resizing-chat webview { pointer-events: none; }
+.twilight.resizing-chat :is(.app__content, .ai-chat-panel, .launch-screen) { transition: none; }
 .chat-divider {
   display: flex;
   align-items: center;
@@ -855,7 +861,7 @@
 }
 .twilight
   .ai-chat-quick-actions:not(.show-all)
-  > button:not(.studio-open, .wd-screen, .ctx-open, .quick-memory, .media-action, .more-actions) {
+  > button:not(.studio-open, .wd-screen, .web-toggle, .ctx-open, .quick-memory, .media-action, .more-actions) {
   display: none;
 }
 @container (max-width:420px) {

@@ -5,7 +5,7 @@ const path = require('node:path');
 const wait = require('node:timers/promises').setTimeout;
 const temp = fs.mkdtempSync(path.join(app.getPath('temp'), 'chinazes-profiles-'));
 const root = process.argv.includes('--packaged')
-  ? path.join(__dirname, 'release', require('./package.json').version, 'win-unpacked/resources/app.asar')
+  ? path.join(__dirname, 'release', process.env.CHINAZES_TEST_BUILD || require('./package.json').version, 'win-unpacked/resources/app.asar')
   : __dirname;
 app.setPath('userData', temp);
 const requests = [];
@@ -18,7 +18,12 @@ ipcMain.handle('ai:providers', () => require('./src/main/ai-models').PROVIDERS);
 ipcMain.handle('ai:list-local-models', () => ({ ok: true, models: ['fixture:latest'] }));
 ipcMain.on('ai:chat-stream', ({ sender }, args) => {
   requests.push(args);
-  sender.send('ai:stream-chunk', { requestId: args.requestId, delta: 'Ответ ' + requests.length });
+  const question = String(args.messages.at(-1).content).split('\n\nИсточники')[0];
+  const delta = process.argv.includes('--search') && args.skipCompression
+    ? JSON.stringify({facts:[{source:1, quote:question.includes('подделка') ? 'фальшивая цитата из статьи' : 'Новый режим тренировок',
+        answer:question.includes('подделка') ? 'Придуманный факт' : 'Доступны тренировки'}]})
+    : 'Ответ ' + requests.length;
+  sender.send('ai:stream-chunk', {requestId:args.requestId, delta});
   sender.send('ai:stream-done', { requestId: args.requestId });
 });
 function createWindow() {
@@ -92,6 +97,62 @@ app
     localStorage.setItem('chinazes:workspaces',JSON.stringify([{id:'books',name:'Учёба'}]))`);
     await show(c);
     await visible('Старый чат Чез');
+    if (process.argv.includes('--search')) {
+      const queries = [];
+      ipcMain.handle('ai:search', async (_, query) => {
+        queries.push(query);
+        if (query === 'пусто') return { results: [] };
+        if (query === 'долго') await wait(1400);
+        return {results: [
+          { title: 'Патч', url: '//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fpatch', snippet: 'Краткое описание', passage: 'Патч 1.4.0, тест обновления. Новый режим тренировок. Проверка подделка' },
+          { title: 'Лишнее', url: 'javascript:alert(1)', snippet: 'опасная ссылка' },
+        ]};
+      });
+      await send('Найди в интернете патч 1.4.0');
+      await visible('Включи «Поиск в сети»');
+      assert.equal(queries.length, 0);
+      await click('.studio-open');
+      await click('.st-options [data-tab="skills"]');
+      await click('.st-skill [data-skill="search"]');
+      await click('.st-skill [data-use="search"]');
+      await input('.studio textarea', 'патч 1.4.0');
+      await click('Найти и ответить в чате');
+      await visible('Доступны тренировки [1]');
+      await click('.chez-evidence summary');
+      await visible('Новый режим тренировок');
+      await check(q('.chez-results button') + '?.textContent.includes("example.org")');
+      assert.deepEqual(queries, ['патч 1.4.0']);
+      assert.match(requests[0].messages.at(-1).content, /Новый режим тренировок/);
+      assert.doesNotMatch(JSON.stringify(requests[0]), /опасная ссылка|Старый чат Чез/);
+      await send('Поищи в интернете тест обновления');
+      await check('document.querySelectorAll(".chez-evidence summary").length===2');
+      assert.equal(queries[1], 'тест обновления');
+      await click('.web-toggle');
+      await send('пусто');
+      await visible('Нет подходящих источников');
+      assert.equal(requests.length, 2);
+      await send('Привет');
+      await visible('Ответ 3');
+      assert.equal(queries.length, 3);
+      assert.doesNotMatch(JSON.stringify(requests[2]), /Новый режим тренировок/);
+      await input('.ai-chat-textarea', 'Поищи в сети долго');
+      await click('.chez-send');
+      await visible('Ищу источники');
+      await click('Остановить ответ');
+      await wait(1600);
+      assert.equal(requests.length, 3);
+      await send('Да, найди патч Таркова 7.3.4.8');
+      await visible('Нет подтверждения');
+      await send('Поищи на официальном сайте');
+      assert.equal(queries.at(-1), 'site:escapefromtarkov.com Escape from Tarkov "7.3.4.8" patch notes');
+      assert.equal(requests.length, 3);
+      await send('Поищи в сети подделка');
+      await visible('Нет подтверждённых цитат');
+      assert.equal(await run('document.body.innerText.includes("Придуманный факт")'), false);
+      console.log('PASS private query, source quotes, unknown version, official follow-up, fabricated citation, cancel');
+      app.exit(0);
+      return;
+    }
     if (process.argv.includes('--history')) {
       await require('./history-scenarios.cjs')({
         c,

@@ -467,6 +467,8 @@ function register() {
   }
 
   require('./assistant-work').installWork(panelOnly);
+  panelOnly('ai:search', query =>
+    require('./search-pages').research(require('./web-search').getWebSearch(), query));
   panelOnly('ai:set-config', patch =>
     connections.update(patch.provider || getConfig().provider, patch.apiKey, true, patch.model));
   panelOnly('ai:providers', async () => {
