@@ -9,11 +9,13 @@ import ChezSettings from './ChezSettings.jsx';
 import VoiceOptions from './VoiceOptions.jsx';
 import { isLocalModel, normalizeSpeech } from './voicePolicy.mjs';
 import './assistants.css';
+import chezAvatar from '../chinazes.png';
 
 export function Avatar({ profile }) {
+  const photo = profile.photo || (profile.id === 'chez' && chezAvatar);
   return (
     <span className="as-avatar" aria-hidden="true" data-chez={profile.id === 'chez'}>
-      {profile.photo ? <img src={profile.photo} alt="" /> : profile.id !== 'chez' && profile.icon}
+      {photo ? <img src={photo} alt="" /> : profile.icon}
     </span>
   );
 }

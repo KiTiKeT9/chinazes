@@ -9,6 +9,7 @@ const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'chez-test-'));
 app.setPath('userData', dir);
 app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 const requests = [];
+ipcMain.handle('ai:providers', () => require('./src/main/ai-models').PROVIDERS);
 ipcMain.on('ai:chat-stream', (e, { requestId, messages }) => {
   requests.push(messages);
   console.log('Turn', requests.length, messages.at(-1).content);
@@ -36,10 +37,11 @@ app
     const c = win.webContents;
     c.setAudioMuted(true);
     const run = (s) => c.executeJavaScript(s);
-    const click = (label) =>
-      run(
-        `Array.from(document.querySelectorAll('button')).find(b=>b.textContent===${JSON.stringify(label)}).click()`
-      );
+    const click = async (label) => {
+      const button = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(label)})`;
+      await until(() => run(`!!${button} && !${button}.disabled`));
+      await run(`${button}.click()`);
+    };
     async function shot(n) {
       await c.capturePage();
       await wait(350);
@@ -57,7 +59,9 @@ app
     await until(() => globalShortcut.isRegistered('Ctrl+Shift+F8'));
     await wait(700);
     await shot('chat');
-    await click('Настройки');
+    await click('Профиль');
+    await until(() => run("!!document.querySelector('.chez-details summary')"));
+    await run("document.querySelector('.chez-details summary').click()");
     await until(() => run("!!document.querySelector('.chez-settings textarea')"));
     await run(`const area=document.querySelector('.chez-settings textarea');
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(area,'Тест диалога');
@@ -71,6 +75,7 @@ app
     await click('Сохранить');
     await until(() => globalShortcut.isRegistered('Ctrl+F9'));
     assert(!globalShortcut.isRegistered('Ctrl+Shift+F8'));
+    await click('В чат');
     await click('Который час?');
     await wait(100);
     await run("document.querySelector('form').requestSubmit()");

@@ -46,6 +46,15 @@ module.exports = async ({ win, run, click, guest, check, capture, q, ids, vk, yt
   await click('[aria-label=YouTube]', true);
   await wait(950);
   const before = await run(ids);
+  await click('.dock-ai');
+  await has('.chez-suggestion');
+  await click('.chez-suggestion button');
+  await check(q('.ai-chat-textarea') + '.value', 'Поменяй панели местами');
+  assert.equal(requests.length,0);
+  await field('.ai-chat-textarea','');
+  await click('.dock-ai');
+  await has('.ai-chat-panel', false);
+  await has('.app__equalizer');
   await menu();
   await has('.cc-shell');
   await click('.cc-intro button');
@@ -54,10 +63,21 @@ module.exports = async ({ win, run, click, guest, check, capture, q, ids, vk, yt
   await click('.cc-gallery button:nth-child(3)');
   await check(q('.app') + '.dataset.scene', 'dawn');
   await shot('style');
+  await click('.frame-editor summary');
+  await click('.frame-editor .cc-swatch');
+  await check(q('[data-slot=vk]') + '.dataset.styled', 'yes');
+  await check(q('[data-slot=youtube]') + '.hasAttribute("data-styled")', false);
+  await run(q('.frame-editor') + '.scrollIntoView({block:"center"})');
+  await shot('frames');
+  await click('.cc-form > .cc-chips:first-child button:last-child');
+  await field('[placeholder="Название темы"]', 'Игры');
+  await click('form.cc-line button');
+  await check('JSON.parse(localStorage.getItem("chinazes:themes"))[0].theme.panels.vk.color','#ccbaff');
   await page('system');
   await has('.cc-truncate');
   await click('.cc-chips button:last-child');
   await check(q('.app') + '.dataset.power', 'eco');
+  await has('.app__equalizer',false);
   await shot('system');
   await page('events');
   await field('[aria-label="Текст напоминания"]', 'Обсудить новую версию');
@@ -111,6 +131,21 @@ module.exports = async ({ win, run, click, guest, check, capture, q, ids, vk, yt
   await field('[aria-label="Имя группы"]', 'Проект');
   await run(q('.group-edit') + '.requestSubmit()');
   await check(content('.group-label'), 'Проект');
+  await click('.tab-axis');
+  await check(q('.service--tabbed') + '.dataset.vertical', 'true');
+  await run(`(() => {
+    const [a,b]=document.querySelectorAll('.tabs .tab-chip:not(.tab-chip--new)');
+    const dataTransfer = new DataTransfer();
+    for (const [el,kind] of [[a,'dragstart'],[b,'dragover'],[b,'drop'],[a,'dragend']])
+      el.dispatchEvent(new DragEvent(kind,{bubbles:true,dataTransfer}));
+  })()`);
+  await check('!!document.querySelectorAll(".tabs .tab-chip")[1].querySelector(".group-label")', true);
+  await click('.group-label');
+  await click('.group-edit .cc-chips button:first-child');
+  await check(q('.tabs .tab-chip') + '.dataset.pinned','true');
+  assert.deepEqual(await run(ids), before);
+  await shot('tabs');
+  await click('.tab-axis');
   const rect = (s) => run(q(s) + '.getBoundingClientRect().toJSON()');
   const a = await rect('.pane-grip'),
     b = await rect('[data-cell="1"]');
@@ -143,6 +178,7 @@ module.exports = async ({ win, run, click, guest, check, capture, q, ids, vk, yt
   await click('[data-cell="1"] .pane-focus');
   await check(content('.group-label'), 'Проект');
   console.log('PASS real drag without reload, resume on restart and persisted tab groups');
+  await check(q('.tabs .tab-chip') + '.dataset.pinned','true');
   await run(
     'new Promise(resolve=>{const r=indexedDB.open("chinazes-assistants");r.onsuccess=()=>{const tx=r.result.transaction("profiles","readwrite");const s=tx.objectStore("profiles");const req=s.get("chez");req.onsuccess=()=>{for(const id of ["chez","code"])s.put({...req.result,id,name:id==="chez"?"Чез":"Кодер",specialty:id==="code"?"code":"",provider:"ollama",model:"test-only",skills:{search:true}})};tx.oncomplete=()=>resolve(true)}})',
   );

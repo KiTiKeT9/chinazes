@@ -5,47 +5,16 @@ import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import { BrandIcon, SettingsIcon, ShieldIcon, NotesIcon, AIIcon, AppsIcon, ShareIcon, ExternalWindowIcon } from './Icons.jsx';
 import EqualizerCanvas from './EqualizerCanvas.jsx';
 import { DockHandle } from './DockSettings.jsx';
+import logo from '../chinazes.png';
 
 function SidebarAvatar({ playing, accent }) {
-  const [ok, setOk] = useState(true);
-  if (!ok) {
-    return (
-      <motion.div
-        className={`sidebar__logo-dot ${playing ? 'sidebar__logo-dot--playing' : ''}`}
-        animate={playing ? {
-          scale: [1, 1.18, 0.92, 1.08, 1],
-          borderRadius: ['7px', '5px', '10px', '6px', '7px'],
-          boxShadow: [
-            `0 0 0 0 ${accent}00, 0 6px 24px -4px color-mix(in oklab, ${accent} 50%, transparent)`,
-            `0 0 22px 6px ${accent}50, 0 6px 24px -4px color-mix(in oklab, ${accent} 50%, transparent)`,
-            `0 0 8px 3px ${accent}30, 0 6px 24px -4px color-mix(in oklab, ${accent} 50%, transparent)`,
-            `0 0 16px 5px ${accent}40, 0 6px 24px -4px color-mix(in oklab, ${accent} 50%, transparent)`,
-            `0 0 0 0 ${accent}00, 0 6px 24px -4px color-mix(in oklab, ${accent} 50%, transparent)`,
-          ],
-        } : {
-          rotate: 360,
-          scale: 1,
-          borderRadius: '7px',
-          boxShadow: `0 0 0 0 ${accent}00, 0 6px 24px -4px color-mix(in oklab, ${accent} 50%, transparent)`,
-        }}
-        transition={playing ? {
-          duration: 1.6,
-          repeat: Infinity,
-          ease: 'easeInOut',
-        } : {
-          duration: 14,
-          repeat: Infinity,
-          ease: 'linear',
-        }}
-      />
-    );
-  }
+  const [portrait, setPortrait] = useState('avatar.png');
   return (
     <motion.img
-      src="avatar.png"
-      alt="logo"
+      src={portrait}
+      alt="Chinazes"
       className={`sidebar__avatar ${playing ? 'sidebar__avatar--playing' : ''}`}
-      onError={() => setOk(false)}
+      onError={() => setPortrait(logo)}
       whileHover={playing ? undefined : { scale: 1.05, rotate: 6 }}
       animate={playing ? {
         scale: [1, 1.08, 0.96, 1.04, 1],
@@ -245,7 +214,7 @@ export default function Sidebar({
     function onMedia(ev) {
       const { serviceId, state } = ev.detail || {};
       if (!serviceId || !state) { setMediaPlaying(false); setMediaVolume(0); return; }
-      const playing = !state.paused && state.duration > 0;
+      const playing = !state.paused;
       setMediaPlaying(playing);
       setMediaVolume(state.volume || 0);
       if (playing) {

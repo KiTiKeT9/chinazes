@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { MessageFlags, MessageType, PermissionsBitField } from 'discord.js';
+import { ButtonStyle, MessageFlags, MessageType, PermissionsBitField } from 'discord.js';
 import { ChezChat } from '../src/chat.js';
 import { factFrom, Notes } from '../src/memory.js';
+import { WebResearch } from '../src/web-search.js';
 
 const who = { userId: '12', guildId: '23', channelId: '34' };
 const bot = { id: '45', bot: true };
@@ -15,7 +16,12 @@ function fixture(t) {
   const notes = new Notes(folder);
   const calls = [], sent = [], cache = new Map();
   const brain = { ask: async m => { calls.push(m); return 'Привет @everyone'; }, close: async () => {} };
-  const chat = new ChezChat({ user: bot }, { notes, brain });
+  const queries = [];
+  const search = new WebResearch({ searchWithUrls: async q => {
+    queries.push(q);
+    return [{ title: 'Про космос', url: 'https://example.org/space' }];
+  } }, async url => ({ url: url.href, plain: true, text: 'Марс — четвёртая планета от Солнца. Текст страницы не нужно сохранять на диск.' }));
+  const chat = new ChezChat({ user: bot }, { notes, brain, search });
   t.after(async () => { await chat.close(); fs.rmSync(folder, { recursive: true, force: true }); });
   const channel = { messages: { cache }, sendTyping: async () => {}, isThread: () => false };
   const post = async payload => {
@@ -31,7 +37,7 @@ function fixture(t) {
     ...who, channel, user: { id: who.userId }, message: sent[0], memberPermissions: new PermissionsBitField(['SendMessages']),
     isButton: () => true, isModalSubmit: () => false, customId: 'chez:' + action, reply: post, update: post, ...extra,
   });
-  return { chat, message, calls, sent, notes, button, post, brain };
+  return { chat, message, calls, sent, notes, button, post, brain, queries, channel };
 }
 
 test('only direct mentions and native replies to Chez enter the chat', async t => {
@@ -47,7 +53,7 @@ test('only direct mentions and native replies to Chez enter the chat', async t =
   await message('<@!45> привет');
   assert.equal(calls[0].at(-1).content, 'привет');
   assert.deepEqual(sent[0].allowedMentions, { parse: [], repliedUser: false });
-  assert.deepEqual(sent[0].components[0].toJSON().components.map(c => c.label), ['Ответить', 'Память']);
+  assert.deepEqual(sent[0].components[0].toJSON().components.map(c => c.label), ['Ответить', 'Поиск в сети', 'Память']);
   await message('продолжи', { type: MessageType.Reply, mentions: { repliedUser: bot }, reference: { messageId: sent[0].id } });
   assert.equal(calls[1][1].content, 'привет');
   assert.equal(calls[1][2].content, 'Привет @everyone');
@@ -139,4 +145,82 @@ test('ignores credentials, questions and non-personal conversation when saving n
   for (const text of ['Запомни, что мой пароль такой', 'Запомни @someone', 'Запомни 8 900 1234567',
     'Я люблю отдыхать?', 'Он любит кино', 'Я люблю кошек\nчужая реплика']) assert.equal(factFrom(text), null);
   assert.equal(factFrom('Запомни, что мой кот рыжий.').text, 'мой кот рыжий');
+});
+
+const grounded = JSON.stringify({ facts: [{ source: 1, quote: 'Марс — четвёртая планета от Солнца.',
+  answer: 'Марс идёт четвёртым от Солнца.' }] });
+
+test('a search sends just the topic and shows the evidence in an embed, isolated from notes and quoted replies', async t => {
+  const { message, calls, queries, brain, sent, channel, chat, notes } = fixture(t);
+  channel.permissionsFor = () => new PermissionsBitField(['EmbedLinks']);
+  await message('<@45> меня зовут Инна');
+  assert.equal(queries.length, 0);
+  brain.ask = async (messages, options) => {
+    calls.push(messages);
+    assert.equal(options.research, true);
+    return grounded;
+  };
+  await message('<@45> Чез, найди в интернете Марс');
+  assert.deepEqual(queries, ['Марс']);
+  const reply = sent.at(-1);
+  assert.match(reply.content, /четвёртым от Солнца\. \[1\]/);
+  assert.deepEqual(reply.allowedMentions, { parse: [], repliedUser: false });
+  const embed = reply.embeds[0].toJSON();
+  assert.equal(embed.title, 'Источники');
+  assert.ok(embed.description.includes('https://example.org/space'));
+  assert.ok(embed.description.includes('Марс — четвёртая планета от Солнца.'));
+  assert.equal(calls.at(-1).length, 2);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1)), /Инна|everyone/);
+  assert.doesNotMatch(JSON.stringify([...chat.sessions.values()]), /Текст страницы/);
+  assert.doesNotMatch(fs.readFileSync(notes.file(who), 'utf8'), /Марс/);
+  const ref = { type: MessageType.Reply, reference: { messageId: reply.id } };
+  await message('поищи ещё', ref);
+  assert.deepEqual(queries, ['Марс', 'Марс']);
+  for (const extra of [{ author: { id: '77' } }, { guildId: '99' }, { channelId: '99' }]) {
+    await message('поищи ещё', { ...ref, ...extra });
+    assert.match(sent.at(-1).content, /Уточни/);
+  }
+  await message('<@45> забудь меня');
+  await message('<@45> поищи ещё');
+  assert.equal(queries.length, 2);
+});
+
+test('search modal protects sensitive input, checks permissions and supplies link buttons without embeds', async t => {
+  const { message, button, brain, queries, sent, post } = fixture(t);
+  await message('<@45> привет');
+  brain.ask = async () => grounded;
+  let modal;
+  await button('search', { showModal: async value => { modal = value.toJSON(); } });
+  assert.equal(modal.custom_id, 'chez:find');
+  assert.equal(modal.components[0].components[0].max_length, 400);
+  const submit = (text, extra = {}) => button('find', { isButton: () => false, isModalSubmit: () => true,
+    fields: { getTextInputValue: () => text }, deferReply: async () => {}, editReply: post, ...extra });
+  await submit('Марс', { memberPermissions: new PermissionsBitField() });
+  assert.equal(sent.at(-1).flags, MessageFlags.Ephemeral);
+  await submit('мой пароль secret123');
+  assert.equal(sent.at(-1).flags, MessageFlags.Ephemeral);
+  assert.doesNotMatch(JSON.stringify(sent.at(-1)), /secret123/);
+  assert.deepEqual(queries, []);
+  await submit('Марс');
+  const response = sent.at(-1);
+  const [link] = response.components[0].toJSON().components;
+  assert.equal(link.style, ButtonStyle.Link);
+  assert.equal(link.url, 'https://example.org/space');
+  assert.match(response.content, /четвёртым от Солнца\. \[1\]/);
+  assert.equal(response.embeds, undefined);
+  assert.deepEqual(queries, ['Марс']);
+});
+
+test('disabled search stays offline and a search failure never falls through to an ordinary model response', async t => {
+  const { message, calls, sent, chat, button } = fixture(t);
+  chat.search = new WebResearch({ searchWithUrls: async () => { throw Error('network'); } });
+  await message('<@45> поищи Марс');
+  assert.match(sent.at(-1).content, /недоступны/);
+  chat.search = null;
+  await message('<@45> поищи Марс');
+  assert.match(sent.at(-1).content, /отключил/);
+  assert.equal(sent.at(-1).components[0].toJSON().components.length, 2);
+  await button('search');
+  assert.equal(sent.at(-1).flags, MessageFlags.Ephemeral);
+  assert.equal(calls.length, 0);
 });

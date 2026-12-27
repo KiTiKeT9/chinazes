@@ -6,12 +6,19 @@ import ServicePane from './ServicePane.jsx';
 import MusicBar from './MusicBar.jsx';
 import { applyTheme, getStoredTheme } from '../themes.js';
 import { HubIcon } from './HubPopover.jsx';
+import { read } from '../hub.js';
 
 export default function PanelWindow() {
   const slot = new URLSearchParams(location.search).get('panel');
   const service = resolveServices().find((s) => s.id === serviceOf(slot));
   const [float, change] = React.useState({ pinned: false, opacity: 1 });
   const [error, report] = React.useState('');
+  const [themes, paint] = React.useState(() => read('chinazes:palette', {}).panels);
+  useEffect(() => {
+    const sync = () => paint(read('chinazes:palette', {}).panels);
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
   const current = React.useRef(float);
   async function apply(patch) {
     const previous = current.current;
@@ -83,7 +90,7 @@ export default function PanelWindow() {
           Вернуть
         </button>
       </div>
-      <ServicePane service={service} slot={slot} panes={initialPanes(slot)} views={views} />
+      <ServicePane service={service} theme={themes?.[slot] ?? themes?.[service.id]} slot={slot} panes={initialPanes(slot)} views={views} />
     </div>
   );
 }

@@ -39,7 +39,7 @@ export class LocalBrain {
     return job;
   }
 
-  ask(messages) {
+  ask(messages, { research = false } = {}) {
     if (this.closed || this.pending >= 5) throw new BrainError('У меня сейчас очередь. Напиши ещё раз чуть позже.');
     this.pending++;
     clearTimeout(this.timer);
@@ -66,7 +66,10 @@ export class LocalBrain {
         return await this.runtime.withChat(this.model, messages, signal, async history => {
           const response = await this.request(base + '/chat/completions', {
             method: 'POST', redirect: 'error', signal, headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: this.model, messages: history, stream: false, max_tokens: 550, temperature: 0.6,
+            // A shared Strata instance may expose tools for the owner's web UI only.
+            body: JSON.stringify({ model: this.model, messages: history, stream: false, strata_mcp: false,
+              max_tokens: research ? 1500 : 550, temperature: research ? 0.15 : 0.6,
+              ...(research && { response_format: { type: 'json_object' } }),
               chat_template_kwargs: { enable_thinking: false } }),
           });
           if (!response.ok) throw new Error('Strata HTTP ' + response.status);

@@ -1,0 +1,57 @@
+* { box-sizing:border-box }
+body { margin:0; color:#f8f6ff; font:14px 'Segoe UI', sans-serif; color-scheme:dark; user-select:none }
+.game { display:flex; flex-direction:column; height:100vh; background:#171622; overflow:hidden; border:1px solid #ffffff35 }
+header,nav,header button,.game nav button,.memo > div,.transport { display:flex; align-items:center }
+header { -webkit-app-region:drag; padding:10px 16px; font-size:12px; font-weight:700; letter-spacing:.28em; gap:9px }
+header span { color:#ffa49a; font-size:22px }
+.game button { -webkit-app-region:no-drag; cursor:pointer; padding:9px 10px; border-radius:11px; border:1px solid transparent; background:none; color:inherit; font:inherit }
+.game header button { margin-left:auto; font-size:21px; padding:3px 9px }
+.game button:hover { background:#fff1 }
+.game button:focus-visible { outline:2px solid #ffab9b }
+.game button:disabled { opacity:.42; cursor:default }
+nav { margin:0 12px 12px; background:#0f0d17; border-radius:14px; padding:4px; gap:3px }
+.game nav button { flex:1; justify-content:center; padding:8px 4px; gap:5px; height:37px }
+nav img { width:21px; border-radius:7px }
+.game nav button[aria-pressed=true] { color:#ffb5a4; background:#fe908a26; border-color:#ff978640 }
+footer { text-align:center; font-size:12px; color:#b5b2ca; padding:9px }
+.player,.memo { flex:1; min-height:0; overflow:auto }
+.player { text-align:center; background:linear-gradient(#171622 1%,#1d101bbf 47%,#171622cc 76%,#171622 100%),url('./backgrounds/chez-city.png') center/cover; display:flex; flex-direction:column; padding:0 18px 4px; scrollbar-width:thin }
+.source-list { flex:none }
+.source-head, .sources button, .timeline { display:flex; align-items:center; gap:9px }
+.source-head { margin:0 1px 5px; font-size:12px; color:#d5cedf }
+.source-head b { margin-right:auto }
+.game .source-head button { padding:5px 3px; color:#ffb5a4 }
+.sources { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:6px; max-height:112px; overflow:auto; scrollbar-width:thin; padding:2px }
+.game .sources button { text-align:left; background:#282535; border-color:#ffffff12; min-width:0; height:50px; padding:5px 12px }
+.game .sources button:disabled { opacity:.78 }
+.game .sources button[aria-pressed=true] { border-color:#ffae9f8c; color:#ffbeac; background:#41282f }
+.sources svg { flex:none }
+.sources span { min-width:0 }
+.sources b,.sources small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.sources small { color:#d9ccdb; font-size:12px }
+.now-playing { margin:auto 0; display:flex; flex-direction:column; align-items:center; padding:14px 0 6px }
+.playing-from { color:#ffb5a4; font-weight:600; font-size:13px; margin:16px 0 3px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.disc { display:grid; place-items:center; width:clamp(76px,23vh,186px); aspect-ratio:1; border-radius:50%; background:repeating-radial-gradient(circle,#23202c 0 2px,#111019 3px 5px); box-shadow:0 0 0 1px #ffada040,0 15px 40px #09081999 }
+.disc img { border-radius:50%; width:48% }
+.player h1,.player p { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin:4px 0; text-shadow:0 1px 5px #140910 }
+.player h1 { font-size:22px }
+.disc + h1 { margin-top:20px }
+.disc + h1 + p { max-width:min(330px,100%); white-space:normal; line-height:1.55 }
+.player p { color:#ffded9 }
+.timeline { width:min(340px,100%); margin-top:10px; font-size:12px; font-variant-numeric:tabular-nums; color:#ded4e0 }
+.timeline progress { flex:1; height:5px; border:none; min-width:0; border-radius:5px; overflow:hidden }
+.timeline progress::-webkit-progress-bar { background:#ffffff30 }
+.timeline progress::-webkit-progress-value { background:#ffab9b }
+.transport { margin-top:14px; gap:22px }
+@media (max-height:530px) { .disc { display:none } .now-playing { padding-top:0 } }
+.game .transport button { font:20px 'Segoe UI Symbol'; background:#201927; border-radius:50%; width:44px; height:44px }
+.game .transport button:nth-child(2) { width:54px; height:54px; background:#ffab9b; color:#211624 }
+.game .transport button:enabled:hover { filter:brightness(1.2) }
+.memo { padding:2px 19px }
+.memo textarea { width:100%; min-height:115px; padding:14px; font:inherit; color:inherit; background:#0c0d16; border:1px solid #ffffff26; border-radius:16px; resize:vertical; outline-color:#ffab9b }
+.memo > div { justify-content:space-between; margin-block:8px 20px }
+.memo small { color:#bbb6cc }
+.memo button { background:#ffab9b; color:#201321 }
+.memo h2 { font-size:15px }
+.memo p { padding:10px 0; border-top:1px solid #fff2; user-select:text; white-space:pre-wrap; overflow-wrap:anywhere; margin:0 }
+.game .wd-bar button { padding:5px 8px; background:#ffffff0b }

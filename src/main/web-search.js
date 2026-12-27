@@ -3,8 +3,6 @@
  * Handles hidden and explicit web searches
  */
 
-const { net } = require('electron');
-
 class WebSearch {
   constructor() {
     this.cache = new Map();
@@ -13,6 +11,8 @@ class WebSearch {
 
   // Limit the amount of time and data used for each provider, including the fallback.
   fetchText(url) {
+    // The Discord process shares the providers but supplies its own Node transport.
+    const { net } = require('electron');
     return new Promise((resolve, reject) => {
       const request = net.request(url);
       let bytes = 0,

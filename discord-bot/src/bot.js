@@ -31,6 +31,7 @@ export class ChezDiscordBot {
   setupEventHandlers() {
     this.client.once(Events.ClientReady, () => {
       console.log(`[Chez] Logged in as ${this.client.user.tag}`);
+      console.log('[Chez] Web search:', this.chat.search ? 'enabled' : 'disabled');
       this.registerSlashCommands();
       this.updates.start();
     });

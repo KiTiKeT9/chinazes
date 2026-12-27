@@ -68,7 +68,8 @@ module.exports = async ({
     );
   await click(sidebar('YouTube'), true);
   await wait(700);
-  await click('.tab-chip:nth-child(2)');
+  await click('.tab-chip[title$="/yt2"]');
+  await check(query('.tab-chip--active') + '.title', local + '/yt2');
   await toggleSpaces();
   await input('#space-name', 'Работа');
   await click('.hub-save button');

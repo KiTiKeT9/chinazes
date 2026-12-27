@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createBlink, voiceShape } from './chezFace.mjs';
 import sheet from '../chez.png';
+import { lowPower } from '../hub.js';
 
 export function useAvatar(three, values) {
   const canvas = useRef(null);
@@ -31,12 +32,14 @@ function Portrait() {
   useEffect(() => {
     const blink = createBlink();
     const el = portrait.current;
-    let frame;
+    let frame, last = 0;
     function draw(ms) {
+      frame = requestAnimationFrame(draw);
+      if (document.hidden || (lowPower() && ms - last < 50)) return;
+      last = ms;
       const [jaw] = voiceShape();
       el.style.setProperty('--lids', blink(ms / 1000).toFixed(2));
       el.style.setProperty('--lips', Math.min(1, jaw * 1.6).toFixed(2));
-      frame = requestAnimationFrame(draw);
     }
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
@@ -52,7 +55,25 @@ export default function Chez({ speaking, busy, listening, desktop, character, pr
   const [failed, setFailed] = useState(false);
   const [reaction, setReaction] = useState(null);
   const [mood,feel]=useState(0)
-  useEffect(()=>{let timer;const change=e=>{feel(e.detail);clearTimeout(timer);timer=setTimeout(()=>feel(0),8000)};window.addEventListener('cc-mood',change);return()=>{clearTimeout(timer);window.removeEventListener('cc-mood',change)}},[])
+  useEffect(() => {
+    let timer;
+    const change = e => {
+      feel(e.detail);
+      clearTimeout(timer);
+      timer = setTimeout(() => feel(0), 8000);
+    };
+    const react = e => {
+      setReaction({name:e.detail, duration:1.9, start:performance.now()/1000});
+      change({detail:e.detail === 'curious' ? -1 : 1});
+    };
+    window.addEventListener('cc-mood',change);
+    window.addEventListener('cc-react',react);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('cc-mood',change);
+      window.removeEventListener('cc-react',react);
+    };
+  }, []);
   const canvas = useAvatar(three, {
     mood,
     character,

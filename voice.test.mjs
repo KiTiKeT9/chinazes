@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { wakeInput, isStop, voiceStatus, cloudRequest } from './src/renderer/components/voicePolicy.mjs';
+import { wakeInput, isStop, voiceStatus, cloudRequest, phraseTone } from './src/renderer/components/voicePolicy.mjs';
 import { firstProfile, saveFact, systemPrompt, targetFor } from './src/renderer/components/assistants.mjs';
 import { buildMessages } from './src/renderer/components/chezCommands.mjs';
+
+test('У вопроса есть пауза, сообщение об ошибке звучит спокойнее', () => {
+  assert.ok(phraseTone('Включить?').pause > phraseTone('Готово.').pause);
+  assert.ok(phraseTone('Не удалось!').pace < phraseTone('Отлично!').pace);
+  assert.equal(phraseTone('Обычная фраза.').pitch, 1);
+});
 
 test('Активация только в начале фразы и по целым словам', () => {
   assert.equal(wakeInput('слушайте', 'слушай'), null);

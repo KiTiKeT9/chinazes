@@ -9,7 +9,8 @@ if errorlevel 1 (
 )
 if not exist "music" mkdir "music"
 if not exist ".env" if not defined DISCORD_TOKEN copy /-Y ".env.example" ".env" >nul
-if not exist "node_modules\@discordjs\voice\package.json" (
+node -e "for (const pkg of Object.keys(require('./package.json').dependencies)) require.resolve(pkg)" 2>nul
+if errorlevel 1 (
   call npm.cmd ci
   if errorlevel 1 goto fail
 )

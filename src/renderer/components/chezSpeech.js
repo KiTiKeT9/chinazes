@@ -1,4 +1,5 @@
 import { speechChunks } from './spokenText.mjs';
+import { phraseTone } from './voicePolicy.mjs';
 import { mouthAt, trackVoice } from './chezFace.mjs';
 // One local decoder per renderer. The microphone exists only while capturing a turn.
 let loading, unload;
@@ -163,7 +164,9 @@ function playBrowser(text, next, error, rate, voice) {
   if (!synth) return error();
   const speech = new SpeechSynthesisUtterance(text);
   speech.lang = 'ru-RU';
-  speech.rate = rate;
+  const tone = phraseTone(text);
+  speech.pitch = tone.pitch;
+  speech.rate = rate * tone.pace;
   const voices = synth.getVoices().filter((v) => v.localService && /^ru/i.test(v.lang));
   if (!voices.length) return error();
   speech.voice =
@@ -185,7 +188,7 @@ function playBrowser(text, next, error, rate, voice) {
                 : 0,
     }));
     cues.push({ ms: cues.length * 70, id: 0 });
-    trackVoice(() => mouthAt(cues, (performance.now() - start) * rate));
+    trackVoice(() => mouthAt(cues, (performance.now() - start) * speech.rate));
   };
   speech.onstart = () => follow(0);
   speech.onboundary = (e) => follow(e.charIndex);
@@ -245,12 +248,18 @@ export function say(text, done, rate = 1, voice = '', engine = 'auto', {expressi
     if (stopped) return;
     pending = null;
     const phrase = chunks.shift();
+    const advance = () => {
+      clearTimeout(timer);
+      trackVoice(null);
+      if (stopped || !chunks.length) return finish();
+      timer = setTimeout(() => next().catch(failed), phraseTone(phrase).pause);
+    };
     if (data?.pcm) {
       try {
         ctx ||= new AudioContext();
         await ctx.resume();
         if (stopped) return;
-        cancel = playNative(ctx, data, next, neural?1:rate);
+        cancel = playNative(ctx, data, advance, neural?1:rate);
         onPlayback?.();
         if (chunks.length) pending = prepare();
         return;
@@ -259,7 +268,7 @@ export function say(text, done, rate = 1, voice = '', engine = 'auto', {expressi
       }
     }
     if (engine === 'native'||neural) return failed();
-    cancel = playBrowser(phrase, next, failed, rate, voice);
+    cancel = playBrowser(phrase, advance, failed, rate, voice);
   }
   next().catch(failed);
   return stop;

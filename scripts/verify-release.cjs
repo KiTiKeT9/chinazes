@@ -36,6 +36,9 @@ for (const item of ['dot/cloudflared.exe','dot/tunnel-client-runtime.exe','dot/N
 const archive = path.join(resources,'app.asar');
 assert.equal(JSON.parse(asar.extractFile(archive,'package.json')).version,version);
 const files = asar.listPackage(archive).map(s=>s.replaceAll('\\','/'));
+for (const file of ['/dist/game.html', '/src/main/game-overlay.js', '/src/main/game-preload.js']) {
+  assert.ok(files.includes(file), file);
+}
 for(const match of [/^\/dist\/index\.html$/, /^\/dist\/assets\/chez-.*\.glb$/, /\/speech\/ru-0\.4\.tar\.gz$/, /\/notif\.mp3$/, /\/src\/main\/panels\.js$/, /\/src\/main\/search-pages\.js$/, /\/src\/main\/public-lookup\.js$/, /^\/node_modules\/htmlparser2\/package\.json$/, /\/ngrok\.win32-x64-msvc\.node$/, /\/koffi\.node$/]) {
   assert.ok(files.some(s=>match.test(s)),String(match));
 }

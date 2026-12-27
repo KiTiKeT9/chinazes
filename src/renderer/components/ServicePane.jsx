@@ -13,6 +13,7 @@ import { paneSlots } from '../panes.js';
 
 export default function ServicePane({
   glass,
+  theme,
   service,
   slot,
   panes,
@@ -49,10 +50,12 @@ export default function ServicePane({
     <div
       data-slot={slot}
       data-cell={index}
+      data-styled={theme ? 'yes' : undefined}
       className={'pane ' + (visible ? (primary ? 'pane--primary' : 'pane--secondary') : 'pane--background')}
       style={
         visible
           ? {
+              ...(theme && { '--frame': theme.color, '--rad': theme.radius + 'px', '--glass-opacity': theme.opacity / 100 }),
               order: primary ? 0 : 2,
               flex: primary && split && !focus ? '0 0 calc(' + ratio * 100 + '% - 4px)' : undefined,
             }

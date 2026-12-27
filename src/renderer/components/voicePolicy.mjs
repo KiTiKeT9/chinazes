@@ -48,3 +48,11 @@ export function voiceStatus({ enabled, listening, speaking, wake, armed, partial
   if (wake && !armed && !partial) return 'Жду «' + wake + '»';
   return partial || 'Говори, я слушаю…';
 }
+// Short, bounded differences keep the selected voice and speed recognizable.
+export function phraseTone(text) {
+  const phrase = text.trim();
+  if (/ошибк|сожал|груст|не удалось|жаль/i.test(phrase)) return { pitch: .96, pace: .95, pause: 165 };
+  if (phrase.endsWith('?')) return { pitch: 1.07, pace: .97, pause: 185 };
+  if (phrase.endsWith('!')) return { pitch: 1.05, pace: 1.035, pause: 140 };
+  return { pitch: 1, pace: 1, pause: phrase.endsWith('.') ? 120 : 45 };
+}

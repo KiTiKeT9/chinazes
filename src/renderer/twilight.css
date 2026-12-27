@@ -81,6 +81,10 @@
   -webkit-app-region: drag;
   filter: drop-shadow(0 1px 4px #13113370);
 }
+.twilight .titlebar__brand-icon {
+  width: 27px;
+  height: 27px;
+}
 .twilight .titlebar__brand-text {
   color: white;
   background: none;
@@ -719,7 +723,15 @@
   font-size: 17px;
   padding-left: 5px;
 }
+.as-title__avatar {
+  position: relative;
+  flex: none;
+}
 .chez-presence {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  border: 2px solid #201827;
   width: 11px;
   height: 11px;
   flex: none;
@@ -809,11 +821,6 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-}
-.twilight .ai-msg__role .as-avatar {
-  border-radius: 50%;
-  width: 100%;
-  height: 100%;
 }
 .twilight .ai-msg__bubble {
   background: #ffffff17;

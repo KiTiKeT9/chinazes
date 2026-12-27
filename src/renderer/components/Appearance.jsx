@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import dusk from '../backgrounds/dusk.png';
 import polar from '../backgrounds/polar.png';
 import dawn from '../backgrounds/dawn.png';
+import city from '../backgrounds/chez-city.png';
 import Snowfall from './Snowfall.jsx';
 import { LiveVideo } from './LiveWallpaper.jsx';
 import { useDesktopWallpaper, DesktopWallpaper } from './DesktopWallpaper.jsx';
@@ -12,6 +13,7 @@ export const scenes = [
   { id: 'polar', label: 'Сияние', url: polar },
   { id: 'dawn', label: 'Рассвет', url: dawn },
   { id: 'plain', label: 'Без фото', url: '' },
+  { id: 'city', label: 'Город Чез', url: city },
 ];
 const key = 'chinazes:appearance:v1';
 const snowModes = { auto: 'По сезону', on: 'Всегда', off: 'Выкл.' };

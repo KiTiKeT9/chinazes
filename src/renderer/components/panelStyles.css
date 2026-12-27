@@ -1,0 +1,21 @@
+.frame-editor summary { cursor:pointer; font-weight:600 }
+.frame-editor[open] summary { margin-bottom:16px }
+.frame-demo { padding:14px; border-radius:14px; background:#1b1629 var(--scene-image) center / cover }
+.frame-demo > div, .app .pane[data-styled]:not(.pane--background) {
+  border-radius:var(--rad);
+  border:1px solid color-mix(in srgb,var(--frame) 60%,transparent);
+  background:linear-gradient(120deg,color-mix(in srgb,var(--frame) 13%,transparent),transparent),
+    color-mix(in srgb,color-mix(in srgb,var(--frame) 28%,#101021) calc(100% * var(--glass-opacity)),transparent);
+  overflow:hidden;
+}
+.app:not(.twilight) .pane[data-styled]:not(.pane--background) { padding:6px }
+.pane[data-styled] .pane__header { background:transparent }
+.pane[data-styled] :is(.tab-chip--active,.pane-grip) { color:var(--frame) }
+.pane[data-styled] .pane__body { border-radius:max(0px,calc(var(--rad) - 9px)); overflow:hidden }
+.frame-demo > div { padding:10px; text-align:center }
+.frame-demo i { display:block; height:42px; margin-top:8px; border-radius:max(0px,calc(var(--rad) - 9px)); background:#151426 }
+.cc-form .frame-editor input[type=color] { height:32px; width:45px; padding:2px; cursor:pointer }
+.frame-range { display:grid; grid-template-columns:145px 1fr 54px; align-items:center; gap:12px }
+.frame-range span { text-align:right; font-variant-numeric:tabular-nums }
+.cc-form .frame-range input { accent-color:var(--cc); padding:0; cursor:pointer }
+.cc-form .cc-line button { overflow-wrap:anywhere; max-width:76% }

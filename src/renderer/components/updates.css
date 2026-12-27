@@ -1,0 +1,35 @@
+.cc-shell > aside { overflow-y: auto; scrollbar-width: thin }
+.updates-scene {
+  position: relative; isolation: isolate; overflow: hidden;
+  padding: 22px 34% 22px 24px;
+  background: linear-gradient(95deg,#180c18f5 4%,#220b19d9 43%,transparent 90%),
+    #210d18 url('../backgrounds/chez-city.png') center bottom/cover;
+  border-radius: 20px;
+  border: 1px solid #ffc9b73d;
+  --cc: #ff9a89;
+}
+.updates-scene::before {
+  content: ''; position: absolute; z-index: -1;
+  bottom: 0; right: 1%; height: 97%; max-width: 39%; aspect-ratio: 1;
+  background: url('../chez.png') 0 0/300% auto no-repeat;
+}
+.cc-form .updates-scene small { color: #ffab9c; text-transform: uppercase; letter-spacing: .14em; font-weight: 650 }
+.cc-form .updates-scene h2 { font-size: clamp(24px, 2.4vw, 32px); margin: 4px 0 8px; color: #fff3ef }
+.cc-form .updates-scene p { color: #ffe3de; min-height: 43px }
+.updates-scene progress { accent-color: var(--cc); width: 100%; height: 6px; display: block }
+.updates-scene .cc-chips { margin-top: 12px }
+.updates-scene button:not(.cc-primary) { background: #210f1bba }
+.release { border-top: 1px solid #ffffff1a }
+.release summary { display: flex; gap: 16px; align-items: baseline; padding: 15px 3px; cursor: pointer; color: #edeafc }
+.release summary::after { content: '+'; margin-left: auto; color: var(--cc) }
+.release[open] summary::after { content: '−' }
+.release summary b { color: var(--cc); font-variant-numeric: tabular-nums; min-width: 46px }
+.release summary:hover, .release[open] summary { color: white; font-weight: 600 }
+.release > div { user-select: text; padding: 0 8px 18px 65px; display: grid; gap: 8px }
+.release h3 { margin-top: 8px; font-size: 14px }
+.release p { font-size: 13px; line-height: 1.6 }
+@media (max-width: 760px) {
+  .updates-scene { padding: 18px }
+  .updates-scene::before { opacity: .19 }
+  .release > div { padding-left: 4px }
+}

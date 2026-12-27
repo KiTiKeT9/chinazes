@@ -15,6 +15,12 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
+    rollupOptions: {
+      input: {
+        main: resolve(__dirname, 'src/renderer/index.html'),
+        game: resolve(__dirname, 'src/renderer/game.html'),
+      },
+    },
     outDir: resolve(__dirname, 'dist'),
     emptyOutDir: true,
   },

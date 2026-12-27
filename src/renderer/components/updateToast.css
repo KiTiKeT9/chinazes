@@ -1,0 +1,44 @@
+.update-toast {
+  position: fixed;
+  z-index: 300;
+  bottom: max(18px, var(--work-bottom, 0px));
+  right: max(18px, var(--work-right, 0px));
+  width: min(390px, calc(100vw - 36px));
+  padding: 38px 23px 22px;
+  overflow: hidden;
+  border: 1px solid #ed8e8466;
+  border-radius: 18px;
+  color: #fff0ec;
+  background: radial-gradient(ellipse at 80% 0%, #c4323220, transparent 44%),
+              linear-gradient(115deg, #2c1c21, #1c1418 80%);
+  box-shadow: 0 25px 64px -20px #080305ed, 0 6px 18px #0e040530;
+  font: 14px/1.4 "Segoe UI Variable", "Segoe UI", sans-serif;
+  -webkit-app-region: no-drag;
+}
+.update-toast__head {display:flex; gap:14px; align-items:flex-start}
+.update-toast__head strong {display:block; font-size:21px; line-height:1.2; letter-spacing:-.03em}
+.update-toast__head p {margin:6px 0 0; color:#e7cdca; overflow-wrap:anywhere}
+.update-toast__symbol {flex:none; width:35px; margin-top:3px; fill:none; stroke:#ff7166; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round}
+.update-toast__orbit {width:150px; color:#ff7869; position:absolute; right:36px; top:-2px; pointer-events:none; filter:drop-shadow(0 0 5px #ff493aba)}
+.update-toast button {border-radius:10px; transition:background-color .15s,filter .15s; font-weight:600; color:inherit}
+.update-toast button:focus-visible {outline:2px solid #ffd0c6; outline-offset:3px}
+.update-toast button:hover {background-color:#ffffff12}
+.update-toast__close {display:grid; place-items:center; position:absolute; top:7px; right:9px; width:32px; height:32px; padding:0}
+.update-toast__actions {display:flex; gap:10px; margin-top:20px}
+.update-toast__actions button {height:42px; flex:1; border:1px solid #ffd1c885; font-size:15px}
+.update-toast__actions .update-toast__primary {
+  flex:1.8; color:#1e0e10; font-weight:700; border-color:#ff8c7c75;
+  background:linear-gradient(110deg,#ff9180,#ff5c55);
+}
+.update-toast__primary:hover {filter:brightness(1.11)}
+.update-toast__primary:disabled {opacity:.72; cursor:progress}
+.update-toast__stats {display:flex; align-items:baseline; justify-content:space-between; margin:17px 0 8px; font-variant-numeric:tabular-nums}
+.update-toast__stats span {color:#dfc7c5}
+.update-toast__stats b {font-size:16px}
+.update-toast__track {height:9px; border-radius:20px; overflow:hidden; background:#604448a6}
+.update-toast__track i {display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,#ff5954,#ff9380); transition:width .18s linear}
+@media (prefers-reduced-motion:no-preference) {
+  .update-toast__track:not([aria-valuenow]) i {animation:chez-prepare 1s ease-in-out infinite alternate}
+}
+@keyframes chez-prepare {to {transform:translateX(163%)}}
+.update-toast ~ .dl-toasts {bottom:calc(max(18px, var(--work-bottom, 0px)) + 218px); right:max(18px, var(--work-right, 0px))}

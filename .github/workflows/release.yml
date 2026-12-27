@@ -59,8 +59,12 @@ jobs:
           npm run dist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run verify:release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CHINAZES_TEST_BUILD = '.'
+          & .\node_modules\.bin\electron.cmd workspace-smoke.cjs --updater --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload verified files and publish the approved 2.0.7 release
+      - name: Upload verified files and publish the approved 2.0.8 release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -72,12 +76,12 @@ jobs:
             exit 0
           }
           $installer = 'release/Chinazes-Setup-' + $tag.Substring(1) + '.exe'
-          if ($tag -cne 'v2.0.7') {
+          if ($tag -cne 'v2.0.8') {
             gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title "Chinazes $tag" --generate-notes
             exit $LASTEXITCODE
           }
           $files = Get-Item -LiteralPath $installer, "$installer.blockmap", 'release/latest.yml'
-          gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title 'Chinazes 2.0.7' --notes-file docs/releases/v2.0.7.md
+          gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title 'Chinazes 2.0.8' --notes-file docs/releases/v2.0.8.md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $draft = gh release view $tag --json isDraft,isPrerelease,assets | ConvertFrom-Json
           if (!$draft.isDraft -or $draft.isPrerelease -or $draft.assets.Count -ne 3) {

@@ -30,6 +30,7 @@ import {rememberTabs} from './components/Dashboard.jsx';
 import QuickFind from './components/QuickFind.jsx';
 import ServicePicker from './components/ServicePicker.jsx';
 import SplashScreen from './components/SplashScreen.jsx';
+import { useGamePanel } from './components/GameControls.jsx';
 import { applyTheme, getStoredTheme } from './themes.js';
 import { applyUIPrefs, loadUIPrefs, onUIPrefsChange, saveUIPrefs } from './ui-prefs.js';
 import ViewControls from './components/ViewControls.jsx';
@@ -74,7 +75,8 @@ function loadOrder(allServices) {
 }
 
 export default function App() {
-  useHub();useGames()
+  const hubPrefs = useHub();
+  const { active: gameSession } = useGames();
   const savingPower=['game','eco'].includes(powerMode())
   const appearance=useAppearance(savingPower);
   const {glass}=appearance.prefs;
@@ -110,7 +112,8 @@ export default function App() {
     [allServices, hiddenIds]
   );
 
-  const [splashDone, setSplashDone] = useState(false);
+  const [splashDone, setSplashDone] = useState(() =>
+    savingPower || !palette.motion || matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [launchScreenEnabled, setLaunchScreenEnabled] = useState(() => localStorage.getItem('chinazes:launch-screen') !== '0');
   const [order, setOrder] = useState(() => loadOrder(allServices));
   const [panes, dispatch] = useReducer(panesReducer, null, () =>
@@ -179,6 +182,7 @@ export default function App() {
   const [coBrowseOpen, setCoBrowseOpen] = useState(false);
   const [youtubeMiniPlayerOpen, setYoutubeMiniPlayerOpen] = useState(false);
   const [uiPrefs, setUiPrefs] = useState(loadUIPrefs);
+  const overlayAvailable = useGamePanel(uiPrefs.features, picker !== 'first');
   function updateUI(patch) {
     saveUIPrefs({...uiPrefs,...patch,features:{...uiPrefs.features,...patch.features}});
   }
@@ -244,7 +248,7 @@ export default function App() {
     function onMedia(ev) {
       const { serviceId, state } = ev.detail || {};
       if (!serviceId || !state) { setMediaPlaying(false); setMediaVolume(0); return; }
-      const playing = !state.paused && state.duration > 0;
+      const playing = !state.paused;
       setMediaPlaying(playing);
       setMediaVolume(state.volume || 0);
       if (playing) {
@@ -611,6 +615,7 @@ export default function App() {
           {panes.mounted.map(slot => {
             const service=sidebarServices.find(s=>s.id===serviceOf(slot));
             return service && <ServicePane key={slot} glass={glass} slot={slot} service={service} panes={panes}
+              theme={palette.prefs.panels?.[slot] ?? palette.prefs.panels?.[service.id]}
               detach={detach} axis={axis} focus={focus} setFocus={setFocus} applyLayout={applyLayout}
               registry={registry} rememberClosed={rememberClosed} pendingRestore={pendingRestore}
               dispatch={changePane} views={webviewRefs} ratio={splitRatio} covered={onHome || chatWide || !!picker} onSettings={()=>openSettings('connection')} />;
@@ -621,11 +626,9 @@ export default function App() {
         </>}
       </div>
       {!splashDone && (
-        <SplashScreen glass={glass} onFinish={() => {
-          setSplashDone(true);
-        }} />
+        <SplashScreen firstRun={picker === 'first'} onFinish={setSplashDone} />
       )}
-      {splashDone && !picker && (onHome || (!glass && !settingsOpen && !active && (launchScreenEnabled || !orderedServices.length))) && (
+      {!picker && (onHome || (!glass && !settingsOpen && !active && (launchScreenEnabled || !orderedServices.length))) && (
         <LaunchScreen
           search={()=>setQuick(true)} features={uiPrefs.features}
           visit={visitSlot}
@@ -664,12 +667,13 @@ export default function App() {
       <NotesPanel allowAI={uiPrefs.features.ai} open={notesOpen} onClose={() => setNotesOpen(false)} />
       <AssistantTimers />
       <Schedule/>
-      {center&&<Center state={center} open={openCenter} palette={palette} appearance={appearance} panes={panes} services={sidebarServices} visit={visitSlot} views={webviewRefs} features={uiPrefs.features} apps={()=>setAppsOpen(true)} chat={askAssistant}/>}
+      {center&&<Center state={center} open={openCenter} palette={palette} appearance={appearance} panes={panes} services={sidebarServices} visit={visitSlot} views={webviewRefs} features={uiPrefs.features} apps={()=>setAppsOpen(true)} chat={askAssistant} overlayAvailable={overlayAvailable}/>}
 
-      <AIChatPanel onWideChange={setChatWide} glass={glass} returnToApp={returnToApp} setChatWidth={setChatWidth} chatWidth={chatWidth} assistantRequest={assistantRequest} hub={assistantHub} onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
+      <AIChatPanel suggestionKey={hubPrefs.chezHints === false ? null : gameSession ? 'game' : secondarySvc ? 'split' : mediaPlaying ? 'music' : null}
+        onWideChange={setChatWide} glass={glass} returnToApp={returnToApp} setChatWidth={setChatWidth} chatWidth={chatWidth} assistantRequest={assistantRequest} hub={assistantHub} onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
       <AppsLauncher open={appsOpen} onClose={() => setAppsOpen(false)} />
       <CoBrowse open={coBrowseOpen} onClose={() => setCoBrowseOpen(false)} getActiveWebview={getActiveWebview} />
-      <UpdateToast />
+      <UpdateToast paused={!splashDone || !!picker || !!center} />
       <ScreenSharePicker />
       <DownloadToast />
       <AIriIntegration enabled={uiPrefs.features.airi} />

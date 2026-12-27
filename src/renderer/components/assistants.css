@@ -49,8 +49,11 @@
   overflow: hidden;
   box-shadow: inset 0 0 0 1px #ffcdb624;
 }
-.as-avatar[data-chez='true'] {
-  background: #55323c url('../chez.png') 0 0/300% auto no-repeat;
+.ai-msg__role .as-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  font-size: inherit;
 }
 .as-avatar img {
   width: 100%;
@@ -437,3 +440,16 @@
 .chez-walk nav button {
   padding-inline: 8px;
 }
+.chez-suggestion {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin:6px 12px 0;
+  padding:0 6px;
+  border:1px solid #ffbcaa33;
+  background:#ffad9910;
+  color:#ffc4b4;
+  border-radius:12px;
+}
+.chez-suggestion button { padding:7px; font-size:12px; text-align:left }
+.chez-suggestion button:hover { color:white }

@@ -55,7 +55,8 @@ function installWork(panelOnly) {
 }
 
 function configureBrowser(contents) {
-  if (contents.session !== session.fromPartition('assistant-browser')) return false;
+  if (contents.session !== session.fromPartition('assistant-browser') &&
+      contents.session !== session.fromPartition('game-browser')) return false;
   const ses = contents.session;
   ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   ses.setPermissionCheckHandler(() => false);

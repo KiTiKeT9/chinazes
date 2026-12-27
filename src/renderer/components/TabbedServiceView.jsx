@@ -26,11 +26,12 @@ function loadTabs(service, mediaServiceId) {
           initialUrl: t.url,
           url: t.url,
           title: t.title || service.name,
+          pinned: t.pinned === true,
           favicon: t.favicon || null, group:groupColors.includes(t.group?.color)&&typeof t.group.name==='string'?t.group:null,
         }));
       if (tabs.length) {
         const activeIdx = Math.max(0, Math.min(raw.activeIndex ?? 0, tabs.length - 1));
-        return { tabs, activeId: tabs[activeIdx].id };
+        return { tabs, vertical: raw.vertical === true, activeId: tabs[activeIdx].id };
       }
     }
   } catch {}
@@ -54,6 +55,23 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   const [initial] = useState(()=>loadTabs(service, mediaServiceId));
   const [tabs, setTabs] = useState(initial.tabs);
   const [activeId, setActiveId] = useState(initial.activeId);
+  const [vertical, setVertical] = useState(!!initial.vertical);
+  const moving = useRef(null);
+  const [target, setTarget] = useState(null);
+  function reorder(arr) {
+    return arr.sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned));
+  }
+  function move(from, to) {
+    if (!from || from === to) return;
+    setTabs(old => {
+      const start = old.findIndex(t => t.id === from);
+      const end = old.findIndex(t => t.id === to);
+      if (start < 0 || end < 0) return old;
+      const next = old.slice();
+      next.splice(end, 0, ...next.splice(start, 1));
+      return reorder(next);
+    });
+  }
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [urlInput, setUrlInput] = useState('');
 
@@ -61,12 +79,13 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   useEffect(() => {
     try {
       const payload = {
-        tabs: tabs.map((t) => ({ url: t.url, title: t.title, favicon: t.favicon,group:t.group })),
+        tabs: tabs.map((t) => ({ url: t.url, title: t.title, favicon: t.favicon,group:t.group,pinned:t.pinned })),
+        vertical,
         activeIndex: tabs.findIndex((t) => t.id === activeId),
       };
       localStorage.setItem(TABS_KEY(mediaServiceId || service.id), JSON.stringify(payload));
     } catch {}
-  }, [tabs, activeId, service.id, mediaServiceId]);
+  }, [tabs, activeId, service.id, mediaServiceId, vertical]);
 
   const webviewRefs = useRef({}); // id -> webview
   const [loadingMap, setLoadingMap] = useState({});
@@ -86,9 +105,9 @@ export default function TabbedServiceView({ service, visible, registerRef, media
 
   useEffect(()=>{
     if(!registry)return;
-    function restore({url,title,index,group}){
-      const item={id:nextTabId(),initialUrl:url,url,title,group,favicon:null};
-      setTabs(old=>[...old.slice(0,index),item,...old.slice(index)]);setActiveId(item.id)
+    function restore({url,title,index,group,pinned}){
+      const item={id:nextTabId(),initialUrl:url,url,title,group,pinned,favicon:null};
+      setTabs(old=>reorder([...old.slice(0,index),item,...old.slice(index)]));setActiveId(item.id)
     }
     registry.current.set(mediaServiceId,{tabs,restore,activate:setActiveId});
     if(pendingRestore.current?.slot===mediaServiceId){
@@ -99,8 +118,8 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   const closeTab = useCallback((id) => {
     const index=tabs.findIndex(t=>t.id===id);
     if(index<0||tabs.length<2)return;
-    const {url,title,group}=tabs[index];
-    if(/^https?:\/\//i.test(url))rememberClosed?.({url,title,group,index,slot:mediaServiceId});
+    const {url,title,group,pinned}=tabs[index];
+    if(/^https?:\/\//i.test(url))rememberClosed?.({url,title,group,pinned,index,slot:mediaServiceId});
     setTabs((arr) => {
       const idx = arr.findIndex((t) => t.id === id);
       if (idx === -1 || arr.length === 1) return arr;
@@ -115,10 +134,10 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   }, [activeId,tabs,mediaServiceId,rememberClosed]);
 
   const patchTab = useCallback((id, patch) => {
-    setTabs((arr) => arr.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+    setTabs((arr) => reorder(arr.map((t) => (t.id === id ? { ...t, ...patch } : t))));
   }, []);
 
-  const grouping=useTabGroups({tabs,patch:patchTab,select:setActiveId})
+  const grouping=useTabGroups({tabs,patch:patchTab,select:setActiveId, move})
   // Attach events to each webview when it mounts.
   const subscriptions = useRef(new Map());
   const setupWebview = useCallback((id, wv) => {
@@ -224,6 +243,7 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   return (
     <motion.div
       className="service service--tabbed"
+      data-vertical={vertical || undefined}
       style={{ display: visible ? 'flex' : 'none' }}
       initial={false}
       animate={visible ? { opacity: 1 } : { opacity: 0 }}
@@ -235,10 +255,37 @@ export default function TabbedServiceView({ service, visible, registerRef, media
       </div>
       {grouping.modal}
       <div className="tabs">
+        <button className="tab-axis" title={vertical ? 'Вкладки сверху' : 'Вкладки слева'}
+          aria-label="Вертикальные вкладки" aria-pressed={vertical} onClick={() => setVertical(v => !v)}>
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <rect x="2" y="3" width="16" height="14" rx="3"/><path d={vertical ? 'M2 8h16' : 'M8 3v14'}/>
+          </svg>
+        </button>
         <AnimatePresence initial={false}>
           {tabs.map((t) => (
             <motion.button
               key={t.id}
+              draggable
+              data-pinned={t.pinned || undefined}
+              data-drop={target === t.id || undefined}
+              onDragStart={e => {
+                moving.current = t.id;
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('application/x-chinazes-tab', t.id);
+              }}
+              onDragOver={e => {
+                if (!moving.current) return;
+                e.preventDefault();
+                setTarget(t.id);
+              }}
+              onDrop={e => {
+                if (!moving.current) return;
+                e.preventDefault();
+                move(moving.current, t.id);
+                moving.current = null;
+                setTarget(null);
+              }}
+              onDragEnd={() => { moving.current = null; setTarget(null); }}
               initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9 }}
@@ -247,9 +294,10 @@ export default function TabbedServiceView({ service, visible, registerRef, media
               style={{ '--accent': service.accent }}
               title={t.url}
             >
+              {t.pinned && <span className="tab-pin" aria-label="Закреплено">◆</span>}
               {t.group&&<span className="group-label" style={{color:t.group.color}} onClick={e=>{e.stopPropagation();grouping.edit(t)}}>{t.group.name}</span>}
               {t.favicon
-                ? <img src={t.favicon} alt="" className="tab-chip__fav" />
+                ? <img src={t.favicon} alt="" draggable={false} className="tab-chip__fav" />
                 : <span className="tab-chip__fav tab-chip__fav--placeholder" />}
               <span className="tab-chip__title">{t.title}</span>
               {loadingMap[t.id] && <span className="tab-chip__spin" />}
@@ -304,8 +352,9 @@ export default function TabbedServiceView({ service, visible, registerRef, media
       </div>
 
       <div className="service__webview-wrap">
-        {tabs.map((t) => (
-          <GuestLife key={t.id} service={service} active={visible && t.id===activeId} getView={()=>webviewRefs.current[t.id]}>
+        {/* Moving an Electron webview in the DOM reloads it. Keep guests in creation order. */}
+        {tabs.slice().sort((a,b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).map((t) => (
+          <GuestLife key={t.id} service={service} pinned={t.pinned} active={visible && t.id===activeId} getView={()=>webviewRefs.current[t.id]}>
           <TabGuest
             id={t.id} setup={setupWebview}
             src={t.url}

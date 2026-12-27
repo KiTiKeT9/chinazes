@@ -634,3 +634,26 @@
   color: #181632;
   background: var(--iris);
 }
+.tab-axis {
+  display:grid; place-items:center; flex:none; width:32px; min-height:30px; border-radius:9px;
+  color:inherit; border:1px solid #ffffff21; background:#fff1;
+}
+.tab-axis:hover, .tab-axis[aria-pressed=true] { color:var(--iris, #ffb49f); background:#fff2 }
+.tab-pin { color:var(--iris, #ffb49f); font-size:9px }
+.tab-chip[data-drop] { outline:2px solid var(--iris, #ffb49f); outline-offset:-2px }
+.tab-chip[data-pinned] { box-shadow:inset 0 -2px var(--iris, #ffb49f) }
+.app .service--tabbed[data-vertical] { flex-direction:row; min-height:0 }
+.app .app__content .service--tabbed[data-vertical] .tabs-title { display:none }
+.app .service--tabbed[data-vertical] .tabs {
+  flex:none; flex-direction:column; width:clamp(115px,23%,204px);
+  overflow:auto; margin-left:0 !important; padding:4px 7px 4px 0; gap:5px;
+}
+.app .service--tabbed[data-vertical] .tab-chip, .app .service--tabbed[data-vertical] .tab-axis {
+  width:100%; min-width:0; max-width:none; min-height:32px; border-radius:9px;
+}
+.service--tabbed[data-vertical] .tab-url-input { width:100%; min-width:0; flex:none }
+.service--tabbed[data-vertical] .service__webview-wrap { min-width:0 }
+.app .service--tabbed[data-vertical] .tab-chip { gap:4px; padding-inline:6px; min-height:35px }
+.service--tabbed[data-vertical] .tab-chip:has(.group-label) .tab-chip__fav { display:none }
+.service--tabbed[data-vertical] .group-label { max-width:32%; padding:2px 3px; flex:none }
+.service--tabbed[data-vertical] .tab-chip__title { min-width:0 }

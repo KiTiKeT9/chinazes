@@ -4,12 +4,14 @@ import { rig } from './chezRig.js';
 import { dress, orbit } from './orbit.js';
 import { defaults } from './character.mjs';
 import url from '../chez.glb?url';
+import { lowPower } from '../hub.js';
 
 export function mount(canvas, state, fail) {
   const config = state.current.character || defaults;
   const extra = config.model !== 'orbit' && config.accessory !== 'none' ? 0.072 : 0;
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  let saving = lowPower();
+  renderer.setPixelRatio(Math.min(devicePixelRatio, saving ? 1 : 2));
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-2, 2, 2.5, -2.5, 0.1, 30);
   camera.position.set(0, 0.885, 9);
@@ -89,7 +91,11 @@ export function mount(canvas, state, fail) {
     dress(model, bot?.head || model.getObjectByName('Head'), config, !!bot);
     state.current.onReady?.();
     renderer.setAnimationLoop((ms) => {
-      if (ms - last < 14) return;
+      if (document.hidden || ms - last < (saving ? 50 : 14)) return;
+      if (saving !== lowPower()) {
+        saving = !saving;
+        renderer.setPixelRatio(Math.min(devicePixelRatio, saving ? 1 : 2));
+      }
       const dt = Math.min(0.07, (ms - last) / 1000);
       last = ms;
       yaw = T.MathUtils.damp(yaw, spin, drag === null ? 14 : 28, dt);

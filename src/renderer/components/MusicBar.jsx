@@ -1,5 +1,6 @@
 import {useHub} from '../hub.js';
 import {serviceOf} from '../panes.js';
+import {mediaViews} from '../guest-media.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -15,7 +16,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 export default function MusicBar({ activeServiceId }) {
   // serviceId -> { state, webview, updatedAt, lastPlayingAt }
-  const {priority}=useHub();
+  const {priority, mixer}=useHub();
+  const [sharing, setSharing] = useState(false);
+  const [revision, rescan] = useState(0);
   const sourcesRef = useRef(new Map());
   const [tick, setTick] = useState(0); // bump to re-render on state map changes
   const [activeId, setActiveId] = useState(null);
@@ -36,7 +39,7 @@ export default function MusicBar({ activeServiceId }) {
 
   useEffect(() => {
     function reconcile() {
-      const all = [...sourcesRef.current.entries()].filter(([, v]) => v.state && v.state.duration > 0);
+      const all = [...sourcesRef.current.entries()].filter(([, v]) => v.state);
       if (!all.length) {
         setActiveId(null);
         userPickedRef.current = false;
@@ -132,7 +135,55 @@ export default function MusicBar({ activeServiceId }) {
     window.addEventListener('chinazes:media-request',announce);
     window.addEventListener('chinazes:player',control);
     return()=>{window.removeEventListener('chinazes:media-request',announce);window.removeEventListener('chinazes:player',control)};
-  },[active?.id,active?.webview,active?.state?.paused,active?.state?.volume,active?.state?.title]);
+  },[active?.id,active?.webview,active?.state?.paused,active?.state?.volume,active?.state?.title,active?.state?.artist]);
+  // An overlay command is addressed to the exact window and service the user
+  // saw. A change of focus must never pause a different player.
+  useEffect(() => {
+    const game = window.chinazes?.game;
+    if (!game) return;
+    const off = game.onControl(command => {
+      if (command === 'idle') return setSharing(false);
+      if (command === 'auto') {
+        userPickedRef.current = false;
+        setActiveId(null);
+        return;
+      }
+      if (command === 'sync') {
+        mediaViews(true);
+        setSharing(true);
+        rescan(n => n + 1);
+        return;
+      }
+      const src = sourcesRef.current.get(command?.id);
+      if (!src?.webview?.isConnected) return;
+      if (command.action === 'select') {
+        userPickedRef.current = true;
+        setActiveId(command.id);
+      } else if (['prev','play','pause','next'].includes(command.action)) {
+        sendTo(src, command.action);
+      }
+    });
+    game.track(null);
+    return off;
+  }, []);
+  useEffect(() => {
+    if (!sharing) return;
+    const update = () => rescan(n => n + 1);
+    window.addEventListener('chinazes:media-views', update);
+    return () => window.removeEventListener('chinazes:media-views', update);
+  }, [sharing]);
+  useEffect(() => {
+    if (!sharing) return;
+    window.chinazes.game.track({
+      activeId,
+      sources: mediaViews().map(view => {
+        const state = sourcesRef.current.get(view.id)?.state;
+        if (!state) return view;
+        const {title, artist, currentTime, duration, paused, kind, trackSerial} = state;
+        return {...view, track:{title, artist, currentTime, duration, paused, kind, trackSerial}};
+      }),
+    });
+  }, [sharing, revision, tick, activeId, mixer]);
   useEffect(()=>{setSeekDraft(null);},[activeId]);
 
   // Sync volume slider when active state changes (but not while user is sliding).
@@ -218,7 +269,7 @@ export default function MusicBar({ activeServiceId }) {
             <span className="music-bar__time">{fmt(dur)}</span>
           </div>
         )}
-        <div className="music-bar__vol">
+        {!s.sessionOnly && <div className="music-bar__vol">
           <span style={{ opacity: 0.6 }}>🔊</span>
           <input
             type="range" min={0} max={1} step={0.01} value={vol}
@@ -228,7 +279,7 @@ export default function MusicBar({ activeServiceId }) {
               send('volume', { value: v });
             }}
           />
-        </div>
+        </div>}
       </motion.div>
 
       <AnimatePresence>

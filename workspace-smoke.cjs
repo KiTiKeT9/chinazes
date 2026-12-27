@@ -19,7 +19,8 @@ if (!process.argv.includes('--tiktok')) app.commandLine.appendSwitch('no-proxy-s
 app
   .whenReady()
   .then(async () => {
-    if(process.argv.includes('--notes')){
+    if (!process.argv.includes('--game-panel')) ipcMain.handle('game:configure', () => true);
+    if(process.argv.includes('--notes') || process.argv.includes('--game-panel')){
       require(asset('src/main/center.js'))(()=>win);
       const notes=require(asset('src/main/notes.js'))
       notes.init()
@@ -47,7 +48,7 @@ app
       'app:set-user-agent',
       'proxy:get-config',
       'proxy:get-state',
-      'updater:get-auto-update',
+      ...(process.argv.includes('--updater') ? [] : ['updater:get-auto-update', 'updater:state']),
       'youtube-miniplayer:is-open',
     ])
       ipcMain.handle(channel, () => (channel === 'app:get-version' ? require('./package.json').version : {}));
@@ -123,13 +124,41 @@ app
     const ids = '[...document.querySelectorAll("webview")].map(w=>w.getWebContentsId())';
     const base = 'http://m.vk.com:' + server.address().port;
     const local = base.replace('m.vk.com', '127.0.0.1');
+    // Real silent PCM exercises the shared native media element in both JS worlds.
+    const play = `(async()=>{
+    const wav=new ArrayBuffer(240044), data=new DataView(wav);
+    for (const [i,word] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])
+      [...word].forEach((letter,j)=>data.setUint8(i+j,letter.charCodeAt(0)));
+    for (const [i,n] of [[4,240036],[16,16],[24,8000],[28,8000],[40,240000]]) data.setUint32(i,n,true);
+    for (const [i,n] of [[20,1],[22,1],[32,1],[34,8]]) data.setUint16(i,n,true);
+    new Uint8Array(wav,44).fill(128);
+    const m=document.querySelector('video');
+    m.src=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));
+    await m.play();
+  })()`;
+    if (process.argv.includes('--game-panel')) {
+      await require('./game-panel-scenarios.cjs')({win, asset, run, check, query, local, base, guest, vk, yt, play, open:click});
+      app.exit(0);
+      return;
+    }
+    if (process.argv.includes('--splash')) {
+      const markup = await require('./splash-scenarios.cjs')({win, asset, run, check, query});
+      if (process.env.CHINAZES_CAPTURE) await require('./design-preview/splash/render.cjs')({win, run, markup});
+      app.exit(0);
+      return;
+    }
+    if (process.argv.includes('--updater')) {
+      await require('./updater-scenarios.cjs')({win, asset, run, check, capture, click, query});
+      app.exit(0);
+      return;
+    }
     await win.loadFile(asset('dist/index.html'));
     if (process.argv.includes('--center')) {
       await require('./center-scenarios.cjs').firstLaunch({ win, run, click, check, capture, q: query, asset });
     }
     if (process.argv.includes('--lolka-live')) {
       await check(query('[data-service="lolka"]') + '?.textContent.includes("Lolka")', true, 6000);
-      await wait(3500); // Finish the startup animation before inspecting the picker.
+      await check(query('.splash') + ' === null', true, 5000);
       await click('[data-service="lolka"]');
       await check(query('[data-service="lolka"]') + '.getAttribute("aria-pressed")', 'true');
       await capture('lolka-picker');
@@ -293,18 +322,6 @@ app
     await check(ids, guests);
     console.log('PASS initial counter, deduplication, history while open, close');
     // Media fixture below exercises these tabs before closing them.
-    // Real silent PCM exercises the shared native media element in both JS worlds.
-    const play = `(async()=>{
-    const wav=new ArrayBuffer(240044), data=new DataView(wav);
-    for (const [i,word] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])
-      [...word].forEach((letter,j)=>data.setUint8(i+j,letter.charCodeAt(0)));
-    for (const [i,n] of [[4,240036],[16,16],[24,8000],[28,8000],[40,240000]]) data.setUint32(i,n,true);
-    for (const [i,n] of [[20,1],[22,1],[32,1],[34,8]]) data.setUint16(i,n,true);
-    new Uint8Array(wav,44).fill(128);
-    const m=document.querySelector('video');
-    m.src=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));
-    await m.play();
-  })()`;
     await guest(yt, play);
     await check(track, '(7) /yt');
     await click('.music-bar__btn--play');

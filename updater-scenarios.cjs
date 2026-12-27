@@ -1,0 +1,78 @@
+// Exercise main, preload and the actual React UI with synthetic updater events.
+// No network downloads, OS notifications, quit or restart in this test.
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+
+module.exports = async function testUpdater({win, asset, run, check, capture, click, query}) {
+  const fake = new EventEmitter();
+  let installs = [], checks = 0;
+  fake.quitAndInstall = (...args) => installs.push(args);
+  fake.checkForUpdates = async () => {
+    checks++;
+    fake.emit('update-available', version);
+    return {isUpdateAvailable:true, downloadPromise:Promise.resolve([])};
+  };
+  const id = require.resolve('electron-updater', { paths: [asset('src/main')] });
+  require.cache[id] = {loaded:true, exports:{autoUpdater:fake}};
+  win.isFocused = () => true;
+  require(asset('src/main/updater.js')).init({window:win, logger:{error(){}}});
+  const visible = query('.update-toast') + ' !== null';
+  const text = query('.update-toast') + '?.textContent';
+  const primary = '.update-toast__primary';
+  const version = {version:'2.0.9'};
+  fake.emit('update-available', version);
+  await win.loadFile(asset('dist/index.html'));
+  await check(query('[data-service="vk"]') + ' !== null', true, 6000);
+  assert.equal(await run(visible), false);
+  await click('[data-service="vk"]');
+  await click('.pick-save');
+  await check(query('[aria-label="Закрыть управление"]') + ' !== null', true);
+  await click('[aria-label="Закрыть управление"]');
+  await check(text + '?.includes(' + JSON.stringify(version.version) + ')', true, 6000);
+  assert.equal(await run('window.chinazes.updater.install()'), false);
+  fake.emit('download-progress',{percent:68,transferred:68 * 1048576,total:100 * 1048576});
+  await check(text + '?.includes("68 из 100 МБ")', true);
+  await check(query('.update-toast__track') + '?.getAttribute("aria-valuenow")','68');
+  await capture('update-loading');
+  await click('.update-toast__close');
+  fake.emit('download-progress',{percent:89});
+  await check(visible, false);
+  fake.emit('update-downloaded', version);
+  await check(text + '?.includes("установится при выходе")', true);
+  await capture('update-ready');
+  await click('.update-toast__actions button');
+  await check(visible, false);
+  assert.equal(fake.autoInstallOnAppQuit, false);
+  assert.equal(await run('window.chinazes.updater.getAutoUpdate()'), true);
+  assert.deepEqual(installs,[]);
+  await click('[aria-label="Центр обновлений"]');
+  await check(query('.updates-scene') + '?.textContent.includes("отложена")', true);
+  assert.ok(await run('document.querySelectorAll(".release").length >= 6'));
+  await check(query('.release[open] summary b') + '?.textContent', require('./package.json').version);
+  await capture('update-deferred');
+  await click('[aria-label="Закрыть управление"]');
+  fake.emit('error',new Error('net::ERR_CONNECTION_RESET https://private.test'));
+  await check(text + '?.includes("подключение")', true);
+  assert.equal(await run(text + '.includes("private.test")'),false);
+  await capture('update-error');
+  await click(primary);
+  await check(text + '?.includes("Загрузка обновления")', true);
+  assert.equal(checks,1);
+  fake.emit('update-not-available');
+  await check(visible,false);
+  await click('[aria-label="Центр обновлений"]');
+  await check(query('.updates-scene') + '?.textContent.includes("последняя версия")', true);
+  await capture('updates');
+  await click('.updates-scene .cc-primary');
+  assert.equal(checks,2);
+  await click('[aria-label="Закрыть управление"]');
+  fake.emit('update-downloaded',version);
+  await check(visible,true);
+  await run('window.chinazes.updater.setAutoUpdate(false)');
+  assert.equal(fake.autoInstallOnAppQuit,false);
+  await check(text + '?.includes("готова к установке")',true);
+  await click(primary);
+  await run('window.chinazes.updater.install()');
+  assert.deepEqual(installs,[[true,true]]);
+  console.log('Update toast, download, retry, defer, silent restart and persisted settings passed.');
+}

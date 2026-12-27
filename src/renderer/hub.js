@@ -53,6 +53,33 @@ export function isPinned(id) {
   return prefs.pinned[id] ?? messengers.has(id);
 }
 export function powerMode(){return window.chinazesGame&&prefs.autoGame!==false?'game':prefs.power}
+export function lowPower() {
+  const mode = powerMode();
+  return mode === 'game' || mode === 'eco';
+}
+// Only the primary renderer owns game sessions. Share their active flag with
+// existing and newly opened detached panels and the desktop companion.
+export function syncGamePower(primary) {
+  const channel = new BroadcastChannel('chinazes:game-power');
+  if (primary) {
+    const announce = () => {
+      channel.postMessage(!!window.chinazesGame);
+      prefs = {...prefs};
+      subscribers.forEach(fn => fn());
+    };
+    channel.onmessage = e => { if (e.data === 'query') announce(); };
+    window.addEventListener('cc-power', announce);
+    announce();
+  } else {
+    channel.onmessage = e => {
+      if (typeof e.data !== 'boolean') return;
+      window.chinazesGame = e.data;
+      prefs = {...prefs};
+      subscribers.forEach(fn => fn());
+    };
+    channel.postMessage('query');
+  }
+}
 export function idleDelay(id) {
   if (isPinned(id) || powerMode() === 'performance') return 0;
   return powerMode() === 'game' ? 60000 : powerMode()==='eco'?180000:900000;

@@ -73,7 +73,7 @@ export function paneDrag(e, slot, dispatch) {
   window.addEventListener('pointermove', move);
 }
 export const groupColors = ['#c7abff', '#7fe6d2', '#ffaca1', '#f5d788', '#8bbcff'];
-export function useTabGroups({ tabs, patch, select }) {
+export function useTabGroups({ tabs, patch, select, move }) {
   const [id, choose] = useState(null);
   const [name, set] = useState(''),
     [color, paint] = useState(groupColors[0]);
@@ -123,6 +123,16 @@ export function useTabGroups({ tabs, patch, select }) {
               </button>
             </div>
             <small>{current.title}</small>
+              <div className="cc-chips">
+                <button type="button" aria-pressed={!!current.pinned} onClick={() => {
+                  patch(id, {pinned:!current.pinned}); choose(null);
+                }}>{current.pinned ? 'Открепить вкладку' : 'Закрепить вкладку'}</button>
+                {[-1,1].map(delta => {
+                  const other = tabs[tabs.indexOf(current) + delta];
+                  return <button type="button" key={delta} disabled={!other || !!other.pinned !== !!current.pinned}
+                    onClick={() => move(id,other.id)}>{delta < 0 ? 'Раньше' : 'Позже'}</button>;
+                })}
+              </div>
             <input
               autoFocus
               aria-label="Имя группы"

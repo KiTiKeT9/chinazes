@@ -1,6 +1,6 @@
 {
   "name": "chinazes",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "description": "Desktop hub with Project AIri integration (Live2D/VRM avatars, model store), Zapret 2, AI assistant, notes, games, co-browsing and Xray/v2ray proxy.",
   "main": "src/main/main.js",
   "scripts": {
@@ -20,6 +20,9 @@
     "test:search": "node --test search.test.mjs && vite build && electron assistants-smoke.cjs --search",
     "test:search:live": "electron search-smoke.cjs",
     "test:mixer": "vite build && electron workspace-smoke.cjs --mixer",
+    "test:updater": "vite build && electron workspace-smoke.cjs --updater",
+    "test:splash": "vite build && electron workspace-smoke.cjs --splash",
+    "test:game-panel": "vite build && electron workspace-smoke.cjs --game-panel",
     "test:workspace": "vite build && electron workspace-smoke.cjs && electron workspace-smoke.cjs --hub",
     "test:twilight": "node --test shortcuts.test.cjs snow.test.mjs && vite build && electron workspace-smoke.cjs --context --twilight",
     "test:dock": "vite build && electron workspace-smoke.cjs --context --dock",
@@ -67,6 +70,7 @@
     "wait-on": "^8.0.1"
   },
   "build": {
+    "beforePack": "./scripts/build-installer.cjs",
     "appId": "com.chinazes.app",
     "productName": "Chinazes",
     "asarUnpack": [
@@ -124,6 +128,7 @@
       "icon": "src/renderer/chinazes.png"
     },
     "nsis": {
+      "include": "build/installer.nsh",
       "oneClick": false,
       "perMachine": false,
       "artifactName": "${productName}-Setup-${version}.${ext}",

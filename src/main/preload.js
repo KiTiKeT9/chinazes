@@ -7,6 +7,16 @@ function subscribeChez(channel, callback) {
 }
 
 contextBridge.exposeInMainWorld('chinazes', {
+  game: {
+    configure: (key, features) => ipcRenderer.invoke('game:configure', key, features),
+    toggle: () => ipcRenderer.invoke('game:toggle'),
+    track: track => ipcRenderer.send('game:track', track),
+    onControl: callback => {
+      const receive = (_, action) => callback(action);
+      ipcRenderer.on('game:control', receive);
+      return () => ipcRenderer.removeListener('game:control', receive);
+    },
+  },
   onWallpaper: callback=>{
     const listener=(_,data)=>callback(data);
     ipcRenderer.on('appearance:picture',listener);
@@ -206,11 +216,12 @@ contextBridge.exposeInMainWorld('chinazes', {
   updater: {
     check:   () => ipcRenderer.invoke('updater:check'),
     install: () => ipcRenderer.invoke('updater:install'),
+    defer: () => ipcRenderer.invoke('updater:defer'),
     state:      () => ipcRenderer.invoke('updater:state'),
     getAutoUpdate: () => ipcRenderer.invoke('updater:get-auto-update'),
     setAutoUpdate: (val) => ipcRenderer.invoke('updater:set-auto-update', val),
     on: (callback) => {
-      const events = ['available', 'none', 'progress', 'downloaded', 'error'];
+      const events = ['checking', 'available', 'none', 'progress', 'downloaded', 'error'];
       const listeners = events.map((ev) => {
         const channel = `updater:${ev}`;
         const fn = (_e, payload) => callback(ev, payload);

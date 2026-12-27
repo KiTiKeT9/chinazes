@@ -196,7 +196,14 @@ function ChatDivider({ width, resize }) {
     title="Изменить ширину чата · двойной щелчок для сброса"><span>↔</span></div>;
 }
 
+const hints = {
+  game: ['Засечь время игры?', 'Поставь таймер на 30 минут'],
+  split: ['Поменять панели местами?', 'Поменяй панели местами'],
+  music: ['Приглушить уведомления на время музыки?', 'Отключи уведомления на 20 минут'],
+};
+
 function Conversation({
+  suggestionKey,
   glass,returnToApp,chatWidth,setChatWidth,onWideChange,
   assistantRequest,
   open,
@@ -211,6 +218,8 @@ function Conversation({
 }) {
   const { profile } = manager;
   const chez = profile.id === 'chez';
+  const [dismissed, dismiss] = useState([]);
+  const promptHint = chez && allowed(profile, 'controls') && !dismissed.includes(suggestionKey) && hints[suggestionKey];
   const [messages, setMessages] = useState([]);
   const [ready, setReady] = useState(false);
   const dirty = useRef(false);
@@ -568,6 +577,13 @@ function Conversation({
     if (!mic.prefs) {
       setNotice('Дождись загрузки настроек Чез.');
       return;
+    }
+    if (chez && !sources && !once) {
+      const greeting = /^(привет|доброе утро|добрый (день|вечер)|здравствуй)/i.test(text);
+      const mood = moodFor(text);
+      if (greeting || mood || text.endsWith('?')) {
+        window.dispatchEvent(new CustomEvent('cc-react', {detail: greeting ? 'wave' : mood > 0 ? 'joy' : 'curious'}));
+      }
     }
     if (sources) {
       setPage('');
@@ -969,7 +985,10 @@ function Conversation({
                 disabled={busy || saving}
                 onClick={() => setPage(page === 'profiles' ? '' : 'profiles')}
               >
-                {glass&&chez?<span className="chez-presence" data-active={ready&&(!isDot||dot?.available)} />:<Avatar profile={profile} />}
+                <span className="as-title__avatar">
+                  <Avatar profile={profile} />
+                  {glass && chez && <span className="chez-presence" data-active={ready && (!isDot || dot?.available)} />}
+                </span>
                 <b>{profile.name}</b>
                 <svg viewBox="0 0 12 8" aria-hidden="true">
                   <path d="m1 1 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -1360,6 +1379,13 @@ function Conversation({
                     </button>
                   </div>
                 )}
+                {promptHint && !hint && !busy && !input && !webMode && !mic.enabled && !attachedImages.length && (
+                  <div className="chez-suggestion">
+                    <button onClick={() => { setInput(promptHint[1]); dismiss(prev => [...prev, suggestionKey]); }}
+                      title="Вставить команду в поле ввода">✦　{promptHint[0]}</button>
+                    <button aria-label="Скрыть подсказку" onClick={() => dismiss(prev => [...prev, suggestionKey])}>×</button>
+                  </div>
+                )}
                 <div className="ai-chat-panel__body" ref={bodyRef}>
                   {messages.length === 0 && (
                     <div className="ai-chat-empty">
@@ -1403,7 +1429,7 @@ function Conversation({
                   {messages.slice(start).map((m, i) => (
                     <div key={start + i} className={`ai-msg ai-msg--${m.role}`}>
                       <div className="ai-msg__role">
-                        {m.role === 'user' ? 'Ты' : m.dot ? 'Dot' : glass ? <Avatar profile={profile}/> : chez ? '✨' : profile.icon}
+                        {m.role === 'user' ? 'Ты' : m.dot ? 'Dot' : <Avatar profile={profile} />}
                       </div>
                       <div className="ai-msg__bubble">
                         {m.author && (

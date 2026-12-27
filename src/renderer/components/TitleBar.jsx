@@ -1,4 +1,4 @@
-import {CenterButton} from './Center'
+import {CenterButton,openCenter} from './Center'
 import AudioMixer from './AudioMixer.jsx';
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
@@ -6,7 +6,6 @@ import logo from '../chinazes.png';
 import { ReloadIcon } from './Icons.jsx';
 import MusicBar from './MusicBar.jsx';
 import NotificationsBell from './NotificationsBell.jsx';
-import ChangelogPopup from './ChangelogPopup.jsx';
 import EqualizerCanvas from './EqualizerCanvas.jsx';
 
 function fmtBps(bps) {
@@ -47,7 +46,7 @@ export default function TitleBar({ glass, tools, viewControls, services, onOpenS
     <div className="titlebar">
       <EqualizerCanvas playing={mediaPlaying} volume={mediaVolume} />
       <div className="titlebar__brand" title={title+' · '+version}>
-        {glass?<svg viewBox="0 0 28 28" width="25" height="25" fill="currentColor"><path d="M14 0C16 11 17 12 28 14C17 16 16 17 14 28C12 17 11 16 0 14C11 12 12 11 14 0"/></svg>:<img src={logo} alt="" className="titlebar__brand-icon" draggable={false} />}
+        <img src={logo} alt="" className="titlebar__brand-icon" draggable={false} />
         <span className="titlebar__brand-text">CHINAZES</span>
       </div>
       {viewControls}
@@ -66,7 +65,13 @@ export default function TitleBar({ glass, tools, viewControls, services, onOpenS
       <CenterButton/>
       <AudioMixer services={services}/>
       <NotificationsBell services={services} onOpenService={onOpenService} />
-      <ChangelogPopup />
+      {tools && <div className="changelog-wrap">
+        <button className="changelog-btn" title="Что нового в Chinazes" aria-label="Центр обновлений" onClick={() => openCenter('updates')}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+          </svg>
+        </button>
+      </div>}
       <MusicBar activeServiceId={activeServiceId} />
       <div className="titlebar__netstats" title="Системный сетевой трафик">
         <span className="netstats__line">

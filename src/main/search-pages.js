@@ -1,6 +1,5 @@
 const https = require('node:https');
 const net = require('node:net');
-const { Parser } = require('htmlparser2');
 const { lookup } = require('./public-lookup');
 
 function pageURL(value, base) {
@@ -22,12 +21,12 @@ const sameSite = (url, site) => !site || url.hostname === site || url.hostname.e
 
 // Fetch only URLs from the returned search list. Each redirect is evaluated
 // before connecting. This request has no browser cookies, credentials or JS.
-async function readPage(initial, site) {
+async function readPage(initial, site, ipaddr) {
   const signal = AbortSignal.timeout(6200);
   let url = initial;
   for (let i = 0; i < 3 && url && sameSite(url, site); i++) {
     const result = await new Promise((resolve, reject) => {
-      const request = https.get(url, { signal, lookup, agent: false, headers: {
+      const request = https.get(url, { signal, lookup: (host, opts, done) => lookup(host, opts, done, ipaddr), agent: false, headers: {
         Accept: 'text/html, text/plain;q=0.8', 'Accept-Encoding': 'identity',
         'User-Agent': 'Chinazes/2.0 (reader)',
       } }, res => {
@@ -71,7 +70,7 @@ const skip = new Set(['script', 'style', 'template', 'noscript', 'svg', 'form', 
 const breaks = /^(?:br|p|div|article|section|h[1-6]|li|tr|pre|blockquote|hr)$/;
 const compact = s => s.replace(/\s+/g, ' ').trim();
 
-function pageText(html) {
+function pageText(html, Parser = require('htmlparser2').Parser) {
   let title = '', heading = false, hidden = 0, published = '', body = '';
   const parser = new Parser({
     onopentag(tag, attr) {
@@ -117,7 +116,8 @@ function extract(body, query) {
   return [...picked].sort((a,b)=>a-b).map(i => lines[i].slice(0,850)).join('\n').slice(0,3400);
 }
 
-async function research(search, query, read = readPage) {
+// The standalone Discord install resolves these dependencies from its own package.
+async function research(search, query, read = readPage, { Parser, ipaddr } = {}) {
   if (typeof query !== 'string' || !query.trim() || query.length > 400) return { results: [] };
   const site = /(?:^|\s)site:([a-z0-9.-]+)(?:\s|$)/i.exec(query)?.[1]?.toLowerCase();
   const status = {};
@@ -132,8 +132,8 @@ async function research(search, query, read = readPage) {
   }
   const results = await Promise.all([...unique.values()].slice(0,4).map(async row => {
     try {
-      const source = await read(new URL(row.url), site);
-      const page = source.plain ? { body: source.text } : pageText(source.text);
+      const source = await read(new URL(row.url), site, ipaddr);
+      const page = source.plain ? { body: source.text } : pageText(source.text, Parser);
       const passage = extract(page.body, query);
       if (passage.length >= 60 && !/just a moment|checking your browser|captcha|подтвердите, что вы/i.test((page.title || '') + passage.slice(0,180)))
         return { ...row, url: source.url, title: page.title || row.title, passage, published: page.published };

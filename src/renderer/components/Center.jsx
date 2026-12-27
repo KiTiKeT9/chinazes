@@ -6,6 +6,8 @@ import { Gallery } from './Palette';
 import { activity, useGames, endGame, formatTime } from './gameSessions';
 import Vault from './Vault';
 import Lab from './Lab';
+import Updates from './Updates.jsx';
+import { GameControls } from './GameControls.jsx';
 import './center.css';
 const sections = [
   ['desk', 'Пространство', 'M3 5h18v14H3zM11 5v14M11 12h10', 'Сеанс и окна'],
@@ -19,6 +21,7 @@ const sections = [
   ['events', 'Активность', 'M12 4c-8 0-5 10-9 13h18c-4-3-1-13-9-13M10 20h4', 'Центр активности'],
   ['lab', 'Чез', 'M10 3l2.5 6L19 12l-6.5 2.5L10 21l-2.5-6.5L2 12l5.5-3zM19 2v5m-2.5-2.5h5', 'Помощники Чез'],
   ['backup', 'Копия', 'M3 5h18v4H3zM5 9v11h14V9m-9 4h4', 'Перенос данных'],
+  ['updates', 'Обновления', 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4', 'Центр обновлений'],
 ];
 function Icon({ d }) {
   return (
@@ -229,7 +232,7 @@ function Events({ go, seed, features }) {
     </div>
   );
 }
-function Tasks({ visit, close }) {
+function Tasks({ visit, close, overlayAvailable }) {
   const [data, set] = useState(null),
     [error, warn] = useState('');
   const { power, autoGame = true } = useHub();
@@ -301,11 +304,14 @@ function Tasks({ visit, close }) {
         )}
         <small>
           {active && autoGame
-            ? 'Игра запущена. Эффекты приостановлены.'
-            : profiles.find(([id]) => id === power)?.[2]}{' '}
-          · Вкладки со звуком, звонками и незавершённым вводом остаются в памяти.
+            ? 'Игра запущена. Неактивные вкладки выгружаются через минуту.'
+            : profiles.find(([id]) => id === power)?.[2] + '.'}{' '}
+          {(active && autoGame || power === 'game' || power === 'eco') &&
+            'Анимация Чез ограничена до 20 кадров в секунду, визуализатор музыки приостановлен. '}
+          Закреплённые вкладки и вкладки со звуком, звонками и незавершённым вводом остаются в памяти.
         </small>
       </div>
+      <GameControls available={overlayAvailable} />
       {error && <small>{error}</small>}
       <h3>Открытые вкладки</h3>
       {data?.views.map((row) => (
@@ -371,6 +377,7 @@ export default function Center({
   apps,
   chat,
   views,
+  overlayAvailable,
 }) {
   const [busy, lock] = useState(false);
   const hub = useHub();
@@ -386,7 +393,7 @@ export default function Center({
     el.focus({ preventScroll: true });
     function cycle(event) {
       if (event.key !== 'Tab') return;
-      const controls = [...el.querySelectorAll('button, input, select, textarea, a[href]')].filter(
+      const controls = [...el.querySelectorAll('button, input, select, textarea, a[href], summary')].filter(
         (node) => node.tabIndex >= 0 && !node.matches(':disabled') && node.getClientRects().length,
       );
       const pos = controls.indexOf(document.activeElement);
@@ -526,10 +533,14 @@ export default function Center({
                 </div>
               </div>
             )}
-            {section === 'style' && <Gallery appearance={appearance} palette={palette} />}
-            {section === 'system' && <Tasks visit={visit} close={close} />}
+            {section === 'style' && <Gallery appearance={appearance} palette={palette} services={services} slots={slots} />}
+            {section === 'system' && <Tasks visit={visit} close={close} overlayAvailable={overlayAvailable} />}
             {section === 'events' && <Events go={go} seed={state.seed} features={features} />}
             {section === 'lab' && features.ai && (
+              <div className="cc-form">
+              <label className="cc-line">Подсказки Чез в чате
+                <input type="checkbox" checked={hub.chezHints !== false} onChange={e => updateHub({chezHints:e.target.checked})} />
+              </label>
               <Lab
                 state={state}
                 slots={slots}
@@ -540,8 +551,10 @@ export default function Center({
                 close={close}
                 lock={lock}
               />
+              </div>
             )}
             {section === 'backup' && <Vault lock={lock} />}
+            {section === 'updates' && <Updates />}
           </div>
         </div>
       </div>

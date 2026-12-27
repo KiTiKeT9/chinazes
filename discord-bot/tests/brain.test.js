@@ -25,6 +25,7 @@ function fixture(t, initial = '') {
     assert.equal(body.model, 'q');
     assert.equal(body.chat_template_kwargs.enable_thinking, false);
     assert.equal(body.tools, undefined);
+    assert.equal(body.strata_mcp, false);
     return Response.json({ choices: [{ message: { content: '<think>internal</think> Привет!', reasoning_content: 'ignored' } }] });
   };
   const brain = new LocalBrain({ runtime, model: 'q', request });

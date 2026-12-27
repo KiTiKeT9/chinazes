@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { extractCode, lineChanges, webAddress } from './workPolicy.mjs';
 import './workdesk.css';
 
-export function BrowserPane({ command, visible }) {
+export function BrowserPane({ command, visible, game = false }) {
   const ref = useRef();
   const [address, edit] = useState('');
   const [status, report] = useState('Введи адрес или запрос');
@@ -95,7 +95,7 @@ export function BrowserPane({ command, visible }) {
         >
           Стоп
         </button>
-        <button
+        {!game && <button
           aria-pressed={manual}
           onClick={() => {
             if (!manual) ref.current.stop();
@@ -104,7 +104,7 @@ export function BrowserPane({ command, visible }) {
           }}
         >
           {manual ? 'Разрешить Чез' : 'Взять управление'}
-        </button>
+        </button>}
         <input
           aria-label="Поиск на странице"
           placeholder="Найти на странице"
@@ -130,7 +130,7 @@ export function BrowserPane({ command, visible }) {
       <webview
         ref={ref}
         src="about:blank"
-        partition="assistant-browser"
+        partition={game ? 'game-browser' : 'assistant-browser'}
         webpreferences="sandbox=yes,contextIsolation=yes,nodeIntegration=no"
       />
     </section>

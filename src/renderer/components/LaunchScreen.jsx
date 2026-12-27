@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { ServiceIcon } from './Icons.jsx';
 import useLaunchAnimations from './LaunchAnimations.jsx';
 import logo from '../chinazes.png';
+import { lowPower } from '../hub.js';
 
 const CATEGORIES = [
   { id: 'tools', label: 'Инструменты', ids: ['organizer', 'zapret'] },
@@ -22,7 +23,7 @@ const BLOBS = [
 
 export default function LaunchScreen({ spaces, services, onManage, onSelect, glass, unpinned, setPinned, visit, search, features }) {
   const screenRef = useRef(null);
-  useLaunchAnimations(screenRef, !glass);
+  useLaunchAnimations(screenRef, !glass && !lowPower());
   const svcMap = {};
   for (const s of services) svcMap[s.id] = s;
 

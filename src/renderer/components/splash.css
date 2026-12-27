@@ -1,0 +1,135 @@
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10001;
+  overflow: hidden;
+  isolation: isolate;
+  -webkit-app-region: no-drag;
+  background:
+    linear-gradient(90deg, #13071020 0%, #15081440 30%, transparent 65%),
+    #150910 url('../backgrounds/chez-city.png') center bottom / cover no-repeat;
+  color: #fff3ef;
+  font-family: 'Segoe UI', sans-serif;
+  animation: splash-out 200ms ease-in calc(var(--splash-duration) - 200ms) forwards;
+}
+.splash__copy {
+  position: absolute;
+  left: 12%;
+  top: 43%;
+  transform: translateY(-50%);
+  font-size: clamp(52px, min(8.35vw, 15vh), 200px);
+  text-shadow: 0 2px 20px #15081090;
+  animation: splash-arrive 420ms cubic-bezier(.16,.85,.25,1) both;
+}
+.splash__name {
+  line-height: 1.12;
+  font-weight: 750;
+  letter-spacing: -.05em;
+  margin-left: -.045em;
+}
+.splash__version {
+  display: flex;
+  align-items: center;
+  gap: .75em;
+  text-transform: uppercase;
+  letter-spacing: .22em;
+  font-size: max(12px, .136em);
+  font-weight: 650;
+  color: #ff998b;
+}
+.splash__version::before {
+  content: '';
+  height: 2px;
+  width: 2.1em;
+  background: currentColor;
+}
+.splash__status {
+  color: #ffe4df;
+  font-size: max(15px, .188em);
+  line-height: 1.45;
+}
+.splash__line {
+  height: 3px;
+  border-radius: 2px;
+  margin: .26em 0 .16em;
+  background: #ffbbb42e;
+  overflow: hidden;
+}
+.splash__line::before {
+  content: '';
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, #ff6254 35%, #ffe1ca 54%, #ff7461 60%, transparent);
+  animation: splash-glint calc(var(--splash-duration) / 2) ease-in-out 2 both;
+}
+.splash__comet {
+  position: absolute;
+  width: min(40vw, 80vh);
+  left: 27%;
+  top: 7%;
+  filter: drop-shadow(0 0 5px #ff392f);
+  overflow: visible;
+}
+.splash__star {
+  transform-box: fill-box;
+  transform-origin: center;
+  filter: drop-shadow(0 0 9px #ff3528);
+  animation: splash-twinkle calc(var(--splash-duration) / 2) ease-in-out 2 alternate both;
+}
+.splash__portrait {
+  position: absolute;
+  width: min(55vw, 96vh);
+  bottom: 0;
+  left: 73%;
+  transform: translateX(-50%);
+  aspect-ratio: 1;
+  background: url('../chez.png') 0 0 / 300% 100% no-repeat;
+  animation: splash-rise 750ms cubic-bezier(.15,.83,.26,1) both;
+}
+.splash__portrait::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: inherit;
+  background-position: 100% 0;
+  mask-image: radial-gradient(ellipse 22% 7% at 51% 37%, black 78%, transparent);
+  opacity: 0;
+  animation: splash-blink 145ms ease-in-out 570ms, splash-blink 145ms ease-in-out 2860ms;
+}
+@keyframes splash-blink {
+  35%, 65% { opacity: 1 }
+}
+@keyframes splash-rise {
+  from { translate: 0 3% }
+}
+@keyframes splash-arrive {
+  from { opacity: .7; translate: 0 12px }
+}
+@keyframes splash-twinkle {
+  0% { transform: scale(.2); opacity: .2 }
+  46% { transform: scale(1.16) }
+  100% { transform: scale(.8) }
+}
+@keyframes splash-glint {
+  from { transform: translateX(-100%) }
+  to { transform: translateX(100%) }
+}
+@keyframes splash-out {
+  to { opacity: 0 }
+}
+@media (min-aspect-ratio: 2/1) {
+  .splash__copy { left: 16% }
+  .splash__portrait { left: 70% }
+  .splash__comet { left: 30%; top: 6% }
+}
+@media (max-aspect-ratio: 3/2) {
+  .splash__copy { left: 8%; top: 47% }
+  .splash__portrait { width: 62vw; left: 75% }
+}
+@media (max-aspect-ratio: 1/1) {
+  .splash__portrait { width: min(94vw, 60vh); left: 50% }
+  .splash__copy { top: 24%; left: 50%; transform: translate(-50%, -50%); white-space: nowrap }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash, .splash *, .splash *::before { animation: none }
+}

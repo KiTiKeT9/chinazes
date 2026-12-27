@@ -35,7 +35,7 @@ const { getMemoryTree } = require('./memory-tree');
 const { getAutoFetch } = require('./auto-fetch');
 
 let mainWindow;
-require('./panels')(()=>mainWindow);
+const detachedPanels = require('./panels')(()=>mainWindow);
 require('./center')(()=>mainWindow);
 const adFilter = require('./adblock').createFilter();
 let tiktokRoute;
@@ -92,6 +92,7 @@ function createWindow() {
     minWidth: 1000,
     minHeight: 640,
     frame: false,
+    icon: app.isPackaged ? undefined : path.join(__dirname, '../renderer/chinazes.png'),
     backgroundColor: '#0b0b10',
     titleBarStyle: 'hidden',
     webPreferences: {
@@ -104,6 +105,7 @@ function createWindow() {
   });
 
   // Open maximized by default — feels more like a full app and gives webviews room.
+  require('./game-overlay').installOverlay(mainWindow, chez.show, detachedPanels);
   getOrchestrator().setMainWindow(mainWindow);
   mainWindow.maximize();
 

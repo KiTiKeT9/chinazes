@@ -546,6 +546,11 @@ console.warn = function (...args) {
   // Web Audio graph. Detached elements never bubble play/volumechange to document.
   const vkHost = /(^|\.)vk\.(com|ru)$/.test(location.hostname);
   const tracked = new Set(), registered = new WeakSet(), routed = new WeakSet();
+  const mediaEvents = ['playing','pause','ended','emptied','volumechange','loadedmetadata','durationchange'];
+  function scheduleMediaPoll() {
+    clearTimeout(timer);
+    timer = setTimeout(poll, 80);
+  }
   function installVkAudio() {
     // Use a native DOM event target across the two JS worlds. No IPC or page
     // callbacks are exposed. The isolated preload only accepts media elements.
@@ -562,6 +567,53 @@ console.warn = function (...args) {
         report(media);
         return media;
       },
+    });
+    // Keep a fallback for VK variants that only expose Media Session.
+    const session = navigator.mediaSession;
+    const actions = new Map();
+    if (session?.setActionHandler) {
+      const setAction = session.setActionHandler;
+      session.setActionHandler = function (action, fn) {
+        const result = setAction.call(this, action, fn);
+        if (['nexttrack','previoustrack','play','pause'].includes(action)) {
+          if (fn) actions.set(action, fn);
+          else actions.delete(action);
+        }
+        return result;
+      };
+    }
+    // m.vk.ru builds the queue after page load. Resolve it in the page
+    // world for every command, including when its controls are unmounted.
+    async function move(player, method, id) {
+      // VK's prev() restarts the current song past 5 seconds. Wait for the
+      // seek to complete, and don't skip again if the queue already advanced.
+      if (method === 'prev' && player.getPosition?.() > 5 && typeof player.seek === 'function') {
+        await player.seek(0);
+        if (player.getCurrentId?.() !== id) return;
+      }
+      await player[method]();
+    }
+    document.addEventListener('chinazes:vk-transport', event => {
+      const action = event.detail;
+      const method = action === 'nexttrack' ? 'next' : action === 'previoustrack' ? 'prev' : null;
+      if (method) {
+        try {
+          const player = window.playerAdapter?.player || window.audio || window.getAudioPlayer?.();
+          if (typeof player?.[method] === 'function' && !player.isAdsPlaying?.()) {
+            const id = player.getCurrentId?.();
+            if (id || typeof player.getCurrentId !== 'function') {
+              event.preventDefault();
+              // Never also dispatch a DOM click or a second media key on success.
+              move(player, method, id).catch(() => console.warn('[Chinazes] VK queue command failed'));
+              return;
+            }
+          }
+        } catch {} // Different VK player API. Try the registered media handler.
+      }
+      const handler = actions.get(action);
+      if (!handler) return;
+      handler.call(session, {action});
+      event.preventDefault();
     });
     if (!window.AudioNode || !window.AudioContext) return;
     const outputs = new WeakMap(), gains = new Set();
@@ -616,6 +668,9 @@ console.warn = function (...args) {
       if (!registered.has(media)) {
         registered.add(media);
         tracked.add(new WeakRef(media));
+        if (media.tagName === 'AUDIO') {
+          for (const name of mediaEvents) media.addEventListener(name, scheduleMediaPoll);
+        }
         media.addEventListener('volumechange', () => { if (!media.isConnected) adjust(media); });
       }
       adjust(media);
@@ -684,47 +739,79 @@ console.warn = function (...args) {
   let audible=false;
   let recent = null;
   let source = '';
+  let trackSerial = 0;
   let pausedAt = 0;
   let last = '';
   let sentAt = 0;
   let timer;
-  const usable = m => m && m.isConnected && !m.ended && !m.muted &&
-    Number.isFinite(m.duration) && m.duration > 0 && m.readyState >= 2;
-  function pickMedia() {
+  // VK's player often lives in new Audio(), outside document.querySelectorAll.
+  // Never resurrect removed videos, calls, preloaded files or ended tracks.
+  const vkAudio = m => vkHost && m?.tagName === 'AUDIO' && registered.has(m);
+  function candidates() {
+    const items = [...document.querySelectorAll('audio,video')];
+    for (const ref of tracked) {
+      const m = ref.deref();
+      if (!m) tracked.delete(ref);
+      else if (!m.isConnected && vkAudio(m)) items.push(m);
+    }
+    return items;
+  }
+  const usable = m => m && (m.isConnected || vkAudio(m)) && !m.ended && !m.muted &&
+    !m.srcObject && m.readyState >= 2 && !!m.currentSrc &&
+    (m.duration > 0 || (vkAudio(m) && !Number.isFinite(m.duration)));
+  function pickMedia(items = candidates()) {
+    const playing = m => usable(m) && !m.paused && m.volume > 0;
+    if (vkHost) {
+      const audio = items.find(m => m.tagName === 'AUDIO' && playing(m));
+      if (audio) return audio;
+    }
     if (usable(recent) && !recent.paused && recent.currentSrc === source) return recent;
-    const playing = Array.from(document.querySelectorAll('video, audio'))
-      .find(m => usable(m) && !m.paused && m.volume > 0 && m.currentTime > 0);
-    if (playing) return playing;
+    const current = items.find(m => playing(m) && m.currentTime > 0);
+    if (current) return current;
     // Only keep a paused track if it actually played in this document.
     if (usable(recent) && recent.paused && recent.currentSrc === source &&
-        (!pausedAt || Date.now()-pausedAt < 12000)) return recent;
+        (!pausedAt || Date.now()-pausedAt < (vkAudio(recent) ? 300000 : 12000))) return recent;
     return null;
   }
-  function snapshot() {
-    const m = pickMedia();
+  let sessionPlaying = false;
+  function snapshot(items) {
+    const m = pickMedia(items);
+    if (m && (recent !== m || m.currentSrc !== source)) trackSerial++;
     recent = m;
-    if (!m) { source=''; pausedAt=0; return null; }
-    source = m.currentSrc;
-    pausedAt = m.paused ? pausedAt || Date.now() : 0;
     const ms = navigator.mediaSession?.metadata;
+    // Some VK streams use Web Audio without a media element. A static title
+    // alone is never a signal that playback has started.
+    const playback = navigator.mediaSession?.playbackState;
+    const sessionOnly = vkHost && !m && ms?.title &&
+      !items.some(el => el.readyState >= 2 && (!el.paused || el.ended || el.srcObject)) &&
+      (playback === 'playing' || (sessionPlaying && playback === 'paused' && (!pausedAt || Date.now()-pausedAt < 300000)));
+    sessionPlaying = !!sessionOnly;
+    if (!m && !sessionOnly) { source=''; pausedAt=0; return null; }
+    source = m?.currentSrc || '';
+    const paused = m ? m.paused : playback === 'paused';
+    pausedAt = paused ? pausedAt || Date.now() : 0;
+    const live = !Number.isFinite(m?.duration);
+    const label = selector => vkHost && m?.tagName === 'AUDIO' && document.querySelector(selector)?.textContent?.trim().slice(0,200);
     return {
-      title: ms?.title || document.title,
-      artist: ms?.artist || '',
+      title: ms?.title || label('.audio_page_player_title_song, .top_audio_player_title_song, .audio_row.audio_row__playing .audio_row__title_inner') || document.title,
+      artist: ms?.artist || label('.audio_page_player_title_performer, .top_audio_player_title_performer, .audio_row.audio_row__playing .audio_row__performers') || '',
       artwork: ms?.artwork?.length ? ms.artwork[ms.artwork.length - 1].src : '',
-      paused: m.paused, currentTime: Math.floor(m.currentTime || 0),
-      duration:m.duration, volume:levels.get(m)?.base ?? m.volume, muted:m.muted,
+      paused, currentTime: Math.floor(m?.currentTime || 0), live, sessionOnly: !!sessionOnly,
+      kind: m?.tagName === 'VIDEO' ? 'video' : 'audio', trackSerial,
+      duration:live ? 0 : m.duration, volume:levels.get(m)?.base ?? m?.volume ?? 1, muted:!!m?.muted,
     };
   }
 
   function poll(force=false) {
     clearTimeout(timer);
-    const active=[...document.querySelectorAll('audio,video')].some(m=>!m.paused && !m.ended && !m.muted && m.volume>0 && m.readyState>=2);
+    const items = candidates();
+    let state=null;
+    try {state=snapshot(items);} catch {}
+    const active=(state?.sessionOnly && !state.paused) || items.some(m=>!m.paused && !m.ended && !m.muted && m.volume>0 && m.readyState>=2);
     if(active!==audible || force){
       audible=active;
       try{ipcRenderer.sendToHost('chinazes:audio-activity',audible);}catch{}
     }
-    let state=null;
-    try {state=snapshot();} catch {}
     const key=state ? JSON.stringify(state) : '';
     if (force || key!==last || (state && Date.now()-sentAt>=5000)) {
       last=key;
@@ -733,11 +820,10 @@ console.warn = function (...args) {
     }
     timer=setTimeout(poll,state || audible ? 1000 : 3000);
   }
-  for(const name of ['playing','pause','ended','emptied','volumechange','loadedmetadata']){
+  for(const name of mediaEvents){
     document.addEventListener(name,event=>{
       if(!(event.target instanceof HTMLMediaElement))return;
-      clearTimeout(timer);
-      timer=setTimeout(poll,80);
+      scheduleMediaPoll();
     },true);
   }
   ipcRenderer.on('chinazes:media-refresh',()=>poll(true));
@@ -747,6 +833,17 @@ console.warn = function (...args) {
     try {
       const m = pickMedia();
       if(cmd?.action==='play' || cmd?.action==='toggle')allowedUntil=Date.now()+1500;
+      if (vkHost && (m?.tagName === 'AUDIO' || sessionPlaying)) {
+        const action = {next:'nexttrack',prev:'previoustrack',play:'play',pause:'pause'}[cmd?.action];
+        if (action && !document.dispatchEvent(new CustomEvent('chinazes:vk-transport', {detail:action,cancelable:true}))) {
+          scheduleMediaPoll();
+          return;
+        }
+        if (!m && (action === 'play' || action === 'pause')) {
+          document.querySelector('.audio_page_player_play, .top_audio_player_play, [data-testid="audio_player_play"]')?.click();
+          return;
+        }
+      }
       switch (cmd?.action) {
         case 'play':
           if (m && m.paused) m.play().catch(() => {});
@@ -770,6 +867,21 @@ console.warn = function (...args) {
           break;
         case 'next':
         case 'prev': {
+          if (vkHost && (m?.tagName === 'AUDIO' || sessionPlaying)) {
+            // Avoid unrelated navigation buttons such as the "next" arrow
+            // in a VK recommendations carousel.
+            const player = '[class*="AudioPlayer"], [class*="audio_player"], [data-testid*="audio_player"]';
+            const selector = cmd.action === 'next'
+              ? '.audio_page_player_next, .top_audio_player_next, [data-testid="audio_player_next"], [aria-label^="Следующий трек" i], [aria-label^="Next track" i]'
+              : '.audio_page_player_prev, .top_audio_player_prev, [data-testid="audio_player_prev"], [aria-label^="Предыдущий трек" i], [aria-label^="Previous track" i]';
+            const inner = cmd.action === 'next'
+              ? '[aria-label*="Следующ" i], [aria-label^="Next" i], [data-testid*="next" i]'
+              : '[aria-label*="Предыдущ" i], [aria-label^="Previous" i], [data-testid*="prev" i]';
+            const button = document.querySelector(selector) || document.querySelector(':is(' + player + ') :is(' + inner + ')');
+            button?.click();
+            scheduleMediaPoll();
+            break;
+          }
           const sel = cmd.action === 'next'
             ? '[aria-label*="Next" i], [aria-label*="Следующ" i], .ytp-next-button, [data-testid="control-button-skip-forward"], button[data-test-id="player-next-button"], button[data-l*="next" i]'
             : '[aria-label*="Previous" i], [aria-label*="Предыдущ" i], .ytp-prev-button, [data-testid="control-button-skip-back"], button[data-test-id="player-prev-button"], button[data-l*="prev" i]';

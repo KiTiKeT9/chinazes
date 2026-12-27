@@ -47,9 +47,9 @@ export async function canDetach(element) {
   return !!guests.length;
 }
 
-export default function GuestLife({ service, active, getView, children }) {
+export default function GuestLife({ service, active, getView, children, pinned = false }) {
   useHub();
-  const delay = idleDelay(service.id);
+  const delay = pinned ? 0 : idleDelay(service.id);
   const ref = useRef(getView);
   ref.current = getView;
   const [asleep, setAsleep] = useState(false);
@@ -80,7 +80,7 @@ export default function GuestLife({ service, active, getView, children }) {
           }
         }
       } catch {} // Navigation or an unavailable guest. Try again later.
-      if (!cancelled) timer = setTimeout(check, 60000);
+      if (!cancelled) timer = setTimeout(check, Math.min(60000, delay));
     };
     timer = setTimeout(check, delay);
     return () => {

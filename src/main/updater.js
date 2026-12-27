@@ -1,91 +1,126 @@
-
 const { autoUpdater } = require('electron-updater');
-const { app, ipcMain } = require('electron');
+const { app, ipcMain, Notification } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
-let mainWindow = null;
-let lastInfo = null;
-let settingsPath;
-
-autoUpdater.autoDownload = true;
-autoUpdater.autoInstallOnAppQuit = true;
-
-function send(channel, payload) {
-  try { mainWindow?.webContents?.send(channel, payload); } catch {}
-}
-
-function attachLogging(logger) {
-  autoUpdater.logger = logger;
-  autoUpdater.on('checking-for-update', () => logger.log('[updater] checking…'));
-  autoUpdater.on('update-available',   (i) => { lastInfo = i; logger.log('[updater] available', i?.version); send('updater:available', i); });
-  autoUpdater.on('update-not-available', (i) => { logger.log('[updater] up to date', i?.version); send('updater:none', i); });
-  autoUpdater.on('error',              (e) => { logger.error('[updater] error', e?.message); send('updater:error', String(e?.message || e)); });
-  autoUpdater.on('download-progress',  (p) => send('updater:progress', { percent: p.percent, transferred: p.transferred, total: p.total }));
-  autoUpdater.on('update-downloaded',  (i) => { lastInfo = i; logger.log('[updater] downloaded', i?.version); send('updater:downloaded', i); });
-}
-
-function loadSettings() {
-  try {
-    const raw = fs.readFileSync(settingsPath, 'utf8');
-    return JSON.parse(raw);
-  } catch { return {}; }
-}
-
-function saveSettings(s) {
-  try {
-    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
-    fs.writeFileSync(settingsPath, JSON.stringify(s, null, 2), 'utf8');
-  } catch {}
-}
-
-function getAutoUpdateEnabled() {
-  const s = loadSettings();
-  return s.autoUpdate !== false;
-}
-
-function setAutoUpdateEnabled(val) {
-  const s = loadSettings();
-  s.autoUpdate = !!val;
-  saveSettings(s);
-  autoUpdater.autoDownload = !!val;
-  autoUpdater.autoInstallOnAppQuit = !!val;
-}
-
 function init({ window, logger = console }) {
-  mainWindow = window;
-  settingsPath = path.join(app.getPath('userData'), 'app-settings.json');
-  attachLogging(logger);
-
-  // Apply persisted auto-update preference
-  const autoUpdate = getAutoUpdateEnabled();
-  autoUpdater.autoDownload = autoUpdate;
-  autoUpdater.autoInstallOnAppQuit = autoUpdate;
-
-  // Skip in dev (electron-updater needs a packaged build with metadata)
-  if (process.env.NODE_ENV === 'development') {
-    logger.log('[updater] skipped (dev mode)');
-    return;
+  const settingsPath = path.join(app.getPath('userData'), 'app-settings.json');
+  function settings() {
+    try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')) || {}; }
+    catch { return {}; }
   }
+  const enabled = () => settings().autoUpdate !== false;
+  autoUpdater.logger = logger;
+  autoUpdater.autoDownload = autoUpdater.autoInstallOnAppQuit = enabled();
 
-  ipcMain.handle('updater:check', async () => {
-    try { return await autoUpdater.checkForUpdates(); }
-    catch (e) { return { error: String(e?.message || e) }; }
+  // Keep the full display state so a slow renderer or a reload can recover it.
+  let state = { event: 'none' };
+  let checkedAt;
+  let running = null;
+  let installing = false;
+  function publish(next) {
+    state = { ...next, checkedAt };
+    if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+      window.webContents.send('updater:' + state.event, state);
+    }
+  }
+  function failed(error) {
+    logger.error('[updater]', error?.message || error);
+    installing = false;
+    const message = String(error?.message || error);
+    const reason = /ENOSPC|not enough space/i.test(message) ? 'space'
+      : /sha512|signature|checksum/i.test(message) ? 'integrity'
+      : /net::|ENOTFOUND|ECONN|ETIMEDOUT|network/i.test(message) ? 'network' : 'unknown';
+    publish({ event: 'error', reason });
+  }
+  autoUpdater.on('update-available', info => {
+    checkedAt = Date.now();
+    publish({ event: 'available', version: info.version });
   });
-  ipcMain.handle('updater:install', () => {
-    autoUpdater.quitAndInstall(false, true);
+  autoUpdater.on('update-not-available', () => {
+    checkedAt = Date.now();
+    publish({ event: 'none' });
   });
-  ipcMain.handle('updater:state', () => lastInfo);
-  ipcMain.handle('updater:get-auto-update', () => getAutoUpdateEnabled());
-  ipcMain.handle('updater:set-auto-update', (_e, val) => { setAutoUpdateEnabled(val); return val; });
+  autoUpdater.on('download-progress', p => publish({
+    event: 'progress', version: state.version,
+    percent: Math.min(100, Math.max(0, Number(p.percent) || 0)),
+    transferred: p.transferred, total: p.total,
+  }));
+  autoUpdater.on('error', failed);
+  autoUpdater.on('update-downloaded', info => {
+    publish({ event: 'downloaded', version: info.version, onQuit: autoUpdater.autoInstallOnAppQuit });
+    if (window.isDestroyed() || window.isFocused() || !Notification.isSupported()) return;
+    try {
+      const note = new Notification({
+        title: 'Обновление Chinazes готово',
+        body: state.onQuit ? 'Версия ' + state.version + ' установится при выходе.' : 'Перезапусти приложение для установки.',
+      });
+      note.on('click', () => {
+        if (window.isDestroyed()) return;
+        window.show();
+        window.focus();
+      });
+      note.show();
+    } catch (error) {
+      logger.warn('[updater] Windows notification failed', error.message);
+    }
+  });
 
-  // Only check on launch if auto-update is enabled
-  if (autoUpdate) {
-    setTimeout(() => {
-      autoUpdater.checkForUpdatesAndNotify().catch((e) =>
-        logger.error('[updater] check failed', e?.message)
-      );
-    }, 3000);
+  // Electron's check result holds a Promise and cannot go through IPC.
+  // Keep one check + download in flight, including manual retries.
+  function check(manual) {
+    if (running) return running;
+    if (state.event === 'downloaded' || (!manual && !autoUpdater.autoDownload)) return state;
+    running = (async () => {
+      publish({ event: 'checking' });
+      try {
+        const result = await autoUpdater.checkForUpdates();
+        if (result?.downloadPromise) await result.downloadPromise;
+        else if (manual && result?.isUpdateAvailable) await autoUpdater.downloadUpdate();
+        else if (state.event === 'checking') publish({ event: 'none' });
+      } catch (error) {
+        if (state.event !== 'error') failed(error);
+      }
+      return state;
+    })().finally(() => { running = null; });
+    return running;
+  }
+  function handle(channel, fn) {
+    ipcMain.handle('updater:' + channel, (event, ...args) => {
+      if (window.isDestroyed() || event.sender !== window.webContents) throw new Error('Invalid updater window');
+      return fn(...args);
+    });
+  }
+  handle('check', () => check(true));
+  handle('state', () => state);
+  handle('defer', () => {
+    if (state.event !== 'downloaded' || installing) return false;
+    // One session only. Leave the user's automatic update preference intact.
+    autoUpdater.autoInstallOnAppQuit = false;
+    publish({ ...state, onQuit: false, deferred: true });
+    return true;
+  });
+  handle('install', () => {
+    if (state.event !== 'downloaded' || installing) return false;
+    installing = true;
+    try {
+      // The toast has already collected consent. Skip the setup wizard and reopen.
+      autoUpdater.quitAndInstall(true, true);
+    } catch (error) { failed(error); }
+    return installing;
+  });
+  handle('get-auto-update', enabled);
+  handle('set-auto-update', value => {
+    const autoUpdate = !!value;
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+    fs.writeFileSync(settingsPath, JSON.stringify({ ...settings(), autoUpdate }, null, 2));
+    autoUpdater.autoDownload = autoUpdater.autoInstallOnAppQuit = autoUpdate;
+    if (state.event === 'downloaded') publish({ ...state, onQuit: autoUpdate, deferred: false });
+    return autoUpdate;
+  });
+  if (app.isPackaged && process.env.NODE_ENV !== 'development' && autoUpdater.autoDownload) {
+    const timer = setTimeout(() => check(false), 3000);
+    window.once('closed', () => clearTimeout(timer));
   }
 }
 

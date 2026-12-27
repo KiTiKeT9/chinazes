@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { lowPower, useHub } from '../hub.js';
 
 const NUM_PARTICLES = 10;
 
@@ -16,6 +17,8 @@ function drawBlob(ctx, cx, cy, radius, alpha, soft, s) {
 }
 
 export default function EqualizerCanvas({ playing, vertical, volume }) {
+  useHub();
+  const paused = lowPower();
   const canvasRef = useRef(null);
   const sizeRef = useRef({ w: 0, h: 0 });
   const playingRef = useRef(playing);
@@ -25,7 +28,7 @@ export default function EqualizerCanvas({ playing, vertical, volume }) {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || paused) return;
     const parent = canvas.parentElement;
 
     function resize() {
@@ -42,7 +45,7 @@ export default function EqualizerCanvas({ playing, vertical, volume }) {
 
     const ctx = canvas.getContext('2d');
     const dpr = window.devicePixelRatio || 1;
-    let raf;
+    let raf, timer;
     let intensity = 0;
     let frameSkip = 0;
     let frameCount = 0;
@@ -52,12 +55,12 @@ export default function EqualizerCanvas({ playing, vertical, volume }) {
     function onVisibility() {
       hidden = document.hidden;
       if (hidden) {
-        if (raf) { cancelAnimationFrame(raf); clearTimeout(raf); raf = null; }
+        cancelAnimationFrame(raf);
+        clearTimeout(timer);
       } else {
         raf = requestAnimationFrame(animate);
       }
     }
-    onVisibility();
     document.addEventListener('visibilitychange', onVisibility);
 
     // ── Particle system ──────────────────────────────
@@ -98,12 +101,12 @@ export default function EqualizerCanvas({ playing, vertical, volume }) {
       if (hidden) return;
       const { w, h } = sizeRef.current;
       if (w < 1 || h < 1) {
-        raf = setTimeout(() => requestAnimationFrame(animate), 100);
+        timer = setTimeout(() => { raf = requestAnimationFrame(animate); }, 100);
         return;
       }
       const isPlaying = playingRef.current;
       if (!isPlaying && intensity < 0.001) {
-        raf = setTimeout(() => requestAnimationFrame(animate), 500);
+        timer = setTimeout(() => { raf = requestAnimationFrame(animate); }, 500);
         return;
       }
       if (intensity < 0.02) frameSkip = 5;
@@ -213,14 +216,16 @@ export default function EqualizerCanvas({ playing, vertical, volume }) {
       scheduleNext();
     }
 
-    raf = requestAnimationFrame(animate);
+    onVisibility();
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('resize', resize);
-      if (raf) { cancelAnimationFrame(raf); clearTimeout(raf); }
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [vertical]);
+  }, [vertical, paused]);
+  if (paused) return null;
 
   return (
     <div className={
