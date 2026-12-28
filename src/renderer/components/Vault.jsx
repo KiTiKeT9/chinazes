@@ -7,7 +7,7 @@ function hubSettings(input) {
   const out = {};
   if (!input || typeof input !== 'object') return out;
   if (modes.some(([key]) => key === input.power)) out.power = input.power;
-  for (const k of ['autoGame', 'mediaKeys', 'resume', 'ducking', 'blockPreviews', 'tiktokAutoplay', 'dnd'])
+  for (const k of ['autoGame', 'mediaKeys', 'resume', 'ducking', 'blockPreviews', 'tiktokAutoplay', 'dnd','smartSleep'])
     if (typeof input[k] === 'boolean') out[k] = input[k];
   for (const k of ['alerts', 'pinned', 'mixer']) {
     const values = input[k];
@@ -77,7 +77,7 @@ function decode(value) {
   }
   return new Blob(parts, { type: meta.slice(5, -7) });
 }
-export async function collect(selection) {
+export async function collect(selection = Object.keys(groups)) {
   const data = { prefs: {} };
   for (const k of selection) {
     data[k] = true;
@@ -210,6 +210,25 @@ export default function Vault({ lock }) {
     [message, say] = useState(''),
     [success, finish] = useState(false);
   const api = window.chinazes.center;
+  const [copies, list] = useState([]);
+  useEffect(()=>{
+    api.copies?.().then(list).catch(()=>{});
+  },[api]);
+  async function local(id) {
+    wait(true);
+    lock(true);
+    say('');
+    try {
+      const result = await api.openCopy(id);
+      load(result);
+      choose('load');
+      set(Object.keys(groups).filter(k=>result[k]));
+      type('');
+      repeat('');
+      say('Выбери разделы для восстановления из локальной копии.');
+    } catch { say('Не удалось открыть копию. Проверь профиль Windows и целостность файла.'); }
+    finally {wait(false);lock(false);}
+  }
   useEffect(
     () => () => {
       api.forget().catch(() => {});
@@ -259,6 +278,14 @@ export default function Vault({ lock }) {
       </div>
       {!success && (
         <>
+          {!copy && <section className="cc-surface">
+            <strong>Перед обновлением</strong>
+            <small>Здесь хранятся три последние автоматические копии. Открыть их можно в этом профиле Windows. Для переноса на другой ПК создай копию с паролем.</small>
+            {copies.map(item=><div className="cc-line" key={item.id}>
+              <b>Chinazes {item.version}</b><small>{new Date(item.at).toLocaleString('ru-RU')}</small>
+              <button disabled={busy} onClick={()=>local(item.id)}>Выбрать разделы</button>
+            </div>)}
+          </section>}
           <div className="cc-chips">
             {[
               ['save', 'Создать копию'],

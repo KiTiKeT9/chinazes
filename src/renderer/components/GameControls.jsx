@@ -25,7 +25,7 @@ export function useGamePanel(features, enabled) {
 }
 
 export function GameControls({ available }) {
-  const {overlayKey = '', mediaKeys = false} = useHub();
+  const {overlayKey = '', mediaKeys = false,externalGames=false,gameHud=false,replayLength=60} = useHub();
   const [error, report] = useState('');
   return <div className="cc-surface game-controls">
     <div className="cc-line">
@@ -49,5 +49,18 @@ export function GameControls({ available }) {
       'Пауза, предыдущий и следующий трек работают и в фоне, пока у Chinazes есть трек.'}</small>
     {error && <small role="alert">{error}</small>}
     <small>Поверх игры в оконном или безрамочном режиме. Повторное нажатие или Esc закроет панель.</small>
+    <label className="cc-line">Распознавать игры вне Chinazes
+      <input type="checkbox" checked={externalGames} onChange={e=>updateHub({externalGames:e.target.checked})}/>
+    </label>
+    <small>Для Steam обнови список игр. Для ярлыков включи «Игровой сеанс и профиль» в карточке. Проверка открытых окон выполняется на компьютере.</small>
+    <label className="cc-line">Компактная панель FPS и GPU
+      <input type="checkbox" checked={gameHud} onChange={e=>updateHub({gameHud:e.target.checked})}/>
+    </label>
+    <label className="cc-line">Длина повтора
+      <select aria-label="Длина повтора" value={replayLength} onChange={e=>updateHub({replayLength:Number(e.target.value)})}>
+        {[30,60,90,120].map(n=><option key={n} value={n}>{n} секунд</option>)}
+      </select>
+    </label>
+    <small>Запусти буфер на вкладке «Игра» в панели. Ctrl + Shift + F7 сохранит снимок, Ctrl + Shift + F9 — повтор. Только окно игры, без звука. Новая длина применяется при включении буфера.</small>
   </div>;
 }

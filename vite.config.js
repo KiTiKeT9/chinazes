@@ -19,6 +19,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'src/renderer/index.html'),
         game: resolve(__dirname, 'src/renderer/game.html'),
+        replay: resolve(__dirname, 'src/renderer/replay.html'),
       },
     },
     outDir: resolve(__dirname, 'dist'),

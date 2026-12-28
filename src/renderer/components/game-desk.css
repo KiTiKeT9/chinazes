@@ -1,0 +1,47 @@
+.gd-hud,.gd-hero,.gd-replay,.gd-journal {
+  color:#faf6ff;
+  background:linear-gradient(120deg,#292538fa,#191724fa);
+  border-radius:16px;
+  border:1px solid #ffffff24;
+  padding:15px;
+  display:grid;
+  gap:10px;
+}
+.gd-hud {font:12px 'Segoe UI',sans-serif; padding:10px 14px; gap:7px; background:#141321e8; border-radius:14px}
+.gd-hud>div,.gd-replay>div,.gd-journal>span,.gd-metrics,.gd-hero small {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  justify-content:space-between;
+}
+.gd-hud>div:last-child span {margin-right:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}
+.gd-hud>div:last-child {color:#dfd9ea; min-width:0}
+.gd-hud>div:last-child b {flex:none}
+.gd-metrics {font-size:11px; color:#d5cfe1; font-variant-numeric:tabular-nums}
+.gd-metrics b {font-size:15px; color:#fff; margin-left:3px}
+.gd-metrics span:first-child b,.gd-hero small:first-child {color:#ffb6a4}
+.gd-hud i,.gd-hero i {display:inline-block;width:7px;height:7px;background:#88ebc5;border-radius:50%;flex:none}
+.gd-hud i[data-rec=true],.gd-hero i[data-rec=true] {background:#ff676b;box-shadow:0 0 8px #fa4c5f}
+.gd-hud>div:first-child {white-space:nowrap}
+.gd-desk {overflow:auto;min-height:0; flex:1; padding:0 14px 10px; scrollbar-width:thin}
+.gd-hero {background:linear-gradient(110deg,#161424 5%,#281b2bce),url('../backgrounds/chez-city.png') center 72%/cover}
+.gd-hero small {justify-content:start;color:#d4cbdd;font-size:12px}
+.gd-hero h2,.gd-idle b {margin:0; font-size:22px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.gd-hero .gd-metrics span {display:grid; gap:3px}
+.gd-hero .gd-metrics b {margin:0; font-size:18px}
+.gd-replay,.gd-desk .gd-journal {margin-top:10px}
+.gd-replay small,.gd-journal small,.gd-idle small {color:#c4bfd4; font-weight:400; font-size:12px; line-height:1.45}
+.game .gd-replay button {font-size:13px; padding:7px 10px; background:#ffffff0b}
+.game .gd-replay>div:first-child button {background:#ffb19f; color:#271618; font-weight:600}
+.game .gd-replay>div:first-child button[aria-pressed=true] {background:#ed676135;color:#ffb19f}
+.game .gd-capture button {flex:1;display:grid;gap:4px;padding:12px 4px; border-color:#ffffff12}
+.gd-capture kbd {font:11px 'Segoe UI',sans-serif; color:#c8bfdc}
+.game .gd-folder {background:none; color:#ffb4a1; flex-shrink:0}
+.game .gd-replay button:hover {filter:brightness(1.2);border-color:#ffb19f66}
+.gd-idle {padding:28px; margin:auto; line-height:1.6; text-align:center; color:#ded8ed}
+.gd-journal>span {font-weight:600}
+.gd-journal textarea {font:14px/1.5 'Segoe UI',sans-serif;color:inherit; background:#0909136b; border:1px solid #ffffff20; padding:12px; resize:vertical; width:100%; min-height:86px; border-radius:10px;outline-color:#ffaf9e}
+.gd-history {display:grid; gap:8px; padding:15px; border:1px solid #ffffff20; border-radius:16px}
+.gd-history summary {cursor:pointer; font-weight:600; color:var(--iris,#d6c6ff)}
+.gd-history div {display:flex; flex-wrap:wrap; gap:12px; padding:10px 0; border-top:1px solid #ffffff16;font-size:13px}
+.gd-history time {margin-right:auto;color:#ccc4de}

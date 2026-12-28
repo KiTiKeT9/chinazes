@@ -1,0 +1,126 @@
+.ml, .ml-actions, .ml-open {
+  --ml-accent: var(--iris, #ffb2a1);
+  -webkit-app-region: no-drag;
+}
+.ml-open, .ml-actions, .ml-actions button, .ml button, .ml header, .ml footer,
+.ml nav, .ml-row, .ml-transport, .ml-options, .ml label, .ml-cover, .ml .timeline {
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.ml-open, .ml-actions button, .ml button {
+  cursor:pointer;
+  justify-content:center;
+  color:inherit;
+  font:inherit;
+  border:1px solid transparent;
+  background:transparent;
+  padding:6px 9px;
+  min-height:32px;
+  border-radius:11px;
+}
+.ml-open, .ml-actions button:first-child, .ml-options button, .ml footer button {
+  background:color-mix(in srgb,var(--ml-accent) 10%,transparent);
+  color:var(--ml-accent);
+}
+.ml-open {
+  width:100%;
+  margin:12px 0 0;
+  padding:10px 12px;
+}
+.ml-open span {margin-left:auto; font-size:11px; color:var(--fg-dim)}
+.ml-actions {font-size:13px; flex:none}
+.ml-actions button:first-child {flex:1}
+.ml button:hover, .ml-actions button:hover, .ml-open:hover {background:#ffffff18}
+.ml-heart[aria-pressed=true]:is(.ml button,.ml-actions button) {color:#ff9baf}
+.ml :focus-visible {outline:2px solid var(--ml-accent); outline-offset:-2px}
+.ml {
+  margin:auto;
+  width:min(660px,94vw);
+  padding:0;
+  font:14px/1.45 'Segoe UI', sans-serif;
+  color:#faf9ff;
+  background:linear-gradient(145deg,#2c2a43,#181826 78%);
+  border:1px solid #ede5ff38;
+  border-radius:24px;
+  box-shadow:0 24px 80px #06061687;
+}
+.ml::backdrop {background:#09091799; backdrop-filter:blur(8px)}
+.ml-main {
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  padding:20px 24px;
+  height:min(680px,90vh);
+  overflow:auto;
+}
+.ml-main > * {flex:none}
+.ml h2 {font-size:20px; margin:0 auto 0 0}
+.ml header > svg {color:var(--ml-accent); width:24px; height:24px}
+.ml label, .ml footer, .ml time {font-size:12px; color:#d5d0e7}
+.ml label {cursor:pointer; white-space:nowrap; gap:5px}
+.ml input {accent-color:var(--ml-accent)}
+.ml-now {
+  position:relative;
+  isolation:isolate;
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:center;
+  gap:12px 16px;
+  padding:16px;
+  background:linear-gradient(125deg,#453961,#282641);
+  border:1px solid #ffffff23;
+  border-radius:18px;
+}
+.music-bar:has(.ml-glow) {position:relative; isolation:isolate}
+.ml-glow {position:absolute; inset:0; z-index:-1; overflow:hidden; border-radius:inherit; pointer-events:none}
+.ml-glow img {width:100%; height:100%; object-fit:cover; transform:scale(1.35); filter:blur(25px) saturate(1.7) brightness(.77); opacity:.5}
+.music-bar .ml-glow img {filter:blur(10px) saturate(1.6) brightness(.66); opacity:.4}
+.ml-cover {width:76px; height:76px; border-radius:13px; overflow:hidden; justify-content:center; background:#0b0b2659; box-shadow:0 5px 16px #0e0a1e47}
+.ml-cover img {width:100%; height:100%; object-fit:cover}
+.ml-cover svg, .ml-empty svg {width:30px; height:30px; color:var(--ml-accent)}
+.ml-info {display:grid; flex:1; min-width:0; gap:3px}
+.ml-info > * {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.ml-info span,.ml-info small {color:#e3def2; font-size:12px}
+.ml-info strong {font-size:19px}
+.ml-transport {gap:3px}
+.ml-transport button {border-radius:50%; padding:8px}
+.ml .ml-play {width:40px; height:40px; background:#faf5ff; color:#211e33}
+.ml .ml-play:hover {background:var(--ml-accent)}
+.ml .timeline {grid-column:1/-1}
+.ml .timeline input {flex:1; min-width:0; height:6px; cursor:pointer}
+.ml .music-bar__time {color:#fff; font-size:12px}
+.ml nav {padding:4px; background:#0b0b1c73; border-radius:14px; gap:2px}
+.ml nav button {flex:1; color:#cec9df}
+.ml nav small {opacity:.78}
+.ml nav [aria-pressed=true] {color:var(--ml-accent); background:#ffffff13; border-color:#ffffff20}
+.ml-options {flex-wrap:wrap; gap:12px}
+.ml input[type=search] {
+  flex:1; min-width:140px; border:1px solid #ffffff24; border-radius:11px;
+  background:#08071c54; color:inherit; padding:10px 13px; font:inherit;
+}
+.ml input::placeholder {color:#b4afc8}
+.ml .ml-list,.ml .ml-lyrics,.ml .ml-empty {flex:1; min-height:100px; overflow:auto}
+.ml-row {padding:9px 0; border-bottom:1px solid #ffffff13; gap:5px}
+.ml-row time {margin-right:6px; font-variant-numeric:tabular-nums}
+.ml-row button {padding:7px}
+.ml-row .ml-link {color:var(--ml-accent); font-size:12px; gap:5px; background:#ffffff09}
+.ml-link svg {width:14px}
+.ml-empty {display:flex; flex-direction:column; gap:10px; align-items:center; justify-content:center; text-align:center; color:#c0bbd8; padding:12px 9%}
+.ml-list .ml-empty {height:100%}
+.ml-empty b {color:#fff; font-size:17px}
+.ml footer {justify-content:space-between; flex-wrap:wrap; min-height:32px}
+.ml [role=alert] {color:#ffb1a7}
+.ml-lyrics {text-align:center; padding:0 8px; overflow-anchor:none}
+.ml-lyrics::before,.ml-lyrics::after {display:block; content:""; height:38%}
+.ml-lyrics button {width:100%; font-size:18px; font-weight:600; color:#a59fba; transition:color .2s; overflow-wrap:anywhere}
+.ml-lyrics button[aria-current=true] {color:var(--ml-accent); background:#ffffff0b}
+.ml-lyrics button:disabled {opacity:.5; cursor:default}
+@media (max-width:570px) {
+  .ml-main {padding:14px; gap:10px}
+  .ml-row time {display:none}
+  .ml-now {grid-template-columns:auto minmax(0,1fr); gap:8px 12px}
+  .ml-transport {grid-column:1/-1; justify-content:center}
+  .ml-cover {width:56px; height:56px}
+  .ml nav button {padding:5px 2px; font-size:12px}
+}

@@ -38,6 +38,10 @@ test('media keys are opt-in, follow the live source and release only owned regis
 
 test('overlay accepts only validated media actions and small queue queries', ()=>{
   const id='vk';
+  for (const value of [-0.01, 1.01, Infinity, NaN, '0', null, undefined])
+    assert.equal(playerCommand({id,action:'volume',value}),null);
+  for (const value of [0,0.27,1])
+    assert.deepEqual(playerCommand({id,action:'volume',value,owner:2}),{id,action:'volume',value});
   for (const data of [{action:'seek',time:-1},{action:'seek',time:Infinity},{action:'search'},{action:'choose',index:0.1},{action:'queue',page:null}])
     assert.equal(playerCommand({id,...data}),null);
   assert.deepEqual(playerCommand({id,action:'queue',page:0,query:'a'.repeat(200),target:'bar',url:'ignored'}),

@@ -223,10 +223,21 @@ module.exports = async ({ win, run, click, guest, check, capture, q, ids, vk, yt
   await field('[aria-label="Добавить громкость игры"]','youtube');
   await field('[aria-label="В игре · YouTube"]','35');
   await click('.game-profile input[type=checkbox]');
+  // Isolate model lifecycle from any real server on the developer's PC.
+  const unloaded=[];
+  let external=false;
+  ipcMain.removeHandler('ai:list-local-models');
+  ipcMain.removeHandler('ai:local-server');
+  ipcMain.handle('ai:list-local-models',(_,provider)=>provider==='strata'
+    ? {ok:true,models:['heavy'],loaded:['heavy'],external} : {ok:true,models:[]});
+  ipcMain.handle('ai:local-server',(_,provider,action,model)=>unloaded.push([provider,action,model]));
+  await click('.game-profile label:last-child input');
   await run(q('.game-profile')+'.scrollIntoView({block:"center"})');
   await shot('game');
   await click('.cc-game .cc-primary');
   await check(q('.app') + '.dataset.power', 'game');
+  assert.deepEqual(unloaded,[['strata','unload','heavy']]);
+  external=true;
   await has('.quiet-mark');
   await check(q(vk)+'.isAudioMuted()',true);
   await check(q('[data-slot=vk]')+'.dataset.cell','0');
@@ -244,6 +255,9 @@ module.exports = async ({ win, run, click, guest, check, capture, q, ids, vk, yt
   await has('.quiet-mark');
   win.webContents.send('center:event',{kind:'exit',id:'test'});
   await has('.quiet-mark',false);
+  assert.equal(unloaded.length,1,'an external model must remain untouched');
+  await check('JSON.parse(localStorage.getItem("chinazes:playbook")).test.sessions',2);
+  console.log('PASS optional VRAM preparation, external model retained and session totals');
   await click('.game-poster button');
   await run(`window.dispatchEvent(new Event('cc-hide-library'))`);
   await wait(400);

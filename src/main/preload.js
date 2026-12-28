@@ -8,6 +8,13 @@ function subscribeChez(channel, callback) {
 
 contextBridge.exposeInMainWorld('chinazes', {
   game: {
+    session: config => ipcRenderer.send('game:session',config),
+    action: (name,id) => ipcRenderer.invoke('game:action', name,id),
+    performance: callback => {
+      const receive = (_,data)=>callback(data);
+      ipcRenderer.on('game:performance',receive);
+      return ()=>ipcRenderer.removeListener('game:performance',receive);
+    },
     configure: (key, features) => ipcRenderer.invoke('game:configure', key, features),
     toggle: () => ipcRenderer.invoke('game:toggle'),
     track: track => ipcRenderer.send('game:track', track),
@@ -26,13 +33,19 @@ contextBridge.exposeInMainWorld('chinazes', {
    liveWallpaper: request=>ipcRenderer.invoke('center:wallpaper-live', request),
    desktopWallpaper: request=>ipcRenderer.invoke('center:wallpaper', request),
    metrics:()=>ipcRenderer.invoke('center:metrics'),
+   pressure:()=>ipcRenderer.invoke('center:pressure'),
+   canSleep:id=>ipcRenderer.invoke('center:can-sleep',id),
+   clearAccount:id=>ipcRenderer.invoke('center:clear-account',id),
    backup:(data,pass)=>ipcRenderer.invoke('center:export',data,pass),
+   copies:()=>ipcRenderer.invoke('center:copies'),
+   openCopy:id=>ipcRenderer.invoke('center:open-copy',id),
    restore:pass=>ipcRenderer.invoke('center:import',pass),
    merge:key=>ipcRenderer.invoke('center:merge',key),
    forget:()=>ipcRenderer.invoke('center:forget'),
    onEvent:callback=>{const fn=(_,data)=>callback(data);ipcRenderer.on('center:event',fn);return()=>ipcRenderer.removeListener('center:event',fn)}
   },
   panels: {
+    musicSite: url=>ipcRenderer.invoke('panel:music-site',url),
     float:value=>ipcRenderer.invoke('panel:float',value),
     open: data=>ipcRenderer.invoke('panel:open',data),
     focus: slot=>ipcRenderer.send('panel:focus',slot),
@@ -224,13 +237,15 @@ contextBridge.exposeInMainWorld('chinazes', {
       return ()=>ipcRenderer.removeListener('updater:rollback-progress',listener);
     },
     check:   () => ipcRenderer.invoke('updater:check'),
+    snapshot: (id,data) => ipcRenderer.invoke('updater:snapshot', id,data),
+    skipCopy: () => ipcRenderer.invoke('updater:skip-copy'),
     install: () => ipcRenderer.invoke('updater:install'),
     defer: () => ipcRenderer.invoke('updater:defer'),
     state:      () => ipcRenderer.invoke('updater:state'),
     getAutoUpdate: () => ipcRenderer.invoke('updater:get-auto-update'),
     setAutoUpdate: (val) => ipcRenderer.invoke('updater:set-auto-update', val),
     on: (callback) => {
-      const events = ['checking', 'available', 'none', 'progress', 'downloaded', 'error'];
+      const events = ['checking', 'available', 'none', 'progress', 'backup', 'downloaded', 'error'];
       const listeners = events.map((ev) => {
         const channel = `updater:${ev}`;
         const fn = (_e, payload) => callback(ev, payload);
@@ -292,7 +307,7 @@ contextBridge.exposeInMainWorld('chinazes', {
   },
   // YouTube Mini Player (Picture-in-Picture)
   youtubeMiniPlayer: {
-    open: (videoUrl) => ipcRenderer.invoke('youtube-miniplayer:open', videoUrl),
+    open: (videoUrl,id) => ipcRenderer.invoke('youtube-miniplayer:open', videoUrl,id),
     close: () => ipcRenderer.invoke('youtube-miniplayer:close'),
     isOpen: () => ipcRenderer.invoke('youtube-miniplayer:is-open'),
   },

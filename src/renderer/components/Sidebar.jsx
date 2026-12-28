@@ -137,6 +137,7 @@ function ServiceTab({ svc, isActive, isSecondary, onSelect, dragging, setDraggin
         </motion.span>
 
         {playing && <span className="tab-audio" title="Играет звук" aria-label="Играет звук"><i/><i/><i/></span>}
+        {svc.account && <span className="account-badge" aria-hidden="true">{Array.from(svc.label)[0].toUpperCase()}</span>}
         <span className="tab__tooltip">{svc.name}</span>
       </button>
     </Reorder.Item>

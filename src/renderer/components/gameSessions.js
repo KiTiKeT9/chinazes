@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
-import { read, setGameProfile } from '../hub.js';
+import { read, setGameProfile, useHub } from '../hub.js';
 import { gameMix } from '../game-profile.mjs';
+import {relievePressure} from './GuestLife.jsx';
 const key = 'chinazes:playbook';
 let live = null;
 export function book() {
@@ -8,6 +9,29 @@ export function book() {
 }
 export function running() {
   return live;
+}
+const pending = new Map();
+export function launchGame(id) {
+  if (pending.has(id)) return pending.get(id);
+  const task = (async()=>{
+    const prefs=book()[id];
+    if (prefs?.freeVideo && (prefs.track ?? id.startsWith('steam:'))) {
+      await relievePressure(true).catch(()=>{});
+      try {
+        const ai=window.chinazes.ai;
+        const state=await ai.listLocalModels('strata');
+        if (state.external===false && state.loaded?.length===1 && !state.busyAction) {
+          await ai.localServer('strata','unload',state.loaded[0]);
+          window.dispatchEvent(new CustomEvent('model-state',{detail:{provider:'strata'}}));
+        }
+      } catch {
+        activity('game','Игры','Модель осталась в памяти','Чез занята или сервер недоступен. Продолжаю запуск.');
+      }
+    }
+    return window.chinazes.apps.launch(id);
+  })().finally(()=>pending.delete(id));
+  pending.set(id,task);
+  return task;
 }
 const subscribers = new Set();
 function announce() {
@@ -42,21 +66,28 @@ export function changeGame(id, data) {
 }
 export function endGame() {
   if (!live) return;
-  const { id, start } = live;
+  const { id, start, session = start } = live;
   live = null;
   setGameProfile(null);
-  changeGame(id, { played: (book()[id]?.played || 0) + Math.max(0, Date.now() - start) });
+  const prefs=book()[id] || {};
+  const duration=Math.max(0,Date.now()-start);
+  const {average,peak,shots=0,clips=0}=latestMetrics?.session===session ? latestMetrics : {};
+  changeGame(id, { played:(prefs.played || 0)+duration, sessions:(prefs.sessions || 0)+1,
+    longest:Math.max(prefs.longest||0,duration),
+    recent:[{start,duration,average,peak,shots,clips},...(prefs.recent||[])].slice(0,12) });
   announce();
 }
-function startGame({ id, steam, name, automatic, session }, spaces) {
+let latestMetrics;
+function startGame({ id, steam, name, automatic, session, external }, spaces) {
   if (live?.id === id) return;
+  if (external && live) return;
   const prefs = book()[id] || {};
   const game = prefs.track ?? steam;
   if (game) endGame();
   const start = Date.now();
   changeGame(id, { last: start });
   if (game) {
-    live = { id, name, start, automatic, session };
+    live = { id, name, start, automatic, session, external };
     const target = spaces.items.find(s => s.id === prefs.space);
     if (target && spaces.load(target, {game:true})) live.workspaceMix = target.mixer;
     else if (!prefs.space) spaces.openApps(prefs.apps);
@@ -65,10 +96,20 @@ function startGame({ id, steam, name, automatic, session }, spaces) {
   }
   if (prefs.hide) window.dispatchEvent(new Event('cc-hide-library'));
 }
-export function useLaunchEvents(spaces) {
+export function useLaunchEvents(spaces,enabled=true) {
   const latest = useRef(spaces);
   latest.current = spaces;
+  const {games,active}=useGames();
+  const {externalGames=false,gameHud=false,replayLength=60}=useHub();
+  const tracked=JSON.stringify(Object.fromEntries(Object.entries(games)
+    .filter(([,prefs])=>typeof prefs?.track==='boolean').map(([id,prefs])=>[id,prefs.track])));
+  useEffect(()=>{
+    window.chinazes?.game?.session?.({active:active && {
+      id:active.id,name:active.name,session:active.session ?? active.start,start:active.start,external:active.external,
+    },tracked:JSON.parse(tracked),external:enabled && externalGames,hud:gameHud,seconds:replayLength});
+  },[active,tracked,externalGames,gameHud,replayLength,enabled]);
   useEffect(() => {
+    const off=window.chinazes?.game?.performance?.(state=>{latestMetrics=state;});
     const unsub = window.chinazes?.center?.onEvent((event) => {
       if (event.kind === 'start') startGame(event, latest.current);
       if (event.kind === 'exit' && event.id === live?.id && live?.session === event.session) endGame();
@@ -82,6 +123,7 @@ export function useLaunchEvents(spaces) {
     });
     window.addEventListener('pagehide', endGame);
     return () => {
+      off?.();
       unsub?.();
       window.removeEventListener('pagehide', endGame);
     };

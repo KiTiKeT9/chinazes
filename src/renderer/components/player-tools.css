@@ -1,3 +1,5 @@
+.music-bar__vol .volume-toggle { display:grid; place-items:center; width:20px; height:24px; padding:0; border:0; background:none; color:inherit; cursor:pointer; opacity:.8 }
+.music-bar__vol .volume-toggle:hover { opacity:1 }
 .play-modes,.pq { --pm:var(--accent,#ffb4a2); font:13px 'Segoe UI', sans-serif; color:inherit; width:100%; flex:none }
 .play-modes,.pq-head,.pq-pages { display:flex; align-items:center; justify-content:center; gap:8px }
 .play-modes { margin:6px auto 2px }

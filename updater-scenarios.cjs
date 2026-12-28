@@ -5,8 +5,11 @@ const { EventEmitter } = require('node:events');
 
 module.exports = async function testUpdater({win, asset, run, check, capture, click, query}) {
   const fake = new EventEmitter();
+  require('electron').app.setVersion(require('./package.json').version);
   let installs = [], checks = 0;
   fake.quitAndInstall = (...args) => installs.push(args);
+  let hookCount=0;
+  fake.addQuitHandler = ()=>{hookCount++;};
   fake.checkForUpdates = async () => {
     checks++;
     fake.emit('update-available', version);
@@ -21,7 +24,7 @@ module.exports = async function testUpdater({win, asset, run, check, capture, cl
   const visible = query('.update-toast') + ' !== null';
   const text = query('.update-toast') + '?.textContent';
   const primary = '.update-toast__primary';
-  const version = {version:'2.0.10'};
+  const version = {version:'2.0.13'};
   fake.emit('update-available', version);
   await win.loadFile(asset('dist/index.html'));
   await check(query('[data-service="vk"]') + ' !== null', true, 6000);
@@ -40,7 +43,14 @@ module.exports = async function testUpdater({win, asset, run, check, capture, cl
   fake.emit('download-progress',{percent:89});
   await check(visible, false);
   fake.emit('update-downloaded', version);
+  assert.equal(fake.autoInstallOnAppQuit,false);
   await check(text + '?.includes("установится при выходе")', true);
+  assert.equal(fake.autoInstallOnAppQuit,true);
+  assert.equal(hookCount,1);
+  const copies = await run('window.chinazes.center.copies()');
+  assert.equal(copies.length,1);
+  assert.equal(copies[0].version,require('./package.json').version);
+  assert.ok(await run('window.chinazes.center.openCopy('+JSON.stringify(copies[0].id)+').then(c=>!!(c.work && c.notes && c.profiles && c.chats))'));
   await capture('update-ready');
   await click('.update-toast__actions button');
   await check(visible, false);
@@ -73,8 +83,17 @@ module.exports = async function testUpdater({win, asset, run, check, capture, cl
   await click('.updates-scene .cc-primary');
   assert.equal(checks,2);
   await click('[aria-label="Закрыть управление"]');
+  const storage = require(asset('src/main/notes.js'));
+  const snapshot = storage.snapshot;
+  storage.snapshot = async()=>{throw Error('fixture copy failure');};
   fake.emit('update-downloaded',version);
-  await check(visible,true);
+  await check(text + '?.includes("Копия не создана")',true);
+  assert.equal(fake.autoInstallOnAppQuit,false);
+  assert.equal(await run('window.chinazes.updater.install()'),false);
+  storage.snapshot = snapshot;
+  await click(primary);
+  assert.equal(checks,2);
+  await check(text + '?.includes("установится при выходе")', true);
   await run('window.chinazes.updater.setAutoUpdate(false)');
   assert.equal(fake.autoInstallOnAppQuit,false);
   await check(text + '?.includes("готова к установке")',true);

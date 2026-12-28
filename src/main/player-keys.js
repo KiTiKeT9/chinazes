@@ -54,6 +54,9 @@ function playerCommand(input) {
       return {id, action};
     case 'seek':
       return Number.isFinite(input.time) && input.time >= 0 ? {id, action, time:input.time} : null;
+    case 'volume':
+      return Number.isFinite(input.value) && input.value >= 0 && input.value <= 1
+        ? {id, action, value:input.value} : null;
     case 'queue':
       if (!Number.isSafeInteger(input.page) || typeof input.query !== 'string') return null;
       return {id, action, page:input.page, query:input.query.slice(0,80), target:'panel'};

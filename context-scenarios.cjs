@@ -33,6 +33,7 @@ module.exports = async function ({ win, run, click, guest, check, capture, query
     await click('.chez-send');
   };
   if(process.argv.includes('--notes'))return require('./notes-scenarios.cjs')({win,run,click,check,capture,q,asset})
+  if(process.argv.includes('--resources'))return require('./resources-scenarios.cjs')({win,run,click,guest,check,capture,q,vk,yt,asset,requests,send,local})
   if(process.argv.includes('--center'))return require('./center-scenarios.cjs')({win,run,click,guest,check,capture,q,ids,vk,yt,asset,requests})
   if(process.argv.includes('--twilight')) return require('./twilight-scenarios.cjs')({win,run,click,guest,check,capture,q,ids,vk,yt,asset,local,exists,ready,send});
   const prefs = 'JSON.parse(localStorage.getItem("chinazes:hub-v1")||"{}")';

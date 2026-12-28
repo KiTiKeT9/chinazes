@@ -11,7 +11,7 @@ const STEAM_FOLDER_ID = '__steam__';
 const SHORTCUTS = '__shortcuts__';
 const searchKey = name=>name.normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,'');
 
-import {useGames,changeGame} from './gameSessions'
+import {useGames,changeGame,launchGame} from './gameSessions'
 import GameCard from './GameCard.jsx'
 export default function AppsLauncher({ open, onClose, services }) {
   const {games,active}=useGames()
@@ -97,7 +97,7 @@ export default function AppsLauncher({ open, onClose, services }) {
   }
 
   async function launch(appItem) {
-    if(!await window.chinazes.apps.launch(appItem.id).catch(()=>false))
+    if(!await launchGame(appItem.id).catch(()=>false))
       alert('Не удалось запустить приложение. Проверь ярлык и обнови список.');
   }
 

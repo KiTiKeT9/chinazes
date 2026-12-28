@@ -138,7 +138,6 @@ export default function App() {
   }
   const detached=useRef(new Map());
   const spaces=useWorkspaces({panes,dispatch,services:sidebarServices,axis,ratio:splitRatio,applyLayout,detached,setFocus});
-  useLaunchEvents(spaces)
  const [center,openCenter]=useCenterEvents(!picker)
  const [drop,setDrop]=useState(false);
   useEffect(()=>{setHome(false)},[panes.left,panes.right,glass]);
@@ -183,6 +182,7 @@ export default function App() {
   const [coBrowseOpen, setCoBrowseOpen] = useState(false);
   const [youtubeMiniPlayerOpen, setYoutubeMiniPlayerOpen] = useState(false);
   const [uiPrefs, setUiPrefs] = useState(loadUIPrefs);
+  useLaunchEvents(spaces, picker!=='first' && uiPrefs.features.apps)
   const overlayAvailable = useGamePanel(uiPrefs.features, picker !== 'first');
   function updateUI(patch) {
     saveUIPrefs({...uiPrefs,...patch,features:{...uiPrefs.features,...patch.features}});
@@ -337,7 +337,7 @@ export default function App() {
     try {
       // Get current video URL from active webview if YouTube is active
       let currentUrl = null;
-      if (active === 'youtube') {
+      if (active === 'youtube' || activeSvc?.account === 'youtube') {
         const wv = webviewRefs.current[currentSlot];
         if (wv && wv.getURL) {
           try {
@@ -348,7 +348,7 @@ export default function App() {
           }
         }
       }
-      await window.chinazes?.youtubeMiniPlayer?.open(currentUrl);
+      await window.chinazes?.youtubeMiniPlayer?.open(currentUrl, active);
       setYoutubeMiniPlayerOpen(true);
     } catch (e) {
       console.error('Failed to open YouTube mini player:', e);
@@ -724,6 +724,7 @@ export default function App() {
         allServices={allServices}
         hiddenIds={hiddenIds}
         onToggleHidden={onToggleHidden}
+        onAccountsChanged={() => setServicesVersion(v => v + 1)}
         onAddCustom={onAddCustom}
         onRemoveCustom={onRemoveCustom}
       />

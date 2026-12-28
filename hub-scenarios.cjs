@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const wait = require('node:timers/promises').setTimeout;
 module.exports = async ({
   win,
+  asset,
   run,
   click,
   guest,
@@ -218,7 +219,7 @@ module.exports = async ({
   console.log('PASS do not disturb, per-service block and history');
   await click(bell);
   await run('localStorage.setItem("chinazes:launch-screen","1")');
-  await win.loadFile('dist/index.html');
+  await win.loadFile(asset('dist/index.html'));
   await wait(3500);
   await check(count('.hub-start .hub-open'), 1);
   await click('.hub-start .hub-open');

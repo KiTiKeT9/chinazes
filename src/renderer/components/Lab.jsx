@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { listProfiles } from './assistantStore';
 import { allowed } from './studioPolicy.mjs';
 import { readCaptions, researchLinks } from './labPolicy.mjs';
-import { activity } from './gameSessions';
+import { activity, launchGame } from './gameSessions';
 import { serviceOf } from '../panes';
 import { aliases } from './assistantActions.mjs';
 
@@ -160,7 +160,7 @@ export default function Lab({ state, slots, views, close, chat, lock, services, 
     return action(async () => {
       if (mode === 'launch') {
         if (!permission || !program || !site) return;
-        if (!(await window.chinazes.apps.launch(program))) throw Error('Не удалось открыть программу.');
+        if (!(await launchGame(program))) throw Error('Не удалось открыть программу.');
         openApp(site);
         activity('agent', 'Чез', 'Команда выполнена', 'Запущена программа и открыта вкладка.');
         close();

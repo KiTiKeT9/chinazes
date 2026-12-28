@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import './updateToast.css';
+import { collect } from './Vault.jsx';
 
 export const errors = {
+  backup: 'Копия не создана. Проверь место на диске и размер вложений. Автоустановка приостановлена.',
   network: 'Проверь подключение к интернету и попробуй ещё раз.',
   space: 'Освободи место на диске и повтори загрузку.',
   integrity: 'Файл не прошёл проверку. Скачай обновление ещё раз.',
@@ -26,6 +28,14 @@ export default function UpdateToast({ paused = false }) {
   const [busy, setBusy] = useState(false);
   const reduced = useReducedMotion();
   const api = window.chinazes?.updater;
+  useEffect(()=>{
+    if(info.event !== 'backup' || !info.token) return;
+    let active = true;
+    collect().catch(()=>null).then(data=>{
+      if (active) api.snapshot(info.token,data).catch(()=>api.snapshot(info.token,null).catch(()=>{}));
+    });
+    return ()=>{active=false;};
+  },[info.token,api]);
 
   useEffect(() => {
     if (!api) return;
@@ -35,7 +45,7 @@ export default function UpdateToast({ paused = false }) {
       received = true;
       setInfo(payload);
       setBusy(false);
-      if (event !== 'progress') setHidden(false);
+      if (event !== 'progress' && event !== 'backup') setHidden(false);
     });
     api.state().then(initial => {
       if (active && !received && initial?.event) setInfo(initial);
@@ -45,8 +55,8 @@ export default function UpdateToast({ paused = false }) {
 
   const ready = info.event === 'downloaded';
   const failed = info.event === 'error';
-  const checking = info.event === 'available';
-  const title = ready ? 'Обновление готово' : failed ? 'Не удалось обновить' : 'Загрузка обновления';
+  const checking = info.event === 'available' || info.event === 'backup';
+  const title = ready ? 'Обновление готово' : failed ? 'Не удалось обновить' : info.event==='backup' ? 'Сохраняем резервную копию' : 'Загрузка обновления';
   const subtitle = ready
     ? 'Версия ' + info.version + (info.onQuit ? ' установится при выходе.' : ' готова к установке.')
     : failed ? errors[info.reason] || errors.unknown : 'Chinazes ' + info.version;

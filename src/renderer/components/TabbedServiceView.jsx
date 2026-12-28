@@ -162,7 +162,7 @@ export default function TabbedServiceView({ service, visible, registerRef, media
 
     const onStart = () => setLoadingMap((m) => ({ ...m, [id]: true }));
     const onStop  = () => setLoadingMap((m) => ({ ...m, [id]: false }));
-    const unwatch = watchPlugins(wv, service.id);
+    const unwatch = watchPlugins(wv, service.account || service.id);
     const clearMedia = bindMedia(wv, service, mediaServiceId);
     const onIpc = (ev) => {
       if (ev.channel === 'chinazes:download-video') {

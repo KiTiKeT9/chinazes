@@ -48,6 +48,11 @@ function installTikTok(getMain, filter, options = {}) {
     const wc = event.sender;
     if (event.senderFrame !== wc.mainFrame || !trusted(wc)) throw Error('Недоступно');
     const keys = track(wc);
+    if (action === 'account' && typeof input === 'string' && /^tiktok-acct-[a-f0-9]{32}$/.test(input)) {
+      const ses = session.fromPartition('persist:' + input);
+      filter.attach(ses,false,()=>route.allowed && route.sessions.has(ses));
+      return route.addAccount(ses);
+    }
     if (action === 'status') return route.status();
     if (action === 'retry') return route.connect();
     if (wc === getMain()?.webContents) {

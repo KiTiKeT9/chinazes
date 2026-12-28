@@ -11,7 +11,8 @@ function init({ window, logger = console }) {
   }
   const enabled = () => settings().autoUpdate !== false;
   autoUpdater.logger = logger;
-  autoUpdater.autoDownload = autoUpdater.autoInstallOnAppQuit = enabled();
+  autoUpdater.autoDownload = enabled();
+  autoUpdater.autoInstallOnAppQuit = false;
 
   // Keep the full display state so a slow renderer or a reload can recover it.
   let state = { event: 'none' };
@@ -48,8 +49,48 @@ function init({ window, logger = console }) {
     transferred: p.transferred, total: p.total,
   }));
   autoUpdater.on('error', failed);
-  autoUpdater.on('update-downloaded', info => {
-    publish({ event: 'downloaded', version: info.version, onQuit: autoUpdater.autoInstallOnAppQuit });
+  let token, deadline, writing = false;
+  function backupError() {
+    clearTimeout(deadline);
+    if (state.event!=='backup') return;
+    publish({event:'error', reason:'backup', version:state.version});
+  }
+  function requestCopy(version) {
+    clearTimeout(deadline);
+    autoUpdater.autoInstallOnAppQuit = false;
+    token = require('node:crypto').randomUUID();
+    writing = false;
+    publish({event:'backup',version,token});
+    deadline = setTimeout(backupError, 90000);
+    deadline.unref();
+  }
+  autoUpdater.on('update-downloaded', info => requestCopy(info.version));
+  handle('snapshot', async (id,data) => {
+    if (state.event!=='backup' || id!==token || writing) return false;
+    writing = true;
+    try {
+      if (data?.notes !== true || !data.profiles || !data.chats || !data.work || !data.look) throw Error('incomplete');
+      data.notes = await require('./notes').snapshot();
+      await require('./update-copies').localCopies().save(app.getVersion(),data);
+      if (state.event==='backup' && id===token) ready(true);
+      return true;
+    } catch {
+      if (state.event==='backup' && id===token) backupError();
+      return false;
+    }
+  });
+  handle('skip-copy', () => {
+    if (state.reason!=='backup') return false;
+    ready(false);
+    return true;
+  });
+  function ready(saved) {
+    clearTimeout(deadline);
+    autoUpdater.autoInstallOnAppQuit = saved && enabled();
+    // electron-updater checks this flag synchronously after update-downloaded.
+    // Re-arm the exit hook only once the write and atomic rename have succeeded.
+    if (autoUpdater.autoInstallOnAppQuit) autoUpdater.addQuitHandler?.();
+    publish({ event: 'downloaded', version: state.version, saved, onQuit: autoUpdater.autoInstallOnAppQuit });
     if (window.isDestroyed() || window.isFocused() || !Notification.isSupported()) return;
     try {
       const note = new Notification({
@@ -65,12 +106,17 @@ function init({ window, logger = console }) {
     } catch (error) {
       logger.warn('[updater] Windows notification failed', error.message);
     }
-  });
+  }
 
   // Electron's check result holds a Promise and cannot go through IPC.
   // Keep one check + download in flight, including manual retries.
   function check(manual) {
     if (rollback.busy) return false;
+    if (state.event==='backup') return state;
+    if (state.reason==='backup') {
+      requestCopy(state.version);
+      return state;
+    }
     if (running) return running;
     if (state.event === 'downloaded' || (!manual && !autoUpdater.autoDownload)) return state;
     running = (async () => {
@@ -116,14 +162,16 @@ function init({ window, logger = console }) {
     const autoUpdate = !!value;
     fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
     fs.writeFileSync(settingsPath, JSON.stringify({ ...settings(), autoUpdate }, null, 2));
-    autoUpdater.autoDownload = autoUpdater.autoInstallOnAppQuit = autoUpdate;
-    if (state.event === 'downloaded') publish({ ...state, onQuit: autoUpdate, deferred: false });
+    autoUpdater.autoDownload = autoUpdate;
+    autoUpdater.autoInstallOnAppQuit = autoUpdate && state.event === 'downloaded' && state.saved;
+    if (autoUpdater.autoInstallOnAppQuit) autoUpdater.addQuitHandler?.();
+    if (state.event === 'downloaded') publish({ ...state, onQuit: autoUpdater.autoInstallOnAppQuit, deferred: false });
     return autoUpdate;
   }
   const rollback = require('./rollback').createRollback(window,autoUpdater,setAuto,enabled);
   handle('set-auto-update', value => rollback.busy ? enabled() : setAuto(value));
   handle('rollback-target',()=>rollback.target || null);
-  const recover = ()=>installing || running || ['progress','checking','available'].includes(state.event)
+  const recover = ()=>installing || running || ['progress','checking','available','backup'].includes(state.event)
     ? {error:'Дождись завершения текущего обновления.'} : rollback.launch();
   handle('rollback',recover);
   if (rollback.target) window.recoverInstall = recover;

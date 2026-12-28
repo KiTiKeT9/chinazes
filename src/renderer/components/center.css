@@ -407,6 +407,20 @@
   display: flex;
   gap: 10px;
 }
+.cc-health {background:linear-gradient(110deg,color-mix(in srgb,var(--cc) 12%,transparent),#fff1);}
+.cc-health strong::before {content:""; display:inline-block; height:8px; width:8px; border-radius:50%; margin-right:8px; background:#8be3cd;}
+.cc-health[data-warning=true] strong::before {background:#ffc487;}
+.cc-health meter {display:block; width:100%;height:13px; margin-top:4px;}
+.cc-health meter::-webkit-meter-bar {background:#131426;border:0;}
+.cc-health meter::-webkit-meter-optimum-value {background:var(--cc);border-radius:8px;}
+.cc-process-stats {font-size:12px; color:#d5d4ec; font-variant-numeric:tabular-nums;display:flex;flex-wrap:wrap;gap:6px 16px;}
+.cc-process-stats span:last-child {color:#b1b1cd;margin-left:auto;}
+.cc-process[data-warning=true] {border-color:#f9ba8066;}
+.cc-process[data-warning=true] p {color:#ffcca0;font-size:13px;}
+.cc-health .cc-line, .cc-process .cc-line, .game-model .cc-line {flex-wrap:wrap;}
+.cc-health .cc-line small {max-width:60%;flex:1 1 155px;}
+.cc-process .cc-line .cc-truncate {min-width:115px;}
+.cc-process .cc-line button {padding:6px 11px;}
 .cc-stats section {
   flex: 1;
   font-size: 12px;

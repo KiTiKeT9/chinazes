@@ -48,7 +48,7 @@ export async function librarySuggestion(text,api,history) {
   return hits.length===1?hits[0].name:null;
 }
 
-export async function command(text, api, animate, launch = true, history = []) {
+export async function command(text, api, animate, launch = true, history = [], start = id=>api.apps.launch(id)) {
   const clean = text
     .replace(/^чез[,\s]+/i, '')
     .replace(/[.!?]$/, '')
@@ -97,7 +97,7 @@ export async function command(text, api, animate, launch = true, history = []) {
     return matches.length
       ? 'Несколько совпадений. Выбери приложение в библиотеке.'
       : 'Не нашла «' + target + '». Проверь название в библиотеке или укажи домен сайта.';
-  return (await api.apps.launch(matches[0].id)) ? 'Запускаю ' + matches[0].name : 'Не удалось запустить приложение.';
+  return (await start(matches[0].id)) ? 'Запускаю ' + matches[0].name : 'Не удалось запустить приложение.';
 }
 
 export function conversationPrompt(system, spoken) {

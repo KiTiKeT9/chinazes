@@ -43,7 +43,7 @@ export default function ServicePane({
     },
     [views, slot],
   );
-  const tiktok = service.id === 'tiktok';
+  const tiktok = (service.account || service.id) === 'tiktok';
   const View = tiktok ? TikTokView : service.tabbed ? TabbedServiceView : ServiceView;
   // Never reparent a webview. Chromium destroys the guest when a node moves.
   return (

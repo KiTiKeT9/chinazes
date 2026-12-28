@@ -39,17 +39,28 @@ footer { text-align:center; font-size:12px; color:#b5b2ca; padding:9px }
 .disc + h1 + p { max-width:min(330px,100%); white-space:normal; line-height:1.55 }
 .player p { color:#ffded9 }
 .timeline { width:min(340px,100%); margin-top:10px; font-size:12px; font-variant-numeric:tabular-nums; color:#ded4e0 }
-.timeline input { appearance:none; cursor:pointer; flex:1; min-width:0; margin:0; height:18px; background:transparent; touch-action:none }
-.timeline input::-webkit-slider-runnable-track { height:5px; border-radius:6px; background:linear-gradient(to right,#ffab9b var(--progress),#ffffff36 var(--progress)) }
-.timeline input::-webkit-slider-thumb { appearance:none; height:12px; width:12px; border-radius:50%; margin-top:-3.5px; background:#ffbead; box-shadow:0 0 0 3px #ffab9b20 }
+:is(.timeline,.player-volume) input { appearance:none; cursor:pointer; flex:1; min-width:0; margin:0; height:18px; background:transparent; touch-action:none }
+:is(.timeline,.player-volume) input::-webkit-slider-runnable-track { height:5px; border-radius:6px; background:linear-gradient(to right,#ffab9b var(--progress),#ffffff36 var(--progress)) }
+:is(.timeline,.player-volume) input::-webkit-slider-thumb { appearance:none; height:12px; width:12px; border-radius:50%; margin-top:-3.5px; background:#ffbead; box-shadow:0 0 0 3px #ffab9b20 }
+.player-volume { display:flex; align-items:center; width:min(244px,100%); gap:8px; margin-top:5px; color:#ffb5a4 }
+.game .player-volume .volume-toggle { padding:0; display:grid; place-items:center; width:34px; height:30px; border-radius:9px }
+.player-volume svg { width:20px; height:20px }
+.player-volume output { width:36px; text-align:right; color:#f6dfdf; font-size:12px; font-variant-numeric:tabular-nums }
+.player-volume input { height:26px; outline-color:#ffab9b }
+.player-volume input::-webkit-slider-runnable-track { height:4px }
+.player-volume input::-webkit-slider-thumb { width:10px; height:10px; margin-top:-3px }
+.player-volume input:hover::-webkit-slider-thumb { box-shadow:0 0 0 5px #ffab9b38 }
 .transport { margin-top:8px; gap:22px }
 .now-playing > .track-art { width:clamp(72px,20vh,175px); aspect-ratio:1; object-fit:cover; border-radius:17px; box-shadow:0 9px 28px #04021499 }
-.player:has(.sources button:nth-child(4)) .now-playing > :is(.disc,.track-art) { width:13vh }
+.now-playing:has(.player-volume) { padding:6px 0 2px }
+.now-playing:has(.player-volume) > :is(.disc,.track-art) { width:clamp(72px,calc(100vh - 522px),175px) }
+.player:has(.sources button:nth-child(4)) .now-playing > :is(.disc,.track-art) { width:10vh }
+.now-playing:has(.player-volume) .playing-from { margin-top:9px }
 .now-playing.expanded { padding:5px 0 }
 .expanded .playing-from,.expanded p { display:none }
 .expanded h1 { font-size:15px; margin:7px 0 0 }
 .expanded .timeline { margin:0 }
-.expanded .pq-list { max-height:clamp(65px,calc(100vh - 495px),192px); overflow:auto; scrollbar-width:thin }
+.expanded .pq-list { max-height:clamp(65px,calc(100vh - 530px),192px); overflow:auto; scrollbar-width:thin }
 @media (max-height:530px) { .now-playing > .track-art { display:none } }
 @media (max-height:530px) { .disc { display:none } .now-playing { padding-top:0 } }
 .game .transport button { display:grid; place-items:center; font:20px 'Segoe UI Symbol'; background:#201927; border-radius:50%; width:44px; height:44px }

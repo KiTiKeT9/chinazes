@@ -370,7 +370,7 @@
 .mix-row {
   display: grid;
   align-items: center;
-  grid-template-columns: 28px 98px 1fr 40px;
+  grid-template-columns: 28px minmax(65px, 96px) minmax(40px, 1fr) 36px 28px;
   gap: 8px;
   min-height: 41px;
 }
@@ -383,8 +383,18 @@
 }
 .mix-row small {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--fg-dim);
 }
+.mix-device[aria-expanded=true] {background:#ffffff19; color:var(--iris,var(--accent))}
+.mix-output {
+  display:grid; grid-template-columns:minmax(0,1fr) 28px; gap:7px; align-items:end;
+  background:#08091840; border-radius:12px; padding:10px; font-size:12px;
+}
+.mix-output label {display:grid; gap:6px; overflow-wrap:anywhere}
+.mix-output .input {font:inherit; width:100%; min-width:0; padding:7px}
+.mix-output small {grid-column:1/-1; color:#ffb6a5; font-size:12px}
 .mix-row input {
   accent-color: var(--accent);
   width: 100%;

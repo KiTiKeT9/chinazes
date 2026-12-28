@@ -1,11 +1,27 @@
-const { BrowserWindow, webContents, ipcMain } = require('electron');
+const { BrowserWindow, webContents, ipcMain, shell } = require('electron');
+const { fileURLToPath } = require('node:url');
 const path = require('node:path');
 
 // The auxiliary window loads our renderer. Remote content stays in a webview
 // with the same service partition as in the main window.
-module.exports = function installPanels(getMain, show = true) {
+module.exports = function installPanels(getMain, show = true, openSite = url => shell.openExternal(url)) {
   const windows = new Map();
   const trusted = (e) => e.sender === getMain()?.webContents && e.senderFrame === e.sender.mainFrame;
+  // The library is shared by the main window and detached players. Remote
+  // webviews and navigated frames cannot use this host-only action.
+  ipcMain.handle('panel:music-site', async (event, address) => {
+    if (event.senderFrame !== event.sender.mainFrame || typeof address !== 'string' || address.length > 1024) return false;
+    if (!trusted(event) && ![...windows.values()].some(w=>!w.isDestroyed() && event.sender===w.webContents)) return false;
+    try {
+      const owner = new URL(event.sender.getURL());
+      const local = owner.protocol==='file:' && fileURLToPath(owner)===path.resolve(__dirname,'../../dist/index.html');
+      if (!local && !(process.env.NODE_ENV==='development' && owner.origin==='http://127.0.0.1:5173')) return false;
+      const url = new URL(address);
+      if (url.protocol!=='https:' || url.username || url.password) return false;
+      await openSite(url.href);
+      return true;
+    } catch { return false; }
+  });
   ipcMain.handle('panel:open', async (event, { slot, source, before, index }) => {
     if (!trusted(event) || typeof slot !== 'string' || !/^[\w.@:-]{1,160}$/.test(slot)) return false;
     const guest = webContents.fromId(source);

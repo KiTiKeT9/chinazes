@@ -37,6 +37,8 @@ const archive = path.join(resources,'app.asar');
 assert.equal(JSON.parse(asar.extractFile(archive,'package.json')).version,version);
 const files = asar.listPackage(archive).map(s=>s.replaceAll('\\','/'));
 for (const file of ['/dist/game.html', '/src/main/game-overlay.js', '/src/main/game-preload.js',
+  '/dist/replay.html','/src/main/game-watch.js','/src/main/game-metrics.js','/src/main/game-tools.js','/src/main/replay-preload.js',
+  '/src/main/tab-health.js', '/src/main/update-copies.js',
   '/src/main/player-keys.js', '/src/main/placement.js', '/src/main/recovery.js', '/src/main/rollback.js']) {
   assert.ok(files.includes(file), file);
 }

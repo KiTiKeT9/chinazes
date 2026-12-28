@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 // Known-good Windows installers from KiTiKeT9/chinazes release assets. The
 // renderer cannot supply a URL, a hash, a filename or installer arguments.
 const releases = [
+  {version:'2.0.9', bytes:186695007, sha256:'de06df234c815dc6451a7e66044aee2036727b789a402069609fd08fcc4acac0'},
   {version:'2.0.8', bytes:186710252, sha256:'9a1e09b9c84a1c1ea358a012dd2ea6f96a9f8f48bdb55d565d55fe4579017be2'},
   {version:'2.0.7', bytes:182705953, sha256:'a66c9a5ea83a0c8048eba7aee4ef5ab727327e50a2201b1e6fc241abd548424d'},
 ];

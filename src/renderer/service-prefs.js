@@ -3,6 +3,7 @@
 // removes any that the user hid via Settings.
 
 import { SERVICES as BUILTIN } from './services.js';
+import {accounts} from './accounts.mjs';
 
 const HIDDEN_KEY = 'chinazes:hidden-services';
 const CUSTOM_KEY = 'chinazes:custom-services';
@@ -54,7 +55,8 @@ function normalizeCustom(s) {
 // Public API: list services in sidebar, in current order, with hidden filtered out.
 export function resolveServices() {
   const custom = loadCustom();
-  const all = [...BUILTIN, ...custom];
+  const extra = accounts(BUILTIN);
+  const all = [...BUILTIN.flatMap(s=>[s,...extra.filter(a=>a.account===s.id)]), ...custom];
   return all;
 }
 

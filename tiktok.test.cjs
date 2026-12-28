@@ -42,6 +42,25 @@ function fixture(t, overrides = {}) {
   return { route:restart(), changes, proxies, engines, restart };
 }
 
+test('a second TikTok login follows the same connection in its own session', async t=>{
+  const {route, proxies}=fixture(t);
+  route.save(local);
+  await route.tail;
+  const extra=[];
+  const account={setProxy:async settings=>extra.push(settings.proxyRules), closeAllConnections:async()=>{}};
+  await route.addAccount(account);
+  assert.equal(extra[0],proxies[0]);
+  assert.equal(route.sessions.size,2);
+  await route.addAccount(account);
+  assert.equal(extra.length,1);
+  route.save({...local,port:19002});
+  await route.tail;
+  assert.match(extra[1],/19002/);
+  route.save(shared);
+  await route.tail;
+  assert.deepEqual(proxies.slice(-2),['global','global']);
+});
+
 async function settle(route) {
   await route.tail;
   await tick();

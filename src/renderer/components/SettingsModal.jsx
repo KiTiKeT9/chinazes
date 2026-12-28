@@ -2,6 +2,7 @@ import { TikTokSettings } from './TikTok.jsx';
 import ResourceSettings from './ResourceSettings.jsx';
 import Appearance from './Appearance.jsx';
 import {keepAudio as loadKeepAudio} from '../hub.js';
+import AccountEditor from './AccountEditor.jsx';
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldIcon, BrandIcon } from './Icons.jsx';
@@ -35,6 +36,7 @@ export default function SettingsModal({
   hiddenIds = new Set(),
   onToggleHidden = () => {},
   onAddCustom = () => {},
+  onAccountsChanged,
   onRemoveCustom = () => {},
 }) {
   const [audioBump, setAudioBump] = useState(0); // bump on bg-audio toggle to re-render rows
@@ -599,6 +601,7 @@ export default function SettingsModal({
                   Отключение закрывает вкладки приложения. Порядок значков можно изменить перетаскиванием.
                 </p>
 
+                <AccountEditor services={allServices} hidden={hiddenIds} refresh={onAccountsChanged}/>
                 <div className="svc-list">
                   {allServices.map((svc) => {
                     const enabled = !hiddenIds.has(svc.id);

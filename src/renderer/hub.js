@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import {applyProfile} from './game-profile.mjs';
+import {originalService} from './accounts.mjs';
 
 const key = 'chinazes:hub-v1';
 export function read(key, fallback) {
@@ -14,6 +15,9 @@ let prefs = {
   power: 'balanced',
   pinned: {},
   mixer: {},
+  outputs: {},
+  discordDucking: true,
+  duckLevel: 25,
   ducking: true,
   blockPreviews: true,
   tiktokAutoplay: true,
@@ -65,7 +69,7 @@ export const profiles = [
 const voiceChats = new Set(['discord', 'lolka', 'telegram']);
 const messengers = new Set([...voiceChats, 'vk', 'gmail', 'instagram', 'x']);
 export function isPinned(id) {
-  return prefs.pinned[id] ?? messengers.has(id);
+  return prefs.pinned[id] ?? messengers.has(originalService(id));
 }
 export function powerMode(){return window.chinazesGame&&prefs.autoGame!==false?'game':prefs.power}
 export function lowPower() {
@@ -116,7 +120,7 @@ export function idleDelay(id) {
 export function keepAudio(id) {
   const saved = localStorage.getItem('chinazes:keep-audio-bg:' + id);
   if (saved != null) return saved === '1';
-  return voiceChats.has(id) || ['twitch', 'spotify', 'yamusic', 'vk', 'youtube'].includes(id);
+  return voiceChats.has(originalService(id)) || ['twitch', 'spotify', 'yamusic', 'vk', 'youtube'].includes(originalService(id));
 }
 
 window.addEventListener('storage', (event) => {

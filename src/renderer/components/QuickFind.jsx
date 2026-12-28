@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { serviceOf } from '../panes.js';
 import { BrandIcon } from './Icons.jsx';
 import { aliases } from './assistantActions.mjs';
+import {launchGame} from './gameSessions';
 
 const norm = (s) =>
   (s || '')
@@ -104,7 +105,7 @@ export default function QuickFind({
       'Игра или программа',
       game.name,
       async () => {
-        if (!(await window.chinazes.apps.launch(game.id))) throw Error();
+        if (!(await launchGame(game.id))) throw Error();
       },
       null,
       (game.aliases || []).join(' '),

@@ -41,7 +41,7 @@ jobs:
           npm run setup:quick
 
       - name: Run unit tests
-        run: node --test tiktok.test.cjs center.test.mjs desktop-wallpaper.test.cjs dot.test.cjs quick.test.cjs chez.test.mjs context.test.mjs voice.test.mjs studio.test.mjs history.test.mjs local-ai.test.cjs work.test.mjs shortcuts.test.cjs snow.test.mjs search.test.mjs player-profiles.test.mjs
+        run: node --test tiktok.test.cjs center.test.mjs desktop-wallpaper.test.cjs dot.test.cjs quick.test.cjs chez.test.mjs context.test.mjs voice.test.mjs studio.test.mjs history.test.mjs local-ai.test.cjs work.test.mjs shortcuts.test.cjs snow.test.mjs search.test.mjs player-profiles.test.mjs resources.test.mjs music.test.mjs gaming.test.cjs
 
       - name: Check Discord bot without logging in
         working-directory: discord-bot
@@ -63,8 +63,14 @@ jobs:
           $env:CHINAZES_TEST_BUILD = '.'
           & .\node_modules\.bin\electron.cmd workspace-smoke.cjs --updater --packaged
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\node_modules\.bin\electron.cmd workspace-smoke.cjs --mixer --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\node_modules\.bin\electron.cmd workspace-smoke.cjs --music --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\node_modules\.bin\electron.cmd workspace-smoke.cjs --gaming --packaged
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload verified files and publish the approved 2.0.9 release
+      - name: Upload verified files and publish the approved 2.0.12 release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -76,12 +82,12 @@ jobs:
             exit 0
           }
           $installer = 'release/Chinazes-Setup-' + $tag.Substring(1) + '.exe'
-          if ($tag -cne 'v2.0.9') {
+          if ($tag -cne 'v2.0.12') {
             gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title "Chinazes $tag" --generate-notes
             exit $LASTEXITCODE
           }
           $files = Get-Item -LiteralPath $installer, "$installer.blockmap", 'release/latest.yml'
-          gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title 'Chinazes 2.0.9' --notes-file docs/releases/v2.0.9.md
+          gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title 'Chinazes 2.0.12' --notes-file docs/releases/v2.0.12.md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $draft = gh release view $tag --json isDraft,isPrerelease,assets | ConvertFrom-Json
           if (!$draft.isDraft -or $draft.isPrerelease -or $draft.assets.Count -ne 3) {

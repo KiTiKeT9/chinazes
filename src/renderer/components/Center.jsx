@@ -8,6 +8,9 @@ import Vault from './Vault';
 import Lab from './Lab';
 import Updates from './Updates.jsx';
 import { GameControls } from './GameControls.jsx';
+import GameModel from './GameModel.jsx';
+import {relievePressure} from './GuestLife.jsx';
+import {isPinned} from '../hub.js';
 import './center.css';
 const sections = [
   ['desk', 'Пространство', 'M3 5h18v14H3zM11 5v14M11 12h10', 'Сеанс и окна'],
@@ -232,10 +235,36 @@ function Events({ go, seed, features }) {
     </div>
   );
 }
-function Tasks({ visit, close, overlayAvailable }) {
+const issues = {
+  dns:'Не найден адрес сайта. Проверь DNS и настройки подключения.',
+  proxy:'Сервер подключения недоступен. Проверь профиль соединения.',
+  offline:'Нет сети. Проверь подключение компьютера.',
+  timeout:'Сайт не успел ответить. Обнови вкладку или проверь сеть.',
+  tls:'Ошибка защищённого соединения. Проверь дату и время на ПК.',
+  limit:'Сайт ограничил частоту запросов. Повтори позже.',
+  access:'Доступ ограничен. Проверь, выполнен ли вход в нужный аккаунт.',
+  server:'Ошибка на стороне сайта. Повтори позже.',
+  page:'Страница недоступна. Проверь адрес и подключение.',
+  crash:'Процесс страницы завершился. Перезагрузи вкладку.',
+  oom:'Странице не хватило памяти. Освободи фоновые вкладки.',
+  slow:'Загрузка длится дольше 20 секунд. Проверь соединение.',
+  hung:'Вкладка не отвечает. Подожди или перезагрузи её.',
+};
+function Tasks({ visit, close, overlayAvailable, services, ai }) {
   const [data, set] = useState(null),
     [error, warn] = useState('');
-  const { power, autoGame = true } = useHub();
+  const { power, autoGame = true, smartSleep = true } = useHub();
+  const [filter,show] = useState('all');
+  const [result,notify] = useState('');
+  const [working,lock] = useState(false);
+  const affected = data?.views.filter(v=>v.issue).length || 0;
+  async function clean() {
+    lock(true);
+    try {
+      const count = await relievePressure(true);
+      notify(count ? 'Выгружено вкладок — '+count : 'Свободных фоновых вкладок нет. Важные процессы остались активны.');
+    } finally {lock(false);}
+  }
   const { active } = useGames();
   const [confirm, ask] = useState(null);
   useEffect(() => {
@@ -244,19 +273,24 @@ function Tasks({ visit, close, overlayAvailable }) {
       try {
         const info = await window.chinazes.center.metrics();
         if (off) return;
-        const views = [];
+        const views = info.views.filter(row=>row.panel).map(row=>({...row,slot:row.panel,
+          issue:row.issue || (row.hung?'hung':null),
+          shared:info.views.some(v=>v.id!==row.id && row.pid && v.pid===row.pid)}));
         document.querySelectorAll('.pane webview').forEach((el) => {
           try {
             const row = info.views.find((v) => v.id === el.getWebContentsId());
             if (row)
               views.push({
                 ...row,
+                issue: row.issue || (row.hung?'hung':null),
+                shared:info.views.some(v=>v.id!==row.id && row.pid && v.pid===row.pid),
                 el,
                 slot: el.closest('.pane').dataset.slot,
-                hidden: !!el.closest('.pane--background'),
+                hidden: !!el.closest('.pane--background') || el.style.display==='none',
               });
           } catch {}
         });
+        warn('');
         set({ ...info, views });
       } catch {
         if (!off) warn('Счётчики недоступны. Перезапусти Chinazes.');
@@ -280,10 +314,63 @@ function Tasks({ visit, close, overlayAvailable }) {
             Процессор<b>{data.total.cpu.toFixed(1)} %</b>
           </section>
           <section>
-            GPU-процесс<b>{data.gpu.mb} МБ</b>
+            Видеопамять GPU-процесса<b>{data.gpu.vram==null?'—':data.gpu.vram+' МБ'}</b>
           </section>
         </div>
       )}
+      {data && <div className="cc-surface cc-health" data-warning={!!affected || data.memory?.low}>
+        <div className="cc-line">
+          <strong>{affected ? 'Проблемные вкладки · '+affected : data.memory?.low?'Мало свободной памяти':'Диагностика вкладок'}</strong>
+          <button onClick={()=>show(filter==='issues'?'all':'issues')} aria-pressed={filter==='issues'}>
+            {filter==='issues'?'Все вкладки':'Только ошибки'}</button>
+        </div>
+        {data.memory && <div>
+          <small>Свободно на ПК · {(data.memory.free/1024).toFixed(1)} из {(data.memory.total/1024).toFixed(1)} ГБ ОЗУ</small>
+          <meter min="0" max={data.memory.total} value={data.memory.total-data.memory.free} aria-label="Занято памяти на ПК" />
+        </div>}
+        <label className="cc-line">Выгружать фоновые вкладки раньше, если мало памяти
+          <input type="checkbox" checked={smartSleep} onChange={()=>updateHub({smartSleep:!smartSleep})}/>
+        </label>
+        {smartSleep && <div className="cc-line">
+          <small>{power==='performance' && !active ? 'В режиме производительности выгрузка отключена.' : 'Только неактивные страницы без звонков, загрузок, звука и черновиков.'}</small>
+          <button className="cc-free" disabled={working || (power==='performance' && !(active && autoGame))} onClick={clean}>{working?'Проверяем…':'Освободить память'}</button>
+        </div>}
+        {result && <small role="status">{result}</small>}
+      </div>}
+      {ai && <GameModel/>}
+      {error && <small>{error}</small>}
+      <div className="cc-line"><h3>Открытые вкладки · {data?.views.length || 0}</h3>
+        <select aria-label="Фильтр вкладок" value={filter} onChange={e=>show(e.target.value)}>
+          <option value="all">Все вкладки</option><option value="issues">Только ошибки</option>
+          <option value="background">В фоне</option><option value="memory">По памяти</option>
+        </select>
+      </div>
+      {filter==='issues' && !affected && data && <small>У открытых вкладок ошибок не обнаружено.</small>}
+      {data?.views.filter(row=>filter==='issues'?row.issue:filter==='background'?row.hidden:true)
+        .sort((a,b)=>filter==='memory'?b.mb-a.mb:Number(!!b.issue)-Number(!!a.issue)).map(row=>(
+          <div className="cc-surface cc-process" key={row.id} data-warning={!!row.issue}>
+            <div className="cc-line">
+              <div className="cc-truncate">
+                <b>{row.title || serviceOf(row.slot)}</b>
+                <small>{services.find(s=>s.id===serviceOf(row.slot))?.name || serviceOf(row.slot)} · {row.panel?'Отдельное окно':row.hidden?'В фоне':'На экране'}
+                  {row.audible?' · Звук':''}{row.downloads?' · Загрузка файла':''}{isPinned(serviceOf(row.slot))?' · Всегда открыта':''}</small>
+              </div>
+              {row.panel ? <button onClick={()=>window.chinazes.panels.focus(row.panel)}>К окну</button> : <>
+                <button onClick={()=>{close();visit(row.slot);row.el.dispatchEvent(new Event('cc-activate'));}}>К вкладке</button>
+                <button title="Перезагрузить" onClick={()=>ask(row.id)}>↻</button>
+              </>}
+            </div>
+            <div className="cc-process-stats"><span>CPU {row.cpu.toFixed(1)}%</span><span>ОЗУ {row.mb} МБ</span>
+              <span>VRAM {row.vram==null?'—':row.vram+' МБ'}</span><span>{row.shared?'Общий ':''}PID {row.pid}</span>
+            </div>
+            {row.issue && <p>{issues[row.issue]}</p>}
+            {confirm === row.id && <div className="cc-line">
+              Несохранённый ввод может пропасть.<button onClick={() => ask(null)}>Отмена</button>
+              <button onClick={()=>{try {row.el.reload();}catch {warn('Ошибка перезагрузки');}ask(null);}}>Перезагрузить</button>
+            </div>}
+          </div>
+        ))}
+      <small>CPU и память указаны для процессов. У вкладок с одним PID счётчики общие. Windows часто относит видеопамять к GPU-процессу целиком. Прочерк означает, что отдельного показания нет.</small>
       <div className="cc-surface">
         <div className="cc-chips">
           {profiles.map(([id, title]) => (
@@ -312,56 +399,6 @@ function Tasks({ visit, close, overlayAvailable }) {
         </small>
       </div>
       <GameControls available={overlayAvailable} />
-      {error && <small>{error}</small>}
-      <h3>Открытые вкладки</h3>
-      {data?.views.map((row) => (
-        <div className="cc-surface" key={row.id}>
-          <div className="cc-line">
-            <div className="cc-truncate">
-              <b>{row.title || serviceOf(row.slot)}</b>
-              <small>
-                {row.hung ? 'Не отвечает' : row.hidden ? 'В фоне' : serviceOf(row.slot)} · PID {row.pid}
-              </small>
-            </div>
-            <small>
-              {row.cpu.toFixed(1)}%　 {row.mb} МБ
-            </small>
-            <button
-              onClick={() => {
-                close();
-                visit(row.slot);
-                row.el.dispatchEvent(new Event('cc-activate'));
-              }}
-            >
-              К вкладке
-            </button>
-            <button title="Перезагрузить" onClick={() => ask(row.id)}>
-              ↻
-            </button>
-          </div>
-          {confirm === row.id && (
-            <div className="cc-line">
-              Несохранённый ввод может пропасть.<button onClick={() => ask(null)}>Отмена</button>
-              <button
-                onClick={() => {
-                  try {
-                    row.el.reload();
-                  } catch {
-                    warn('Ошибка перезагрузки');
-                  }
-                  ask(null);
-                }}
-              >
-                Перезагрузить
-              </button>
-            </div>
-          )}
-        </div>
-      ))}
-      <small>
-        Память и CPU указаны для процессов Chinazes. У вкладок с одинаковым PID общие показатели. GPU
-        показывает оперативную память графического процесса, загрузка видеокарты по вкладкам недоступна.
-      </small>
     </div>
   );
 }
@@ -534,7 +571,7 @@ export default function Center({
               </div>
             )}
             {section === 'style' && <Gallery appearance={appearance} palette={palette} services={services} slots={slots} />}
-            {section === 'system' && <Tasks visit={visit} close={close} overlayAvailable={overlayAvailable} />}
+            {section === 'system' && <Tasks visit={visit} close={close} overlayAvailable={overlayAvailable} services={services} ai={features.ai}/>}
             {section === 'events' && <Events go={go} seed={state.seed} features={features} />}
             {section === 'lab' && features.ai && (
               <div className="cc-form">

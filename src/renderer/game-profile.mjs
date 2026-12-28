@@ -5,6 +5,21 @@ export function gameApps(ids, services, detached = new Map()) {
   return [...new Set(ids)].filter(id => allowed.has(id) && !detached.has(id)).slice(0,4);
 }
 
+export function gameTarget(value) {
+  const {provider,model} = value || {};
+  if (!['strata','ollama','lmstudio'].includes(provider) || typeof model !== 'string' ||
+      !model.trim() || /(?:[:-]cloud$|^text-embedding-|[\r\n])/i.test(model)) return null;
+  return {provider, model};
+}
+
+export function lightModels(ids=[]) {
+  function size(id) {
+    const m = id.match(/(?:^|[^a-z0-9])(\d+(?:\.\d+)?)\s*([bm])(?:$|[^a-z0-9])/i);
+    return m ? Number(m[1]) * (m[2].toLowerCase()==='b'?1000:1) : Infinity;
+  }
+  return ids.filter(model=>gameTarget({provider:'ollama',model})).sort((a,b)=>size(a)-size(b));
+}
+
 export function gameMix(settings, saved = {}) {
   const result = {};
   for (const [id, mix] of Object.entries(saved || {})) {

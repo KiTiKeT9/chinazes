@@ -5,6 +5,8 @@ function on(channel, callback) {
   return () => ipcRenderer.removeListener(channel, receive);
 }
 contextBridge.exposeInMainWorld('game', {
+  action: (name,id) => ipcRenderer.invoke('game:action',name,id),
+  performance: callback => on('game:performance',callback),
   command: name => ipcRenderer.invoke('game:command', name),
   onTrack: callback => on('game:track', callback),
   onFeatures: callback => on('game:features', callback),

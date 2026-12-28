@@ -4,7 +4,8 @@ const wait = require('node:timers/promises').setTimeout;
 
 module.exports = async function testGame({win,asset,run,check,query,local,base,guest,vk,yt,play,open}) {
   let opened = 0;
-  const detached = require(asset('src/main/panels.js'))(() => win, false);
+  let musicLink;
+  const detached = require(asset('src/main/panels.js'))(() => win, false, url=>{musicLink=url;});
   const panel = require(asset('src/main/game-overlay.js')).installOverlay(win, () => { opened++; }, detached);
   await win.loadFile(asset('dist/index.html'));
   await run('localStorage.setItem("chinazes:hidden-services","[]");localStorage.setItem("chinazes:palette",JSON.stringify({motion:false}))');
@@ -82,9 +83,24 @@ module.exports = async function testGame({win,asset,run,check,query,local,base,g
     throw Error('Game panel missing ' + script + ' · ' + await overlay('document.body.innerText'));
   };
   const click = selector => overlay(query(selector) + '.click()');
+  const setVolume = (percent, target = overlay) => target(`(()=>{
+    const input=document.querySelector('[aria-label="Громкость плеера"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${percent/100});
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+  const expectVolume = async percent => {
+    await see('document.querySelector(".player-volume output")?.textContent==="'+percent+'%"');
+    await check(query('.music-bar__vol input')+'?.valueAsNumber',percent/100);
+    await check(query(vk)+'.executeJavaScript("testAudio.volume")',percent/100);
+  };
   await see('document.body.innerText.includes("Тестовый трек") && document.querySelectorAll(".sources button").length===2');
   await see('document.querySelector(".playing-from").innerText.includes("VK")');
   await see('Number(document.querySelector(".timeline input")?.max)===30');
+  await setVolume(26);
+  await expectVolume(26);
+  await setVolume(37, run);
+  await expectVolume(37);
+  assert.equal(await overlay('document.querySelector(".player").scrollHeight<=document.querySelector(".player").clientHeight+1'),true);
   await wait(260);
   assert.ok(panel().isAlwaysOnTop());
   assert.equal(await overlay('typeof window.chinazes'), 'undefined');
@@ -99,12 +115,19 @@ module.exports = async function testGame({win,asset,run,check,query,local,base,g
   await click('[aria-label="Воспроизвести"]');
   await see('document.querySelector("[aria-label=Пауза]")');
   assert.equal(await guest(vk,'testAudio.paused'),false);
+  await click('.volume-toggle');
+  await expectVolume(0);
   await click('[aria-label="Следующий"]');
   await see('document.querySelector(".player h1").textContent==="Следующий трек"');
   const playing = index => check(query(vk) + '.executeJavaScript("usingTrack(' + index + ')")', true);
   await playing(1);
+  await expectVolume(0);
+  await click('.volume-toggle');
+  await expectVolume(37);
   await click('[aria-label="Предыдущий"]');
   await playing(0);
+  await expectVolume(37);
+  console.log('PASS two-way volume sync, mute across track change and restore');
   assert.deepEqual(await guest(vk,'actions'),['session.next','session.prev']);
   await guest(vk,'useVkQueue(); actions.length=0');
   await click('[aria-label="Следующий"]');
@@ -216,6 +239,9 @@ module.exports = async function testGame({win,asset,run,check,query,local,base,g
   await see('document.querySelectorAll(".sources button:enabled").length===2');
   await click('.sources [data-service="youtube"]');
   await see('document.querySelector(".playing-from").innerText.includes("YouTube")');
+  await setVolume(16);
+  await check(query(yt)+'.executeJavaScript(\'document.querySelector("video").volume\')',0.16);
+  assert.equal(await guest(vk,'testAudio.volume'),0.37);
   await click('[aria-label="Пауза"]');
   await see('document.querySelector("[aria-label=Воспроизвести]")');
   assert.equal(await guest(vk,'testAudio.paused'),false);
@@ -232,15 +258,23 @@ module.exports = async function testGame({win,asset,run,check,query,local,base,g
   await open('[aria-label="YouTube"]');
   await see('document.querySelectorAll(".sources button").length===2');
   await guest(vk,`navigator.mediaSession.metadata=new MediaMetadata({title:'Радио'});
+    window.radio=new AudioContext();
+    window.station=radio.createGain();
+    const create=radio.createGain.bind(radio);
+    radio.createGain=()=>window.master=create();
+    station.connect(radio.destination);
+    radio.resume();
     navigator.mediaSession.playbackState='playing';
     navigator.mediaSession.setActionHandler('pause',()=>navigator.mediaSession.playbackState='paused');`);
   await click('.source-head button:last-child');
   assert.equal(await guest(vk,'testAudio.readyState'),0);
   await see('document.querySelector(".player h1").textContent==="Радио" && !document.querySelector(".timeline") && document.body.innerText.includes("в фоне")');
+  await setVolume(23);
+  await check(query(vk)+'.executeJavaScript("Math.round(master.gain.value*100)")',23);
   await click('[aria-label="Пауза"]');
   await see('document.querySelector("[aria-label=Воспроизвести]")');
   assert.equal(await guest(vk,'navigator.mediaSession.playbackState'),'paused');
-  await guest(vk,'navigator.mediaSession.playbackState="none"');
+  await guest(vk,'navigator.mediaSession.playbackState="none";radio.close().then(()=>true)');
   await see('!document.querySelector(".transport")');
   await open('[aria-label="VK"]',true);
   await open('.pane--secondary .pane-pop');
@@ -250,9 +284,16 @@ module.exports = async function testGame({win,asset,run,check,query,local,base,g
   await wait(650);
   await remote(vkTrack);
   await see('document.querySelector(".playing-from")?.innerText.includes("VK · в окне")');
+  await setVolume(29);
+  await see('document.querySelector(".player-volume output")?.textContent==="29%"');
+  await wait(200);
+  assert.equal(await remote('testAudio.volume'),0.29);
   await click('[aria-label="Пауза"]');
   await see('document.querySelector("[aria-label=Воспроизвести]")');
   assert.equal(await remote('testAudio.paused'), true);
+  assert.equal(await detached.get('vk').webContents.executeJavaScript(
+    'window.chinazes.panels.musicSite("https://vk.com/audio-42_13")'),true);
+  assert.equal(musicLink,'https://vk.com/audio-42_13');
   detached.get('vk').close();
   await see('!document.body.innerText.includes("VK · в окне") && !document.querySelector(".transport")');
   console.log('PASS background VK stream without duration, detached window controls and cleanup');

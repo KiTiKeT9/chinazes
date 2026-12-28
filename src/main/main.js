@@ -36,11 +36,12 @@ const { getAutoFetch } = require('./auto-fetch');
 
 let mainWindow;
 const detachedPanels = require('./panels')(()=>mainWindow);
-require('./center')(()=>mainWindow);
+require('./center')(()=>mainWindow,detachedPanels);
 const adFilter = require('./adblock').createFilter();
 let tiktokRoute;
 function applyServiceProxy(ses) {
   if (ses === tiktokRoute?.session) return tiktokRoute.applyGlobal();
+  if (tiktokRoute?.sessions.has(ses)) return Promise.resolve();
   return proxyManager.applyToSession(ses);
 }
 ipcMain.on('plugins:filter', (event, flags) => {
@@ -80,6 +81,7 @@ const SERVICE_PARTITIONS = [
   'persist:twitch',
   'persist:vk',
   'persist:instagram',
+  'persist:pinterest',
   'persist:x',
   'persist:spotify',
   'persist:yamusic',
@@ -143,8 +145,12 @@ function createWindow() {
     if (contents.getType() === 'webview') {
       require('./wallpaper-menu').wallpaperMenu(contents,()=>mainWindow);
       if (require('./assistant-work').configureBrowser(contents)) return;
+      const partition = 'persist:' + path.basename(contents.session.storagePath || '');
+      const account = /^persist:[a-z0-9]+-acct-[a-f0-9]{32}$/.test(partition);
+      if (account && !SERVICE_PARTITIONS.includes(partition)) SERVICE_PARTITIONS.push(partition);
       if (contents.session !== session.defaultSession)
-        adFilter.attach(contents.session, contents.session === session.fromPartition('persist:vk'));
+        adFilter.attach(contents.session, contents.session === session.fromPartition('persist:vk') ||
+          (account && partition.startsWith('persist:vk-acct-')));
       try { suppressSecurityPrompts(contents.session); } catch {}
       applyServiceProxy(contents.session).catch(() => {});
       // Forward Ctrl+1…9 / Ctrl+0 hotkeys from inside webviews to the host
@@ -194,6 +200,7 @@ app.on('select-client-certificate', (event, _wc, _url, _list, callback) => {
 // The `select-client-certificate` event fires per-session, not on app, so we attach handlers
 // individually. We also deny any USB/serial permission so WebAuthn can't trigger Windows Hello.
 const WEBVIEW_PRELOAD = path.join(__dirname, 'webview-preload.js');
+let configuredAgent;
 
 // Default Chrome UA — applied to every session at creation time. Without this,
 // Electron's UA contains "Electron/<ver>" which Discord (and others) detect and
@@ -221,7 +228,7 @@ function suppressSecurityPrompts(ses) {
   if (_hardenedSessions.has(ses)) return;
   _hardenedSessions.add(ses);
   // Apply Chrome-like UA *before* the first webview navigates.
-  try { ses.setUserAgent(DEFAULT_CHROME_UA); } catch {}
+  try { ses.setUserAgent(configuredAgent || DEFAULT_CHROME_UA); } catch {}
   // Rewrite client-hints headers so sites that look at Sec-CH-UA agree with
   // the UA string. We strip ALL existing Sec-CH-UA* variants (regardless of
   // case Electron used) and inject a clean Chrome-shaped set on every HTTPS
@@ -449,7 +456,12 @@ app.on('window-all-closed', async () => {
 });
 
 // --------- YouTube Mini Player ----------
-function createYouTubeMiniPlayer(videoUrl) {
+function createYouTubeMiniPlayer(videoUrl, id) {
+  const partition = /^youtube-acct-[a-f0-9]{32}$/.test(id) ? 'persist:' + id : 'persist:youtube';
+  if (youtubeMiniPlayer && !youtubeMiniPlayer.isDestroyed() &&
+      youtubeMiniPlayer.webContents.session !== session.fromPartition(partition)) {
+    youtubeMiniPlayer.destroy();
+  }
   if (youtubeMiniPlayer && !youtubeMiniPlayer.isDestroyed()) {
     youtubeMiniPlayer.focus();
     if (videoUrl) {
@@ -476,7 +488,7 @@ function createYouTubeMiniPlayer(videoUrl) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      partition: 'persist:youtube',
+      partition,
     },
   });
 
@@ -573,8 +585,9 @@ function isYouTubeMiniPlayerOpen() {
 }
 
 // IPC handlers for YouTube mini player
-ipcMain.handle('youtube-miniplayer:open', (_e, videoUrl) => {
-  createYouTubeMiniPlayer(videoUrl);
+ipcMain.handle('youtube-miniplayer:open', (_e, videoUrl, id) => {
+  if (_e.sender !== mainWindow?.webContents || _e.senderFrame !== _e.sender.mainFrame) return {success:false};
+  createYouTubeMiniPlayer(videoUrl, id);
   return { success: true };
 });
 
@@ -611,6 +624,7 @@ ipcMain.handle('app:get-version', () => app.getVersion());
 // Apply a User-Agent to every service partition. Empty string -> default Chrome UA.
 ipcMain.handle('app:set-user-agent', (_e, ua) => {
   const effective = ua && ua.trim() ? ua : DEFAULT_CHROME_UA;
+  configuredAgent = effective;
   for (const partition of SERVICE_PARTITIONS) {
     const ses = session.fromPartition(partition);
     try { ses.setUserAgent(effective); } catch {}

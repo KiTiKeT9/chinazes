@@ -1,3 +1,5 @@
+import {gameTarget} from '../game-profile.mjs';
+import {useHub} from '../hub.js';
 import { StrataQuick } from './LocalServer.jsx';
 import { useWork } from './useWork.js';
 import { Desk } from './WorkDesk.jsx';
@@ -7,6 +9,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 import { buildMessages, command, librarySuggestion, conversationPrompt } from './chezCommands.mjs';
+import {launchGame} from './gameSessions';
 import Chez from './Chez.jsx';
 import Studio from './Studio.jsx';
 import { allowed, requireSkills, skills, suggestion } from './studioPolicy.mjs';
@@ -219,6 +222,8 @@ function Conversation({
 }) {
   const { profile } = manager;
   const chez = profile.id === 'chez';
+  const prefs = useHub();
+  const gaming = chez && window.chinazesGame ? gameTarget(prefs.gameModel) : null;
   const [dismissed, dismiss] = useState([]);
   const promptHint = chez && allowed(profile, 'controls') && !dismissed.includes(suggestionKey) && hints[suggestionKey];
   const [messages, setMessages] = useState([]);
@@ -322,7 +327,8 @@ function Conversation({
   const mic = useChezVoice({ open, busy: busy || saving || !ready, configuring, send, setNotice, profile });
   const { speaking, listening } = mic;
   const device = isLocalModel(profile.provider);
-  const isDot = usesDot(profile, mic.prefs?.provider === 'dot');
+  const dotProfile = usesDot(profile, mic.prefs?.provider === 'dot');
+  const isDot = !gaming && dotProfile;
   const work = useWork({
     manager,
     hub,
@@ -566,6 +572,11 @@ function Conversation({
     const spoken = typeof phrase === 'string' && !sources && !studioSearch;
     let text = once ? once.text : spoken || sources || studioSearch ? phrase : input.trim();
     const images = spoken || sources || once || studioSearch ? [] : attachedImages;
+    // Keep profile edits, image recipients and one-off cloud requests independent.
+    const game = !sources && !once && !images.length ? gaming : null;
+    const device = !!game || isLocalModel(profile.provider);
+    const isDot = !game && dotProfile;
+    const strata = (game || profile).provider==='strata';
     const material = sources?.[0]?.kind;
     const needed = material || 'vision';
     if ((sources || images.length) && !allowed(profile, needed)) {
@@ -731,13 +742,13 @@ function Conversation({
       ? ''
       : systemPrompt(sources || query ? { ...profile, memory: false } : profile, mic.prefs.prompt, text);
     const { user, request } = buildMessages(
-      profile.provider==='strata' && !sources && !once ? conversationPrompt(system,spoken||mic.voice) : system,
+      strata && !sources && !once ? conversationPrompt(system,spoken||mic.voice) : system,
       sources || once || query ? [] : messages,
       text,
       images,
       device,
       vision,
-      profile.provider === 'strata',
+      strata,
     );
     if (!query && !sources && !isDot && !once) {
       request[0].content += '\nПоиск в интернете для этой реплики не запускался. Не утверждай, что проверяла сайты, что нашла или не нашла что-либо в выдаче. Для свежих данных предложи пользователю команду «найди в интернете» с темой.';
@@ -806,7 +817,7 @@ function Conversation({
         ? await librarySuggestion(text,window.chinazes,messages) : null;
       const result = !localTurn ? null : suggestedApp
         ? 'В библиотеке есть «'+suggestedApp+'». Запустить? Скажи «запусти её» или нажми кнопку.'
-        : await command(text, window.chinazes, walking ? animate : null, profile.launch, messages);
+        : await command(text, window.chinazes, walking ? animate : null, profile.launch, messages, launchGame);
       if (result !== null) {
         if (actionCandidate(text))
           record(
@@ -875,9 +886,9 @@ function Conversation({
         ? {}
         : sources
           ? { provider: receiver.provider, model: receiver.model, skipCompression: true }
-          : profile.provider
+          : game || (profile.provider
             ? targetFor(profile)
-            : {};
+            : {});
       cancelRef.current = window.chinazes.ai.chatStream(
         once ? once.request : { messages: results ? withSearchResults(request, results, query) : request, ...target,
           ...(query && {skipCompression: true}) },
@@ -911,7 +922,8 @@ function Conversation({
             mic.stop();
             if (device && !once) {
               reply(
-                'Локальная модель не ответила. Проверь сервер и модель в профиле. В облако ничего не отправлено.\n' +
+                (game ? 'Игровая модель не ответила. Проверь сервер или открой «Управление → Ресурсы». В облако ничего не отправлено.\n' :
+                'Локальная модель не ответила. Проверь сервер и модель в профиле. В облако ничего не отправлено.\n') +
                   (res?.error || 'Пустой ответ'),
                 true,
               );
@@ -1234,12 +1246,13 @@ function Conversation({
                     </button>
                   </div>
                 )}
-                {!device && profile.provider && (chez || profile.character) && (
+                {gaming && <div className="as-context device-state"><span title={gaming.model}>В игре · {gaming.model} · текст и голос</span></div>}
+                {!gaming && !device && profile.provider && (chez || profile.character) && (
                   <div className="as-context device-state">
                     <span title={profile.model}>Облако · {profile.model}</span>
                   </div>
                 )}
-                {device && (
+                {!gaming && device && (
                   <div className="as-context device-state">
                     <span title={profile.model}>Локально · {profile.model}</span>
                     {profile.provider === 'strata' && (

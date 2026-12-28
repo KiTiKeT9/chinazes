@@ -64,7 +64,7 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
     const onDomReady = () => {
       // Per-service custom CSS injection (e.g. Gmail dark mode).
       try {
-        const css = SERVICE_CSS[service.id];
+        const css = SERVICE_CSS[service.account || service.id];
         if (css) wv.insertCSS(css);
       } catch {}
     };
@@ -92,7 +92,7 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
       } catch {}
 
     };
-    const unwatch = watchPlugins(wv, service.id);
+    const unwatch = watchPlugins(wv, service.account || service.id);
     const clearMedia = bindMedia(wv, service, mediaServiceId);
     wv.addEventListener('did-start-loading', onStart);
     wv.addEventListener('did-stop-loading', onStop);
@@ -157,7 +157,7 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
 
   const allowBg = keepBg && bgEligible;
   const containerStyle = !visible
-    ? allowBg || service.id === 'tiktok'
+    ? allowBg || (service.account || service.id) === 'tiktok'
       ? { opacity: 0, visibility: 'hidden', position: 'absolute', pointerEvents: 'none', width: '100%', height: '100%' }
       : { display: 'none' }
     : {};
@@ -185,7 +185,7 @@ export default function ServiceView({ service, visible, registerRef, mediaServic
         src={initialUrl}
         partition={service.partition}
         allowpopups="true"
-        webpreferences={service.id === 'tiktok' ? 'autoplayPolicy=no-user-gesture-required' : 'autoplayPolicy=document-user-activation-required'}
+        webpreferences={(service.account || service.id) === 'tiktok' ? 'autoplayPolicy=no-user-gesture-required' : 'autoplayPolicy=document-user-activation-required'}
         style={{ width: '100%', height: '100%' }}
       />
     </motion.div>

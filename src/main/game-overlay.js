@@ -4,6 +4,7 @@ const {mediaKeys, playerCommand} = require('./player-keys');
 
 function installOverlay(main, showChez, detached = new Map()) {
   let panel, shortcut = '', features = {};
+  const tools = require('./game-tools').installTools(main,()=>panel);
   const players = new Map();
   const owners = () => [main, ...detached.values()].filter(win => !win.isDestroyed());
   function broadcast(action) {
@@ -142,6 +143,7 @@ function installOverlay(main, showChez, detached = new Map()) {
   };
   ipcMain.on('game:track', forward);
   main.once('closed', () => {
+    tools.close();
     features.mediaKeys = false;
     keys.update(false);
     bind('');

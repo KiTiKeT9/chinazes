@@ -3,6 +3,7 @@ import { changeGame, formatTime, endGame, useGames } from './gameSessions';
 import { getBaseHub, read } from '../hub';
 import { gameApps, gameMix } from '../game-profile.mjs';
 import { BrandIcon } from './Icons.jsx';
+import {Journal,ArchiveButton} from './GameDesk.jsx';
 
 function Profile({prefs, services, change, live}) {
   const options = read('chinazes:workspaces', []);
@@ -20,7 +21,7 @@ function Profile({prefs, services, change, live}) {
   return <section className="game-profile">
     <div className="cc-line">
       <h3>Профиль игры</h3>
-      <span className="gp-status" data-live={live}>{live ? '● Сеанс активен' : 'При запуске из библиотеки'}</span>
+      <span className="gp-status" data-live={live}>{live ? '● Сеанс активен' : 'При запуске игры'}</span>
     </div>
     <div className="gp-columns">
       <section>
@@ -71,6 +72,12 @@ function Profile({prefs, services, change, live}) {
       <input type="checkbox" checked={!!prefs.quiet} onChange={e=>change({quiet:e.target.checked})}/>
     </label>
     <small>После сеанса вернём прежнюю громкость и настройки уведомлений.</small>
+    <label className="cc-line">
+      <span>Освободить видеопамять перед запуском
+        <small>При запуске из библиотеки или поиска выгрузим свободные фоновые вкладки и незанятую модель Strata, запущенную Chinazes. Чез загрузит её при следующем запросе.</small>
+      </span>
+      <input type="checkbox" checked={!!prefs.freeVideo} onChange={e=>change({freeVideo:e.target.checked})}/>
+    </label>
   </section>;
 }
 
@@ -78,6 +85,7 @@ export default function GameCard({ item, launch, close, services = [] }) {
   const { games, active } = useGames();
   const [now, tick] = useState(Date.now);
   const [status, report] = useState('');
+  const [preparing, prepare] = useState(false);
   const id = item.id,
     prefs = games[id] || {},
     live = active?.id === id;
@@ -130,8 +138,12 @@ export default function GameCard({ item, launch, close, services = [] }) {
         </button>
       </div>
       <div className="cc-line">
-        <button className="cc-primary" onClick={() => (live ? endGame() : launch(item))}>
-          {live ? 'Завершить сеанс' : '▶　Запустить'}
+        <button className="cc-primary" disabled={preparing} onClick={async()=>{
+          if (live) return endGame();
+          prepare(true);
+          try { await launch(item); } finally { prepare(false); }
+        }}>
+          {live ? 'Завершить сеанс' : preparing ? prefs.freeVideo ? 'Освобождаю память…' : 'Запускаю…' : '▶　Запустить'}
         </button>
         <button aria-pressed={!!prefs.star} onClick={() => change({ star: !prefs.star })}>
           {prefs.star ? '★ В избранном' : '☆ В избранное'}
@@ -156,8 +168,25 @@ export default function GameCard({ item, launch, close, services = [] }) {
             {live && active.automatic
               ? 'Сеанс завершится при выходе из процесса.'
               : steam ? 'Сеанс завершится, когда Steam сообщит о выходе из игры. Также можно завершить его вручную.'
-              : 'Для ярлыков и лаунчеров заверши сеанс вручную. Запуск другой игры завершит текущий сеанс.'}
+              : 'Для ярлыка с прямым путём к игре отслеживается её окно. Для стороннего лаунчера заверши сеанс вручную.'}
           </small>
+          <div className="cc-line">
+            <h3>Дневник игры</h3>
+            {live && <button onClick={()=>window.chinazes.game.toggle()}>Игровая панель</button>}
+            <ArchiveButton id={id}/>
+          </div>
+          <Journal key={id} id={id}/>
+          <details className="gd-history">
+            <summary>Сеансы · {prefs.sessions || 0}　 Самый долгий · {formatTime(prefs.longest)}</summary>
+            {!prefs.recent?.length && <small>Статистика появится после завершения сеанса.</small>}
+            {prefs.recent?.map(row=><div key={row.start}>
+              <time>{new Date(row.start).toLocaleString('ru',{day:'numeric', month:'short',hour:'2-digit',minute:'2-digit'})}</time>
+              <b>{formatTime(row.duration)}</b>
+              {row.average!=null && <span>Среднее {row.average} FPS</span>}
+              {row.peak!=null && <span>Пик {row.peak} °C</span>}
+              <span>Снимков {row.shots} · Клипов {row.clips}</span>
+            </div>)}
+          </details>
         </>
       )}
       <label className="cc-line">

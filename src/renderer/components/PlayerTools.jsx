@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {HubIcon} from './HubPopover.jsx';
 import './player-tools.css';
 
 function clock(seconds) {
@@ -36,6 +37,39 @@ export function Timeline({track, send, compact}) {
       onPointerUp={e=>commit(e.currentTarget)}
       onLostPointerCapture={()=>{dragging.current=false;setDraft(null);}}/>
     <span className="music-bar__time">{clock(duration)}</span>
+  </div>;
+}
+
+export function PlayerVolume({track, send, compact = false}) {
+  const [draft, setDraft] = useState(null);
+  const level = Math.round((track.volume ?? 1)*100);
+  const percent = draft ?? level;
+  const restore = useRef(100);
+  // Echoes from the other window can lag behind a drag. Use the local value
+  // until the guest acknowledges it, or resync if playback has gone away.
+  useEffect(() => {
+    if (draft === null) return;
+    if (level === draft) { setDraft(null); return; }
+    const timer = setTimeout(()=>setDraft(null), 800);
+    return () => clearTimeout(timer);
+  }, [level, draft]);
+  function change(value) {
+    if (percent > 0) restore.current = percent;
+    setDraft(value);
+    send('volume', {value:value/100});
+  }
+  const previous = draft === null && track.restoreVolume > 0
+    ? Math.max(1, Math.round(track.restoreVolume*100)) : restore.current;
+  const label = percent ? 'Выключить звук плеера' : 'Включить звук плеера';
+  return <div className={compact ? 'music-bar__vol' : 'player-volume'}>
+    <button className="volume-toggle" type="button" aria-label={label} title={label}
+      onClick={()=>change(percent ? 0 : previous)}>
+      <HubIcon name={percent ? 'sound' : 'silent'}/>
+    </button>
+    <input type="range" min="0" max="1" step="0.01" value={percent/100}
+      aria-label="Громкость плеера" aria-valuetext={percent+'%'} title={'Громкость · '+percent+'%'}
+      style={{'--progress':percent+'%'}} onChange={e=>change(Math.round(e.target.valueAsNumber*100))}/>
+    {!compact && <output aria-hidden="true">{percent}%</output>}
   </div>;
 }
 

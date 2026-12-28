@@ -9,22 +9,27 @@ const labels = { shared: 'Общее подключение', pool: 'Беспл�
 const api = window.chinazes?.tiktok;
 const failure = { phase: 'error', message: 'Не удалось прочитать настройки TikTok.' };
 
-function useRoute(open = false) {
+function useRoute(open = false, account = null) {
   const [state, set] = useState(null);
   useEffect(() => {
     let active = true;
     const key = crypto.randomUUID();
-    const unsubscribe = api.onState(set);
-    api.route(open ? 'open' : 'status', key).then(
-      (data) => { if (active) set(data); },
-      () => { if (active) set(failure); },
-    );
+    let unsubscribe, registered = false;
+    async function connect() {
+      if (account) await api.route('account',account);
+      if (!active) return;
+      unsubscribe = api.onState(set);
+      registered = open;
+      const data = await api.route(open ? 'open' : 'status', key);
+      if (active) set(data);
+    }
+    connect().catch(()=>{if(active)set(failure);});
     return () => {
       active = false;
-      unsubscribe();
-      if (open) api.route('close', key).catch(() => {});
+      unsubscribe?.();
+      if (registered) api.route('close', key).catch(() => {});
     };
-  }, [open]);
+  }, [open,account]);
   return state;
 }
 
@@ -46,7 +51,7 @@ export function TikTokShortcut({ settings }) {
 
 // Mount the guest only after the main process has installed the chosen route.
 export function TikTokView({ settings, ...props }) {
-  const state = useRoute(true);
+  const state = useRoute(true, props.service.account ? props.service.id : null);
   const [loadError, setLoadError] = useState('');
   const [revision, setRevision] = useState(0);
   const error = state?.phase === 'error' || !!loadError;

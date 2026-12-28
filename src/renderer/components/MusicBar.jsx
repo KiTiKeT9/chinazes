@@ -1,8 +1,9 @@
-import {TransportIcon, Artwork, Timeline, PlayModes, QueueView} from './PlayerTools.jsx';
+import {TransportIcon, Artwork, Timeline, PlayerVolume, PlayModes, QueueView} from './PlayerTools.jsx';
 import {controlTrack} from './playIntent.mjs';
 import {useHub} from '../hub.js';
 import {serviceOf} from '../panes.js';
 import {mediaViews} from '../guest-media.js';
+import MusicLibrary, {Glow, LibraryActions} from './MusicLibrary.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -25,8 +26,13 @@ export default function MusicBar({ activeServiceId }) {
   const [tick, setTick] = useState(0); // bump to re-render on state map changes
   const [activeId, setActiveId] = useState(null);
   const [queueOpen, showQueue] = useState(false);
-  const [vol, setVol] = useState(1);
   const [showList, setShowList] = useState(false);
+  const [library, openLibrary] = useState(null);
+  useEffect(()=>{
+    const show = () => {setShowList(false); openLibrary('history');};
+    window.addEventListener('chinazes:music-library', show);
+    return ()=>window.removeEventListener('chinazes:music-library', show);
+  },[]);
   const userPickedRef = useRef(false); // sticks the user's choice
   const activeServiceIdRef = useRef(activeServiceId);
   activeServiceIdRef.current = activeServiceId;
@@ -92,6 +98,7 @@ export default function MusicBar({ activeServiceId }) {
         const prev = sourcesRef.current.get(serviceId);
         sourcesRef.current.set(serviceId, {
           state,
+          item: ev.detail.item,
           serviceName,
           webview: sender || prev?.webview,
           updatedAt: Date.now(),
@@ -165,7 +172,7 @@ export default function MusicBar({ activeServiceId }) {
       if (command.action === 'select') {
         userPickedRef.current = true;
         setActiveId(command.id);
-      } else if (['prev','play','pause','next','seek','repeat','shuffle','queue','choose'].includes(command.action)) {
+      } else if (['prev','play','pause','next','seek','volume','repeat','shuffle','queue','choose'].includes(command.action)) {
         sendTo(src, command.action, command);
       }
     });
@@ -185,8 +192,8 @@ export default function MusicBar({ activeServiceId }) {
       sources: mediaViews().map(view => {
         const state = sourcesRef.current.get(view.id)?.state;
         if (!state) return view;
-        const {title, artist, currentTime, duration, paused, kind, trackSerial} = state;
-        return {...view, track:{title, artist, currentTime, duration, paused, kind, trackSerial,
+        const {title, artist, currentTime, duration, paused, kind, trackSerial, volume, restoreVolume} = state;
+        return {...view, track:{title, artist, currentTime, duration, paused, kind, trackSerial, volume, restoreVolume,
           artwork:state.artwork, repeat:state.repeat,
           queue:state.queue && {...state.queue,pages:{panel:state.queue.pages.panel}},
         }};
@@ -194,9 +201,6 @@ export default function MusicBar({ activeServiceId }) {
     });
   }, [sharing, revision, tick, activeId, mixer]);
   useEffect(()=>{showQueue(false);},[activeId, showList]);
-  useEffect(() => {
-    if (active?.state) setVol(active.state.volume);
-  }, [active?.id, active?.state?.volume]);
 
   // Close popup on outside click.
   useEffect(() => {
@@ -224,17 +228,18 @@ export default function MusicBar({ activeServiceId }) {
     try { src.webview.send('chinazes:media-cmd', { action, ...extra }); } catch {}
   }
 
-  if (!active || !active.state) return null;
-  const s = active.state;
+  const s = active?.state;
   const otherSources = sources.filter((x) => x.id !== activeId && x.state);
 
-  return (
-    <div className="music-bar-wrap">
+  return <>
+    {library && <MusicLibrary initial={library} active={active} send={send} close={()=>openLibrary(null)}/>}
+    {s && <div className="music-bar-wrap">
       <motion.div
         className="music-bar"
         initial={{ opacity: 0, y: -4 }}
         animate={{ opacity: 1, y: 0 }}
       >
+        <Glow url={s.artwork}/>
         <button
           className="music-bar__art-btn"
           onClick={() => setShowList((v) => !v)}
@@ -263,17 +268,7 @@ export default function MusicBar({ activeServiceId }) {
         ><TransportIcon name={s.paused?'play':'pause'}/></button>
         <button className="music-bar__btn" onClick={() => send('next')} title="Следующий"><TransportIcon name="next"/></button>
         <Timeline key={activeId+s.trackSerial} track={s} send={send} compact/>
-        {!s.sessionOnly && <div className="music-bar__vol">
-          <span style={{ opacity: 0.6 }}>🔊</span>
-          <input
-            aria-label="Громкость плеера" type="range" min={0} max={1} step={0.01} value={vol}
-            onChange={(e) => {
-              const v = parseFloat(e.target.value);
-              setVol(v);
-              send('volume', { value: v });
-            }}
-          />
-        </div>}
+        <PlayerVolume key={activeId+s.kind} track={s} send={send} compact/>
       </motion.div>
 
       <AnimatePresence>
@@ -286,6 +281,7 @@ export default function MusicBar({ activeServiceId }) {
           >
             <PlayModes track={s} send={send} open={queueOpen} toggle={()=>showQueue(!queueOpen)}/>
             {queueOpen && s.queue && <QueueView key={activeId} track={s} send={send} target="bar"/>}
+            <LibraryActions item={active.item} open={tab=>{setShowList(false);openLibrary(tab);}}/>
             <div className="music-bar-popup__title">Все источники</div>
             {sources.map((src) => {
               const st = src.state;
@@ -334,6 +330,6 @@ export default function MusicBar({ activeServiceId }) {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
-  );
+    </div>}
+  </>;
 }

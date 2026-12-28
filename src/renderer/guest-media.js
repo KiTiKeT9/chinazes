@@ -1,4 +1,7 @@
 import { attachAudio } from './audio.js';
+import {mixFor} from './hub.js';
+import {musicItem, listening} from './music.mjs';
+import {getLibrary, editMusic} from './music-store.js';
 // Only one tab in a pane owns its media controls. Do not let a late pause
 // or teardown from the previous tab remove the newly active source.
 const channels = new Map();
@@ -23,14 +26,22 @@ export function mediaViews(refresh = false) {
 
 export function bindMedia(view, service, slot = service.id) {
   const audio = attachAudio(view, service.id);
+  const listened = listening();
   let reported = null;
   let mode = 'off';
   function report(state) {
     if (!state && !reported) return;
     reported = state;
+    let item = null;
+    if (state) {
+      try { item = musicItem(service.id, service.name, state, view.getURL()); } catch {}
+    }
+    const mix = mixFor(service.id);
+    const playing = state && !state.paused && state.volume !== 0 && !mix.muted && mix.volume > 0;
+    if (listened(getLibrary().record ? item : null, playing, Date.now())) editMusic('listen', item);
     window.dispatchEvent(
       new CustomEvent('chinazes-media-state', {
-        detail: { serviceId: slot, serviceName: service.name, sender: view, state },
+        detail: { serviceId: slot, serviceName: service.name, sender: view, state, item },
       }),
     );
   }
@@ -51,7 +62,7 @@ export function bindMedia(view, service, slot = service.id) {
       return clear();
     // A hidden page may continue an existing track but must not claim the
     // transport for an autoplay preview or an unrelated paused element.
-    const vkMusic = service.id === 'vk' && state.kind === 'audio';
+    const vkMusic = (service.account || service.id) === 'vk' && state.kind === 'audio';
     if (!reported && (state.paused || (mode !== 'visible' && !vkMusic))) return;
     if (mode === 'background' && state.paused && !vkMusic) return clear();
     report(state);
@@ -79,7 +90,7 @@ export function bindMedia(view, service, slot = service.id) {
     setMode(next) {
       if (mode === next) return;
       mode = next;
-      const vkMusic = service.id === 'vk' && reported?.kind === 'audio';
+      const vkMusic = (service.account || service.id) === 'vk' && reported?.kind === 'audio';
       if (mode === 'off' || (mode === 'background' && reported?.paused && !vkMusic)) clear();
       refresh();
       changed();

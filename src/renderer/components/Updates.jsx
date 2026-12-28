@@ -103,8 +103,9 @@ export default function Updates() {
 
   const ready = info.event === 'downloaded';
   const downloading = ['available', 'progress'].includes(info.event);
-  const checking = info.event === 'checking';
+  const checking = ['checking','backup'].includes(info.event);
   const message = {
+    backup: 'Обновление загружено. Сохраняем копию данных на этом ПК…',
     checking: 'Проверяем обновления…',
     available: 'Начинаем загрузку ' + info.version,
     progress: 'Загружаем ' + info.version + ' · ' + Math.round(info.percent) + '%',
@@ -127,6 +128,7 @@ export default function Updates() {
       <small>Установлено</small>
       <h2>Chinazes {version}</h2>
       <p role="status">{error || message[info.event]}</p>
+      {ready && <small>{info.saved ? 'Автокопия сохранена в разделе «Копия».' : 'Установка без резервной копии.'}</small>}
       {downloading && <progress max="100" value={info.percent} aria-label="Загрузка обновления" />}
       <div className="cc-chips">
         <button className="cc-primary" disabled={busy || checking || downloading || !api}
@@ -134,6 +136,7 @@ export default function Updates() {
           {ready ? 'Перезапустить' : downloading ? 'Загрузка…' : checking ? 'Проверяем…' : info.event === 'error' ? 'Повторить' : 'Проверить обновления'}
         </button>
         {ready && !info.deferred && <button disabled={busy} onClick={() => act('defer')}>Позже</button>}
+        {info.reason==='backup' && <button disabled={busy} onClick={()=>act('skipCopy')}>Продолжить без копии</button>}
       </div>
     </div>
     <Recovery api={api} disabled={busy || checking || downloading}/>

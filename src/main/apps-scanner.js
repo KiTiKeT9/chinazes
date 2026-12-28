@@ -320,6 +320,8 @@ async function scanSteam() {
             id: 'steam:' + appid,
             name: displayName,
             steamAppId: String(appid),
+            installDir: typeof app.installdir==='string' && !/[\\/:]/.test(app.installdir) &&
+              !/^\.{1,2}$/.test(app.installdir) ? path.join(lib,'common',app.installdir) : '',
             path: '', // launched via steam:// URL
             source: 'steam',
             // Steam CDN library capsule — works without auth, served by Akamai/Cloudflare.

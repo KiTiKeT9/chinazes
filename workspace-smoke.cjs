@@ -14,14 +14,14 @@ if (process.argv.includes('--notes')) {
   ]);
 }
 app.setPath('userData', require('node:fs').mkdtempSync(path.join(app.getPath('temp'), 'workspace-test-')));
-app.commandLine.appendSwitch('host-resolver-rules', 'MAP m.vk.com 127.0.0.1');
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP m.vk.com 127.0.0.1' +
+  (process.argv.includes('--music') ? ', MAP discord.com 127.0.0.1, MAP www.youtube.com 127.0.0.1' : ''));
 if (!process.argv.includes('--tiktok')) app.commandLine.appendSwitch('no-proxy-server');
 app
   .whenReady()
   .then(async () => {
-    if (!process.argv.includes('--game-panel')) ipcMain.handle('game:configure', () => true);
-    if(process.argv.includes('--notes') || process.argv.includes('--game-panel')){
-      require(asset('src/main/center.js'))(()=>win);
+    if (!process.argv.includes('--game-panel') && !process.argv.includes('--gaming')) ipcMain.handle('game:configure', () => true);
+    if(process.argv.includes('--notes') || process.argv.includes('--game-panel') || process.argv.includes('--updater')){
       const notes=require(asset('src/main/notes.js'))
       notes.init()
       notes.register()
@@ -35,7 +35,7 @@ app
       res.end('<title>(7) ' + req.url + '</title><textarea></textarea><video></video>');
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    for (const id of ['vk', 'youtube', 'tiktok', 'lolka']) {
+    for (const id of ['vk', 'youtube', 'tiktok', 'lolka', ...(process.argv.includes('--music') ? ['discord'] : [])]) {
       const ses = session.fromPartition('persist:' + id);
       if (process.argv.includes('--tiktok')) await ses.setProxy({ mode: 'direct' });
       ses.setPermissionCheckHandler(() => false);
@@ -85,12 +85,18 @@ app
         preload: asset('src/main/preload.js'),
       },
     });
-    if(process.argv.includes('--center') || process.argv.includes('--live-wallpaper'))require(asset('src/main/center.js'))(()=>win);
+    if (process.env.CHINAZES_HUB_ONLY || ['--hub','--center','--resources','--live-wallpaper','--notes',
+      '--game-panel','--updater','--music','--mixer'].some(flag=>process.argv.includes(flag))) {
+      require(asset('src/main/center.js'))(()=>win);
+    }
     const ttRoute = require(asset('src/main/tiktok.js')).installTikTok(
       () => win, require(asset('src/main/adblock.js')).createFilter(), { servers: () => [], global: ses => ses.setProxy({ mode: 'direct' }) },
     );
     const chez = testContext && require(asset('src/main/chez-desktop.js')).installChez(() => win);
-    const run = (script) => win.webContents.executeJavaScript(script);
+    const run = script => win.webContents.executeJavaScript(script).catch(error=>{
+      if (process.argv.includes('--resources')) console.error('Failed fixture expression',script.slice(0,125));
+      throw error;
+    });
     const capture = async (name) => {
       if (!process.env.CHINAZES_CAPTURE) return;
       await win.webContents.capturePage();
@@ -136,6 +142,11 @@ app
     m.src=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));
     await m.play();
   })()`;
+    if (process.argv.includes('--gaming')) {
+      await require('./gaming-scenarios.cjs')({win, asset, run, check, query, base});
+      app.exit(0);
+      return;
+    }
     if (process.argv.includes('--game-panel')) {
       await require('./game-panel-scenarios.cjs')({win, asset, run, check, query, local, base, guest, vk, yt, play, open:click});
       app.exit(0);
@@ -217,11 +228,12 @@ app
           'chinazes:hidden-services': process.argv.includes('--twilight')?'["lolka","tiktok","steam","google","gmail","twitch","instagram","pinterest","x","yamusic","organizer","zapret"]':'[]',
           'chinazes:notif-sound': '0',
           'chinazes:last-url:vk': base + '/vk',
+          ...(process.argv.includes('--music') ? {'chinazes:last-url:discord':base.replace('m.vk.com','discord.com')+'/call'} : {}),
           'chinazes:last-url:vk:copy': base + '/copy',
           'chinazes:last-url:tiktok': base + '/tiktok',
           'chinazes:last-url:lolka': local + '/lolka',
           'chinazes:tabs:youtube': JSON.stringify({
-            tabs: [{ url: local + '/yt' }, { url: local + '/yt2' }],
+            tabs: [{ url: process.argv.includes('--music') ? base.replace('m.vk.com','www.youtube.com')+'/watch?v=video123456&list=private' : local + '/yt' }, { url: local + '/yt2' }],
             activeIndex: 0,
           }),
         }) +
@@ -251,18 +263,24 @@ app
       app.exit(0);
       return;
     }
+    if (process.argv.includes('--music')) {
+      await wait(3400);
+      await require('./music-scenarios.cjs')({win, run, click, guest, check, capture, query, vk, yt, play, asset});
+      app.exit(0);
+      return;
+    }
     if (process.argv.includes('--mixer')) {
       await wait(3400);
       await click('[aria-label="VK"]');
       await check(query(vk) + '.isLoading()', false);
-      await require('./mixer-scenarios.cjs')({ run, click, guest, check, query, vk });
+      await require('./mixer-scenarios.cjs')({ run, click, guest, check, query, vk, play });
       app.exit(0);
       return;
     }
     if(process.env.CHINAZES_HUB_ONLY || process.argv.includes('--hub')){
       require(asset('src/main/panels.js'))(()=>win,false);
       await wait(3400);
-      await require('./hub-scenarios.cjs')({win,run,click,guest,check,capture,query,ids,vk,tt,yt,base,local,badge,track});
+      await require('./hub-scenarios.cjs')({win,asset,run,click,guest,check,capture,query,ids,vk,tt,yt,base,local,badge,track});
       app.exit(0);
       return;
     }
@@ -462,4 +480,4 @@ app
     console.error(error);
     app.exit(1);
   });
-setTimeout(() => app.exit(2), process.argv.includes('--live-wallpaper') || process.argv.includes('--personal') || process.argv.includes('--center') || process.argv.includes('--notes') ? 95000 : 50000);
+setTimeout(() => app.exit(2), process.argv.includes('--long-replay') || process.argv.includes('--live-wallpaper') || process.argv.includes('--personal') || process.argv.includes('--center') || process.argv.includes('--notes') ? 95000 : 50000);

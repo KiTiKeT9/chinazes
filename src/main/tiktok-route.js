@@ -48,6 +48,7 @@ class TikTokRoute {
     this.file = path.join(userDataDir, 'tiktok-route.json');
     this.tail = Promise.resolve();
     this.clients = new Set();
+    this.sessions = new Set([session]);
     this.profile = { mode: 'shared' };
     if (fs.existsSync(this.file)) {
       try {
@@ -79,17 +80,32 @@ class TikTokRoute {
     this.tail = result.catch(() => {});
     return result;
   }
+  forSessions(action) {
+    return Promise.all([...this.sessions].map(action));
+  }
+  // Additional logins share the selected route, never the default site's cookies.
+  addAccount(ses) {
+    return this.queue(async()=>{
+      if (this.sessions.has(ses)) return;
+      if (this.shared) await this.global(ses);
+      else if (this.allowed) {
+        await ses.setProxy(localProxy(this.currentRules));
+        await ses.closeAllConnections();
+      }
+      this.sessions.add(ses);
+    });
+  }
   applyGlobal() {
     if (!this.shared) return Promise.resolve();
     return this.queue(async () => {
-      if (this.shared) await this.global(this.session);
+      if (this.shared) await this.forSessions(s=>this.global(s));
     });
   }
   refreshProfiles() {
     if (this.profile.mode !== 'saved' || this.profiles().some(p => p.id === this.profile.id)) return;
     this.cancel();
     this.change('error', 'Сохранённый профиль недоступен. Выбери другой источник.');
-    this.queue(() => this.session.closeAllConnections()).catch(() => {});
+    this.queue(() => this.forSessions(s=>s.closeAllConnections())).catch(() => {});
   }
   cancel() {
     clearTimeout(this.idle);
@@ -107,7 +123,7 @@ class TikTokRoute {
       this.idle = setTimeout(() => {
         this.cancel();
         this.change('idle');
-        this.queue(() => this.session.closeAllConnections()).catch(() => {});
+        this.queue(() => this.forSessions(s=>s.closeAllConnections())).catch(() => {});
       }, 45000);
       this.idle.unref();
     }
@@ -151,9 +167,9 @@ class TikTokRoute {
     this.change('connecting', 'Проверяю подключение…');
     this.queue(async () => {
       signal.throwIfAborted();
-      await this.session.closeAllConnections();
+      await this.forSessions(s=>s.closeAllConnections());
       if (profile.mode === 'shared') {
-        await this.global(this.session);
+        await this.forSessions(s=>this.global(s));
         if (!signal.aborted) this.change('ready');
         return;
       }
@@ -173,16 +189,17 @@ class TikTokRoute {
           }
           await this.check(this.probe, rules, signal);
           signal.throwIfAborted();
-          await this.session.setProxy(localProxy(rules));
-          await this.session.closeAllConnections();
+          await this.forSessions(s=>s.setProxy(localProxy(rules)));
+          await this.forSessions(s=>s.closeAllConnections());
           signal.throwIfAborted();
           if (engine && !engine.alive()) throw Error('stopped');
           this.host = link ? parseShareLink(link).meta.address : '127.0.0.1:' + profile.port;
+          this.currentRules = rules;
           this.change('ready');
           engine?.ended.then(() => {
             if (!signal.aborted) {
               this.change('error', 'Xray остановился. Подключись повторно.');
-              this.session.closeAllConnections().catch(() => {});
+              this.forSessions(s=>s.closeAllConnections()).catch(() => {});
             }
           });
           return;

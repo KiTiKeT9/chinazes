@@ -5,7 +5,8 @@ import {BrandIcon} from './components/Icons.jsx';
 import {serviceOf} from './panes.js';
 import avatar from './chinazes.png';
 import './game.css';
-import {TransportIcon, Artwork, PlayModes, QueueView, Timeline} from './components/PlayerTools.jsx';
+import {Hud,GameDesk} from './components/GameDesk.jsx';
+import {TransportIcon, Artwork, PlayModes, QueueView, Timeline, PlayerVolume} from './components/PlayerTools.jsx';
 
 const api = window.game;
 const key = 'chinazes:overlay-draft';
@@ -46,12 +47,13 @@ function Player({windows, visible}) {
   const send = (action, extra) => command(action,source,extra);
   function command(action, item = source, extra) {
     if (action === 'prev' || action === 'next') setSkip({key:trackKey});
-    else if (action !== 'queue') setSkip(null);
+    else if (action !== 'queue' && action !== 'volume') setSkip(null);
     if (item?.track) api.command({...extra,action, owner:item.owner, id:item.id}).then(ok => {
       if (!ok) api.command('sync');
     });
   }
-  const status = s => !s.track ? 'Нет трека' : s.track.paused ? 'Пауза' : s.muted ? 'Без звука' : 'Играет';
+  const status = s => !s.track ? 'Нет трека' : s.track.paused ? 'Пауза' : s.muted ? 'Без звука в микшере' :
+    s.track.volume === 0 ? 'Без звука' : 'Играет';
   if (!visible) return null;
   return <section className="player">
     <div className="source-list">
@@ -91,6 +93,7 @@ function Player({windows, visible}) {
         </button>
         <button aria-label="Следующий" onClick={()=>command('next')}><TransportIcon name="next"/></button>
       </div>}
+      {track && <PlayerVolume key={source.key+track.kind} track={track} send={send}/>}
       {track && <PlayModes track={track} send={send} open={expanded} toggle={()=>showQueue(expanded?'':source.key)}/>}
     </div>
   </section>;
@@ -137,6 +140,7 @@ function GamePanel() {
       <button aria-pressed={page === 'music'} onClick={()=>change('music')}>Музыка</button>
       {features.notes && <button aria-pressed={page === 'notes'} onClick={()=>change('notes')}>Заметки</button>}
       <button aria-pressed={page === 'web'} onClick={()=>change('web')}>Браузер</button>
+      <button aria-pressed={page === 'game'} onClick={()=>change('game')}>Игра</button>
       {features.ai && <button onClick={()=>api.command('chez')}><img src={avatar} alt=""/>Чез</button>}
     </nav>
     <Player windows={players} visible={page === 'music'} />
@@ -149,7 +153,8 @@ function GamePanel() {
       {saved.length ? saved.map(n=><p key={n.id}>{n.text}</p>) : <small>Здесь появятся текстовые заметки.</small>}
     </section>}
     {page === 'web' && <BrowserPane visible game />}
+    {page === 'game' && <GameDesk notes={features.notes}/>}
     <footer>Esc · Вернуться к игре</footer>
   </main>;
 }
-createRoot(document.getElementById('root')).render(<GamePanel/>);
+createRoot(document.getElementById('root')).render(location.hash==='#hud'?<Hud/>:<GamePanel/>);
