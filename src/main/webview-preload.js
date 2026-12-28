@@ -774,6 +774,84 @@ console.warn = function (...args) {
     return null;
   }
   let sessionPlaying = false;
+  // Runs in the VK page. Only return display fields for the requested page.
+  // Keep the native queue, playback URLs and VK identifiers inside the guest.
+  function readVkQueue(cmd) {
+    const player = window.playerAdapter?.player || window.audio || window.getAudioPlayer?.();
+    const queue = player?.getPlaylistQueue?.();
+    if (!Array.isArray(queue?.list) || !queue.list.length || player.isAdsPlaying?.()) return null;
+    const label = value => {
+      if (typeof value !== 'string') return '';
+      return value.slice(0,200).replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+    };
+    const idOf = row => queue.getAudioIds(row)?.join('_');
+    const current = player.getCurrentId?.();
+    const canChoose = typeof player.play === 'function' && typeof queue.getAudioIds === 'function';
+    let index = player.getCurrentAudioIndex?.();
+    if ((!Number.isInteger(index) || index < 0) && canChoose && current)
+      index = queue.list.findIndex(row => Array.isArray(row) && idOf(row) === current);
+    if (cmd.action === 'choose' && canChoose) {
+      const row = queue.list[cmd.index];
+      // The playlist may have changed between opening the list and clicking.
+      if (Array.isArray(row) && cmd.title === label(row[3]) && cmd.artist === label(row[4])) {
+        const id = idOf(row);
+        if (id && id !== current) player.play(id);
+      }
+    }
+    if (cmd.action === 'shuffle') player.shuffle?.();
+    if (cmd.action === 'repeat') player.repeat?.();
+    const rows = player.getPlaylistQueue()?.list || [];
+    const cover = rows[index]?.[14];
+    const info = {
+      count: rows.length, canChoose, shuffled: typeof player.shuffle === 'function' ? !!(player.shuffled || queue.shuffled) : null,
+      repeat: typeof player.repeat === 'function' ? Number(player.canRepeat) || 0 : null,
+      cover: typeof cover === 'string' ? cover.split(',').pop().trim().slice(0,2048) : '',
+    };
+    if (cmd.action === 'queue') {
+      const size = 6, search = cmd.query.toLowerCase().trim();
+      const matches = [];
+      let position = -1;
+      for (let i=0; i<rows.length; i++) {
+        const row = rows[i];
+        if (!Array.isArray(row) || !label(row[3])) continue;
+        if (search && !(label(row[3]) + ' ' + label(row[4])).toLowerCase().includes(search)) continue;
+        if (index === i) position = matches.length;
+        matches.push(i);
+      }
+      const page = Math.max(0, Math.min(Math.ceil(matches.length/size)-1,
+        cmd.page < 0 ? Math.floor(position/size) : cmd.page));
+      info.page = {query:cmd.query, page, pages:Math.ceil(matches.length/size), count:matches.length,
+        rows:matches.slice(page*size,(page+1)*size).map(i => ({
+          index:i, title:label(rows[i][3]), artist:label(rows[i][4]),
+          duration:Number(rows[i][5]) || 0, current:i===index,
+        })),
+      };
+    }
+    return info;
+  }
+  let queueInfo = null, queueKey = '', checkedAt = 0, generation = 0;
+  let pages = {};
+  async function vkCommand(input) {
+    const cmd = {
+      action:input.action, index:Number.isSafeInteger(input.index) ? input.index : -1,
+      title:String(input.title || '').slice(0,200), artist:String(input.artist || '').slice(0,200),
+      query:String(input.query || '').slice(0,80), page:Number.isSafeInteger(input.page) ? input.page : -1,
+    };
+    const target = input.target === 'panel' ? 'panel' : 'bar';
+    const version = generation;
+    checkedAt = Date.now();
+    let result;
+    try {
+      result = await webFrame.executeJavaScript('(' + readVkQueue.toString() + ')(' + JSON.stringify(cmd) + ')');
+    } catch {}
+    if (generation !== version) return;
+    if (result?.page) {
+      pages[target] = {...result.page, expires:Date.now()+15000};
+      delete result.page;
+    }
+    queueInfo = result || null;
+    if (cmd.action !== 'info' || queueInfo) scheduleMediaPoll();
+  }
   function snapshot(items) {
     const m = pickMedia(items);
     if (m && (recent !== m || m.currentSrc !== source)) trackSerial++;
@@ -786,16 +864,33 @@ console.warn = function (...args) {
       !items.some(el => el.readyState >= 2 && (!el.paused || el.ended || el.srcObject)) &&
       (playback === 'playing' || (sessionPlaying && playback === 'paused' && (!pausedAt || Date.now()-pausedAt < 300000)));
     sessionPlaying = !!sessionOnly;
-    if (!m && !sessionOnly) { source=''; pausedAt=0; return null; }
+    if (!m && !sessionOnly) {
+      if (queueKey) { queueKey=''; queueInfo=null; pages={}; generation++; }
+      source=''; pausedAt=0; return null;
+    }
     source = m?.currentSrc || '';
     const paused = m ? m.paused : playback === 'paused';
     pausedAt = paused ? pausedAt || Date.now() : 0;
     const live = !Number.isFinite(m?.duration);
+    const nativeAudio = vkHost && (m?.tagName === 'AUDIO' || sessionOnly);
+    const identity = nativeAudio ? JSON.stringify([trackSerial, ms?.title, ms?.artist]) : '';
+    if (identity !== queueKey) {
+      queueKey = identity;
+      queueInfo = null;
+      checkedAt = 0;
+      pages = {};
+      generation++;
+    }
+    if (identity && Date.now()-checkedAt >= 5000) vkCommand({action:'info'});
+    for (const key of Object.keys(pages)) if (Date.now() > pages[key].expires) delete pages[key];
+    const artwork = ms?.artwork?.at(-1)?.src || queueInfo?.cover || '';
     const label = selector => vkHost && m?.tagName === 'AUDIO' && document.querySelector(selector)?.textContent?.trim().slice(0,200);
     return {
       title: ms?.title || label('.audio_page_player_title_song, .top_audio_player_title_song, .audio_row.audio_row__playing .audio_row__title_inner') || document.title,
       artist: ms?.artist || label('.audio_page_player_title_performer, .top_audio_player_title_performer, .audio_row.audio_row__playing .audio_row__performers') || '',
-      artwork: ms?.artwork?.length ? ms.artwork[ms.artwork.length - 1].src : '',
+      artwork: /^https:\/\//i.test(artwork) && artwork.length<=4096 || /^data:image\/(png|jpeg|webp);base64,/i.test(artwork) && artwork.length<=65536 ? artwork : '',
+      queue: queueInfo && {count:queueInfo.count, canChoose:queueInfo.canChoose, shuffled:queueInfo.shuffled, pages},
+      repeat: queueInfo?.repeat ?? (m && !live ? (m.loop ? 2 : 0) : null),
       paused, currentTime: Math.floor(m?.currentTime || 0), live, sessionOnly: !!sessionOnly,
       kind: m?.tagName === 'VIDEO' ? 'video' : 'audio', trackSerial,
       duration:live ? 0 : m.duration, volume:levels.get(m)?.base ?? m?.volume ?? 1, muted:!!m?.muted,
@@ -832,7 +927,17 @@ console.warn = function (...args) {
   ipcRenderer.on('chinazes:media-cmd', (_e, cmd) => {
     try {
       const m = pickMedia();
-      if(cmd?.action==='play' || cmd?.action==='toggle')allowedUntil=Date.now()+1500;
+      if(['play','toggle','choose'].includes(cmd?.action))allowedUntil=Date.now()+1500;
+      if (['queue','choose','shuffle','repeat'].includes(cmd?.action)) {
+        if (vkHost && queueInfo && (m?.tagName === 'AUDIO' || sessionPlaying) &&
+            (cmd.action !== 'repeat' || queueInfo.repeat != null)) {
+          vkCommand(cmd);
+        } else if (cmd.action === 'repeat' && m && Number.isFinite(m.duration)) {
+          m.loop = !m.loop;
+          scheduleMediaPoll();
+        }
+        return;
+      }
       if (vkHost && (m?.tagName === 'AUDIO' || sessionPlaying)) {
         const action = {next:'nexttrack',prev:'previoustrack',play:'play',pause:'pause'}[cmd?.action];
         if (action && !document.dispatchEvent(new CustomEvent('chinazes:vk-transport', {detail:action,cancelable:true}))) {

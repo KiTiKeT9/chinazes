@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { getHub, read, updateHub } from '../hub.js';
+import { gameApps } from '../game-profile.mjs';
+import { getBaseHub, read, updateHub } from '../hub.js';
 import { serviceOf, paneSlots } from '../panes.js';
 import HubPopover, { HubIcon } from './HubPopover.jsx';
 
@@ -43,7 +44,7 @@ export function useWorkspaces({ panes, dispatch, services, ratio, axis, applyLay
       ),
     );
     const mixer = Object.fromEntries(
-      entries.map(({ id }) => [id, getHub().mixer[id] || { volume: 100, muted: false }]),
+      entries.map(({ id }) => [id, getBaseHub().mixer[id] || { volume: 100, muted: false }]),
     );
     return write([
       ...items,
@@ -58,11 +59,21 @@ export function useWorkspaces({ panes, dispatch, services, ratio, axis, applyLay
       },
     ]);
   }
-  function load(item) {
+  function openApps(ids) {
+    const apps = gameApps(ids, services, detached.current);
+    if (!apps.length) return;
+    const available = [...paneSlots(panes), ...panes.mounted];
+    const slots = apps.map(id => available.find(slot => serviceOf(slot) === id) || id);
+    setFocus(null);
+    dispatch({type:'workspace', slots});
+    localStorage.removeItem('chinazes:space-current');
+    window.dispatchEvent(new Event('chinazes:space'));
+  }
+  function load(item, {game = false} = {}) {
     if (item.entries.some((e) => !services.some((s) => s.id === e.id))) return false;
     const separate = item.entries.find((e) => detached.current.has(e.id));
     if (separate) {
-      window.chinazes.panels.focus(detached.current.get(separate.id));
+      if (!game) window.chinazes.panels.focus(detached.current.get(separate.id));
       return false;
     }
     setFocus(null);
@@ -90,7 +101,7 @@ export function useWorkspaces({ panes, dispatch, services, ratio, axis, applyLay
       return target;
     });
     applyLayout(item.axis, item.ratio, item.cross || 0.5);
-    updateHub({ mixer: { ...getHub().mixer, ...item.mixer } });
+    if (!game) updateHub({ mixer: { ...getBaseHub().mixer, ...item.mixer } });
     dispatch({ type: 'workspace', slots });
     localStorage.setItem('chinazes:space-current', item.id);
     window.dispatchEvent(new Event('chinazes:space'));
@@ -109,6 +120,7 @@ export function useWorkspaces({ panes, dispatch, services, ratio, axis, applyLay
   return {
     items,
     load,
+    openApps,
     remove,
     save,
     services,

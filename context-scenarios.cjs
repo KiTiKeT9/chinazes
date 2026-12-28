@@ -52,6 +52,13 @@ module.exports = async function ({ win, run, click, guest, check, capture, query
   await ready();
   if(process.argv.includes('--work'))return require('./work-scenarios.cjs')({run,click,check,capture,q,fill,send,ready,exists,asset,local});
   if(process.argv.includes('--studio'))return require('./studio-smoke.cjs')({run,click,check,capture,q,fill,send,requests,prefs,ready,exists,chez});
+  await send('Чез, следующий трек');
+  await check('document.body.innerText.includes("пока нет активного плеера")',true);
+  ipcMain.handle('apps:playing',()=>['Lumina']);
+  await send('Во что я играю?');
+  await check('document.body.innerText.includes("запущена игра «Lumina»")',true);
+  assert.equal(requests.length,0);
+  console.log('PASS local music and game requests with no AI calls');
   await send('Запомни, что секретный факт');
   await ready();
   await capture('ctx-chat');
@@ -94,7 +101,7 @@ module.exports = async function ({ win, run, click, guest, check, capture, query
   await click('.ctx-send');
   await ready();
   assert.match(requests[2].messages[1].content.at(-1).image_url.url, /^data:image\/png/);
-  await check('document.querySelectorAll(".ai-msg img").length', 0);
+  await check('document.querySelectorAll(".ai-msg__bubble img").length', 0);
   console.log('PASS selection and screenshot from active webview');
   const command =
     'Открой YouTube слева, ВК справа, громкость ВК 35%, не беспокоить на 2 секунды и создай заметку: тест, открой Spotify';
@@ -126,6 +133,14 @@ module.exports = async function ({ win, run, click, guest, check, capture, query
   await click('.as-alarm button');
   assert.equal(requests.length, 3);
   console.log('PASS approval, cancellation, split without reload, volume, note, DND and timer expiry');
+  await send('Подскажи по игре, где найти ключ?');
+  await ready();
+  assert.equal(requests.length,4);
+  const contextual=JSON.stringify(requests.at(-1).messages.at(-1));
+  assert.match(contextual,/Lumina/);
+  assert.match(contextual,/без спойлеров/);
+  assert.doesNotMatch(contextual,/data:image|image_url|screenshots/);
+  console.log('PASS contextual game hint contains the title and no screen capture');
   let companion;
   app.once('browser-window-created', (_, w) => {
     companion = w;

@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
+import {applyProfile} from './game-profile.mjs';
+
 const key = 'chinazes:hub-v1';
 export function read(key, fallback) {
   try {
@@ -25,7 +27,14 @@ export function subscribe(fn) {
   subscribers.add(fn);
   return () => subscribers.delete(fn);
 }
-export const getHub = () => prefs;
+let profile = null;
+let effective = prefs;
+function refresh() {
+  effective = applyProfile(prefs, profile);
+  subscribers.forEach(fn => fn());
+}
+export const getBaseHub = () => prefs;
+export const getHub = () => effective;
 export const useHub = () => useSyncExternalStore(subscribe, getHub);
 export function updateHub(changes) {
   const next = { ...prefs, ...changes };
@@ -35,10 +44,16 @@ export function updateHub(changes) {
     return false;
   }
   prefs = next;
-  subscribers.forEach((fn) => fn());
+  refresh();
   return true;
 }
 export function updateService(group, id, value) {
+  if (group === 'mixer' && profile?.temporary) {
+    const edit = {session:profile.session, id, value};
+    if (primaryWindow) editLevel(edit);
+    else powerChannel?.postMessage({edit});
+    return true;
+  }
   return updateHub({ [group]: { ...prefs[group], [id]: value } });
 }
 export const profiles = [
@@ -57,25 +72,39 @@ export function lowPower() {
   const mode = powerMode();
   return mode === 'game' || mode === 'eco';
 }
-// Only the primary renderer owns game sessions. Share their active flag with
-// existing and newly opened detached panels and the desktop companion.
+// Only the primary renderer owns game sessions. Overrides never enter the
+// persistent hub, even when a detached panel changes the mixer mid-game.
+let powerChannel, primaryWindow = false;
+function publishProfile() {
+  powerChannel?.postMessage({profile});
+  refresh();
+}
+export function setGameProfile(next) {
+  profile = next;
+  window.chinazesGame = !!profile;
+  publishProfile();
+}
+function editLevel({session, id, value}) {
+  if (!profile?.temporary || profile.session !== session || typeof id !== 'string' ||
+      !Number.isFinite(value?.volume) || value.volume < 0 || value.volume > 100) return;
+  profile.edits[id] = {volume:value.volume, muted:!!value.muted};
+  publishProfile();
+}
 export function syncGamePower(primary) {
-  const channel = new BroadcastChannel('chinazes:game-power');
+  const channel = powerChannel = new BroadcastChannel('chinazes:game-power');
+  primaryWindow = primary;
   if (primary) {
-    const announce = () => {
-      channel.postMessage(!!window.chinazesGame);
-      prefs = {...prefs};
-      subscribers.forEach(fn => fn());
+    channel.onmessage = e => {
+      if (e.data === 'query') channel.postMessage({profile});
+      else if (e.data?.edit) editLevel(e.data.edit);
     };
-    channel.onmessage = e => { if (e.data === 'query') announce(); };
-    window.addEventListener('cc-power', announce);
-    announce();
+    publishProfile();
   } else {
     channel.onmessage = e => {
-      if (typeof e.data !== 'boolean') return;
-      window.chinazesGame = e.data;
-      prefs = {...prefs};
-      subscribers.forEach(fn => fn());
+      if (!Object.hasOwn(e.data || {}, 'profile')) return;
+      profile = e.data.profile;
+      window.chinazesGame = !!profile;
+      refresh();
     };
     channel.postMessage('query');
   }
@@ -93,8 +122,8 @@ export function keepAudio(id) {
 window.addEventListener('storage', (event) => {
   if (event.key === key) {
     prefs = { ...prefs, ...read(key, {}) };
-    subscribers.forEach((fn) => fn());
+    refresh();
   }
 });
-export const mixFor = (id) => prefs.mixer[id] || { volume: 100, muted: false };
+export const mixFor = (id) => effective.mixer[id] || { volume: 100, muted: false };
 export const alertsFor = (id) => prefs.alerts[id] || 'all';

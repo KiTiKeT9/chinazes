@@ -31,6 +31,7 @@ function init({ window, logger = console }) {
     const reason = /ENOSPC|not enough space/i.test(message) ? 'space'
       : /sha512|signature|checksum/i.test(message) ? 'integrity'
       : /net::|ENOTFOUND|ECONN|ETIMEDOUT|network/i.test(message) ? 'network' : 'unknown';
+    window.diagnostics?.add('update',reason);
     publish({ event: 'error', reason });
   }
   autoUpdater.on('update-available', info => {
@@ -69,6 +70,7 @@ function init({ window, logger = console }) {
   // Electron's check result holds a Promise and cannot go through IPC.
   // Keep one check + download in flight, including manual retries.
   function check(manual) {
+    if (rollback.busy) return false;
     if (running) return running;
     if (state.event === 'downloaded' || (!manual && !autoUpdater.autoDownload)) return state;
     running = (async () => {
@@ -87,21 +89,21 @@ function init({ window, logger = console }) {
   }
   function handle(channel, fn) {
     ipcMain.handle('updater:' + channel, (event, ...args) => {
-      if (window.isDestroyed() || event.sender !== window.webContents) throw new Error('Invalid updater window');
+      if (window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid updater window');
       return fn(...args);
     });
   }
   handle('check', () => check(true));
   handle('state', () => state);
   handle('defer', () => {
-    if (state.event !== 'downloaded' || installing) return false;
+    if (state.event !== 'downloaded' || installing || rollback.busy) return false;
     // One session only. Leave the user's automatic update preference intact.
     autoUpdater.autoInstallOnAppQuit = false;
     publish({ ...state, onQuit: false, deferred: true });
     return true;
   });
   handle('install', () => {
-    if (state.event !== 'downloaded' || installing) return false;
+    if (state.event !== 'downloaded' || installing || rollback.busy) return false;
     installing = true;
     try {
       // The toast has already collected consent. Skip the setup wizard and reopen.
@@ -110,14 +112,21 @@ function init({ window, logger = console }) {
     return installing;
   });
   handle('get-auto-update', enabled);
-  handle('set-auto-update', value => {
+  function setAuto(value) {
     const autoUpdate = !!value;
     fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
     fs.writeFileSync(settingsPath, JSON.stringify({ ...settings(), autoUpdate }, null, 2));
     autoUpdater.autoDownload = autoUpdater.autoInstallOnAppQuit = autoUpdate;
     if (state.event === 'downloaded') publish({ ...state, onQuit: autoUpdate, deferred: false });
     return autoUpdate;
-  });
+  }
+  const rollback = require('./rollback').createRollback(window,autoUpdater,setAuto,enabled);
+  handle('set-auto-update', value => rollback.busy ? enabled() : setAuto(value));
+  handle('rollback-target',()=>rollback.target || null);
+  const recover = ()=>installing || running || ['progress','checking','available'].includes(state.event)
+    ? {error:'Дождись завершения текущего обновления.'} : rollback.launch();
+  handle('rollback',recover);
+  if (rollback.target) window.recoverInstall = recover;
   if (app.isPackaged && process.env.NODE_ENV !== 'development' && autoUpdater.autoDownload) {
     const timer = setTimeout(() => check(false), 3000);
     window.once('closed', () => clearTimeout(timer));

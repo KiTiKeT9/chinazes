@@ -5,12 +5,13 @@ import HubPopover, { HubIcon } from './HubPopover.jsx';
 
 export default function AudioMixer({ services }) {
   const { playing, calls } = useAudio();
-  const { ducking, blockPreviews, tiktokAutoplay, priority } = useHub();
+  const { gameMix, ducking, blockPreviews, tiktokAutoplay, priority } = useHub();
   const list = services.filter((s) => !s.virtual);
   return (
     <HubPopover title="Микшер" icon="audio" indicator={!!playing.length}>
       {() => (
         <>
+          {gameMix && <small className="hub-help">Игра · {gameMix}. Уровни громкости действуют до конца сеанса.</small>}
           <div className="mix-list">
             {list.map((s) => {
               const { id, name } = s,

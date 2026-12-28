@@ -1,0 +1,22 @@
+.ambient-light {
+  position:absolute; inset:0; pointer-events:none; z-index:-1;
+  background:radial-gradient(ellipse 42% 100% at 0% 40%,var(--left-light,var(--iris)),transparent),
+    radial-gradient(ellipse 42% 100% at 100% 65%,var(--right-light,var(--iris)),transparent);
+  mix-blend-mode:screen; filter:saturate(1.35);
+}
+.theme-editor { display:grid; gap:14px; padding:16px; border:1px solid #ffffff20; border-radius:18px; background:#fff1 }
+.te-layout { display:grid; grid-template-columns:1.32fr 1fr; gap:18px }
+.te-stage { isolation:isolate; display:grid; grid-template-rows:1fr auto; background:#19192f; position:relative; overflow:hidden; border-radius:16px; min-height:180px; padding:20px; gap:16px }
+.te-image,.te-stage::before { position:absolute; z-index:-2; inset:-10%; background:center/cover }
+.te-stage::before { content:''; z-index:-1; background:radial-gradient(ellipse at left,var(--sample),transparent 60%); opacity:var(--sample-light) }
+.te-windows { display:grid; grid-template-columns:1fr 1fr; gap:8px; align-self:center; font-size:12px }
+.te-windows section,.te-dock { border:1px solid #ffffff45; border-radius:var(--sample-radius); background:color-mix(in srgb,#121424 var(--sample-opacity),transparent); padding:12px; box-shadow:0 10px 24px #11092324; backdrop-filter:blur(8px) }
+.te-windows i { display:block; height:8px; background:#fff2; margin-top:10px; border-radius:5px }
+.te-windows i:last-child { background:var(--sample); width:65% }
+.te-windows span { display:block; font-size:30px; text-align:center; color:var(--sample) }
+.te-dock { justify-self:center; color:var(--sample); font-size:17px }
+.te-controls { display:grid; gap:8px; font-size:13px }
+.te-controls output { float:right; color:var(--cc) }
+.cc-form .te-controls input:where([type=range],[type=color]):not([type=checkbox]) { padding:0; margin:4px 0 0; border:0; background:none; cursor:pointer; accent-color:var(--cc) }
+.cc-form .te-controls input[type=color]:not([type=checkbox]) { width:52px; height:30px }
+@media (max-width:1060px) { .te-layout { grid-template-columns:1fr } }

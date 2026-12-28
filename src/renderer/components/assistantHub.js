@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useAudio } from '../audio.js';
 import { stepSkills, parseRecipe } from './studioPolicy.mjs';
-import { getHub, updateHub } from '../hub.js';
+import {running, formatTime} from './gameSessions.js';
+import { getHub, updateHub, updateService } from '../hub.js';
 import { serviceOf, paneSlots } from '../panes.js';
 import { layoutFor, planActions } from './assistantActions.mjs';
 
@@ -112,6 +113,10 @@ async function apply(steps, state) {
     }
     if (s.kind === 'timer') patch.timerAt = s.ms ? Date.now() + s.ms : 0;
   }
+  if (patch.mixer && getHub().gameMix) {
+    for (const s of steps) if (s.kind==='mix') updateService('mixer',s.id,patch.mixer[s.id]);
+    delete patch.mixer;
+  }
   if (Object.keys(patch).length && !updateHub(patch)) throw Error('Не удалось сохранить настройки.');
   if (steps.some((s) => ['open', 'layout', 'swap'].includes(s.kind))) {
     setFocus(null);
@@ -155,8 +160,21 @@ export function useAssistantHub(state) {
   const current = useRef(state);
   current.current = state;
   const pending = useRef(new Map());
-  async function request({ type, items, mode, text, launch, token }, client = 'main') {
+  async function request({ type, intent, items, mode, text, launch, token }, client = 'main') {
     const state = current.current;
+    if (type === 'music') {
+      const detail={intent,answer:'В главном окне пока нет активного плеера.'};
+      window.dispatchEvent(new CustomEvent('chinazes:music-command',{detail}));
+      return detail.answer;
+    }
+    if (type === 'game') {
+      const live=running();
+      if (live) return {name:live.name, status:'Идёт сеанс «'+live.name+'». Время в игре — '+formatTime(Date.now()-live.start)+'.'};
+      const names=await window.chinazes.apps?.playing?.().catch(()=>[]) || [];
+      if (names.length===1) return {name:names[0],status:'Steam сообщает, что запущена игра «'+names[0]+'».'};
+      return {status:names.length ? 'Запущено несколько игр. Уточни название. '+names.join(', ') :
+        'Активный сеанс не найден. Запусти игру с профилем из библиотеки Chinazes или укажи название в вопросе.'};
+    }
     if (type === 'list') return visible(state).map(({ id, label, host }) => ({ id, label, host }));
     if (type === 'capture') {
       if (!Array.isArray(items) || !items.length || items.length > 2) throw Error('Выбери вкладку.');

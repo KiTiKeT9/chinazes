@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { DesktopWallpaper } from './DesktopWallpaper.jsx';
 import { read } from '../hub';
 import { scenes } from './Appearance';
+import {ThemeEditor} from './Ambience.jsx';
 import PanelStyles from './PanelStyles';
 const colors = ['#ccbaff', '#8ee8da', '#ffacb3', '#ffd39d', '#a7caff', '#e4eca2'];
 const recipes = [
@@ -74,7 +75,7 @@ export function usePalette(appearance) {
     prefs,
     update,
     storageError,
-    color: prefs.auto ? auto : colors[prefs.color],
+    color: prefs.auto ? auto : /^#[a-f0-9]{6}$/i.test(prefs.accent) ? prefs.accent : colors[prefs.color],
     motion: prefs.motion ?? true,
     effect: Object.hasOwn(effects, prefs.effect) ? prefs.effect : 'snow',
   };
@@ -86,7 +87,7 @@ export function Gallery({ appearance: a, palette: p, services, slots }) {
   const file = useRef(null);
   const [msg, info] = useState('');
   function apply(scene, color, effect, radius, opacity, extra = {}) {
-    p.update({ auto: false, color, effect, ...extra });
+    p.update({ auto: false, accent:null, color, effect, ...extra });
     a.update({
       glass: true,
       scene,
@@ -107,6 +108,8 @@ export function Gallery({ appearance: a, palette: p, services, slots }) {
       opacity,
       snowDensity,
       color: p.prefs.color ?? 0,
+      accent:p.prefs.accent || null,
+      light:p.prefs.light || 0,
       effect: p.effect,
       auto: !!p.prefs.auto,
       motion: p.motion,
@@ -163,6 +166,8 @@ export function Gallery({ appearance: a, palette: p, services, slots }) {
       apply(v.scene, v.color, v.effect, v.radius, v.opacity, {
         ...(v.panels && {panels: {...Object.fromEntries(Object.entries(p.prefs.panels || {}).filter(([key]) =>
           !services.some(s => !s.custom && (key === s.id || key === s.id + ':copy')))), ...panels}}),
+        accent:/^#[a-f0-9]{6}$/i.test(v.accent) ? v.accent : null,
+        light:Number.isFinite(v.light) ? Math.min(100,Math.max(0,v.light)) : 0,
         auto: v.auto === true,
         motion: v.motion === true,
       });
@@ -222,6 +227,7 @@ export function Gallery({ appearance: a, palette: p, services, slots }) {
           </button>
         ))}
       </div>}
+      <ThemeEditor appearance={a} palette={p}/>
       <PanelStyles services={services} slots={slots} palette={p} appearance={a} colors={colors} />
       <DesktopWallpaper appearance={a} />
       <div className="cc-surface">
@@ -239,9 +245,9 @@ export function Gallery({ appearance: a, palette: p, services, slots }) {
               key={color}
               className="cc-swatch"
               aria-label={'Акцент ' + (i + 1)}
-              aria-pressed={!p.prefs.auto && p.prefs.color === i}
+              aria-pressed={!p.prefs.auto && !p.prefs.accent && p.prefs.color === i}
               style={{ background: color }}
-              onClick={() => p.update({ auto: false, color: i })}
+              onClick={() => p.update({ auto: false, accent:null, color: i })}
             />
           ))}
         </div>

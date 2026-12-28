@@ -42,8 +42,16 @@ module.exports = async function testGame({win,asset,run,check,query,local,base,g
     navigator.mediaSession.setActionHandler('nexttrack',()=>jump(1,'session.next'));
     navigator.mediaSession.setActionHandler('previoustrack',()=>jump(0,'session.prev'));
     window.useVkQueue = () => {
+      const queue={getAudioIds:row=>[row[1],row[0]],
+        list:Array.from({length:10},(_,i)=>[i+1,42,'private-test-url',['Полярная ночь','Следующий трек'][i] || 'Альбом '+i,'Тестовый трек',i?20:30])};
       window.playerAdapter={player:{
-        getCurrentId:()=>String(queueIndex+1),
+        getPlaylistQueue:()=>queue,
+        getCurrentId:()=>'42_'+(queueIndex+1),
+        getCurrentAudioIndex:()=>queueIndex,
+        canRepeat:0,
+        repeat(){this.canRepeat=(this.canRepeat+1)%3;},
+        shuffle(){this.shuffled=!this.shuffled;},
+        play(id){return jump(id==='42_2'?1:0,'pick:'+id);},
         getPosition:()=>m.currentTime,
         seek:async value=>{ await new Promise(resolve=>setTimeout(resolve,80)); actions.push('seek'); m.currentTime=value; },
         next:()=>jump(1,'next'),
@@ -76,7 +84,7 @@ module.exports = async function testGame({win,asset,run,check,query,local,base,g
   const click = selector => overlay(query(selector) + '.click()');
   await see('document.body.innerText.includes("Тестовый трек") && document.querySelectorAll(".sources button").length===2');
   await see('document.querySelector(".playing-from").innerText.includes("VK")');
-  await see('document.querySelector(".timeline progress").max===30');
+  await see('Number(document.querySelector(".timeline input")?.max)===30');
   await wait(260);
   assert.ok(panel().isAlwaysOnTop());
   assert.equal(await overlay('typeof window.chinazes'), 'undefined');
@@ -101,17 +109,85 @@ module.exports = async function testGame({win,asset,run,check,query,local,base,g
   await guest(vk,'useVkQueue(); actions.length=0');
   await click('[aria-label="Следующий"]');
   await playing(1);
-  await see('document.querySelector(".timeline progress")?.max===20');
+  await see('Number(document.querySelector(".timeline input")?.max)===20');
   await guest(vk,'testAudio.currentTime=12');
   await click('[aria-label="Предыдущий"]');
   await playing(0);
-  await see('document.querySelector(".timeline progress")?.max===30');
+  await see('Number(document.querySelector(".timeline input")?.max)===30');
   assert.deepEqual(await guest(vk,'actions'),['next','seek','prev']);
   await open('.music-bar__btn[title="Следующий"]');
   await playing(1);
   await open('.music-bar__btn[title="Предыдущий"]');
   await playing(0);
   assert.deepEqual(await guest(vk,'actions.slice(-2)'),['next','prev']);
+  await see('!!document.querySelector(".pm-queue")');
+  const cover = require('electron').nativeImage.createFromPath(require('node:path').join(__dirname,'src/renderer/backgrounds/polar.png'))
+    .resize({width:200}).toJPEG(85).toString('base64');
+  await guest(vk,`navigator.mediaSession.metadata.artwork=[{src:'data:image/jpeg;base64,${cover}'}];void 0`);
+  await see('document.querySelector(".now-playing .track-art")?.naturalWidth===200');
+  const musicCommand=action=>run(`(()=>{
+    const detail={intent:{action:'${action}'}};
+    window.dispatchEvent(new CustomEvent('chinazes:music-command',{detail}));
+    return detail.answer;
+  })()`);
+  assert.match(await musicCommand('status'),/Полярная ночь/);
+  await musicCommand('pause');
+  await see('document.querySelector("[aria-label=Воспроизвести]")');
+  await musicCommand('play');
+  await playing(0);
+  await click('.pm-repeat');
+  await see('document.querySelector(".pm-repeat").ariaLabel==="Повтор очереди"');
+  await click('.pm-shuffle');
+  await see('document.querySelector(".pm-shuffle").ariaPressed==="true"');
+  await overlay(`(()=>{
+    const input=document.querySelector('.timeline input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input, 9.5);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+  await check(query(vk) + '.executeJavaScript("testAudio.currentTime>=9.5 && testAudio.currentTime<15")',true);
+  if (process.env.CHINAZES_CAPTURE) {
+    await wait(300);
+    const shot = await panel().webContents.capturePage();
+    require('node:fs').writeFileSync(require('node:path').join(app.getPath('temp'),'hub-cover.png'),shot.toPNG());
+  }
+  await click('.pm-queue');
+  await see('document.querySelectorAll(".pq-list button").length===6');
+  if (process.env.CHINAZES_CAPTURE) {
+    const shot = await panel().webContents.capturePage();
+    require('node:fs').writeFileSync(require('node:path').join(app.getPath('temp'),'hub-queue.png'),shot.toPNG());
+  }
+  await click('.pq-pages button:last-child');
+  await see('document.querySelectorAll(".pq-list button").length===4');
+  await overlay(`(()=>{
+    const input=document.querySelector('.pq-head input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input, 'следующий');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+  await see('document.querySelectorAll(".pq-list button").length===1');
+  await click('.pq-list button');
+  await playing(1);
+  assert.equal(await guest(vk,'actions.at(-1)'),'pick:42_2');
+  await open('.music-bar__meta');
+  await check('!!document.querySelector(".music-bar-popup .pm-queue")',true);
+  await open('.music-bar-popup .pm-queue');
+  await check('document.querySelectorAll(".music-bar-popup .pq-list button").length',6);
+  if (process.env.CHINAZES_CAPTURE) {
+    await win.webContents.capturePage();
+    await wait(400);
+    const shot=await win.webContents.capturePage();
+    const popup=await run(`(()=>{
+      const box = document.querySelector('.music-bar-popup');
+      const r=document.querySelector('.music-bar-popup .pq-list button:first-child').getBoundingClientRect();
+      return {opacity:getComputedStyle(box).opacity,hit:!!document.elementFromPoint(r.x+15,r.y+10)?.closest('.pq-list')};
+    })()`);
+    assert.deepEqual(popup,{opacity:'1',hit:true});
+    require('node:fs').writeFileSync(require('node:path').join(app.getPath('temp'),'hub-bar2.png'),shot.toPNG());
+  }
+  await open('.music-bar-popup .pq-list button:first-child');
+  await playing(0);
+  await open('.music-bar__meta');
+  await click('.pm-queue');
+  console.log('PASS overlay seek, VK shuffle, repeat, pagination, search, track selection from both players');
   // A track ending during the asynchronous seek must not skip two entries.
   await guest(vk,`actions.length=0; testAudio.currentTime=11;
     playerAdapter.player.seek = () => playerAdapter.player.next(); void 0;`);

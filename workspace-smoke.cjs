@@ -147,6 +147,38 @@ app
       app.exit(0);
       return;
     }
+    if (process.argv.includes('--recovery')) {
+      const file=asset('dist/index.html');
+      const {once}=require('node:events');
+      const recovery=require(asset('src/main/recovery.js')).installRecovery(win,recover=>win.loadFile(file,{query:{recover}}));
+      assert.equal(recovery.first,'');
+      await win.loadFile(file);
+      await run(`localStorage.setItem("chinazes:hidden-services","[]");
+        localStorage.setItem("chinazes:palette",'{"motion":false}');
+        localStorage.setItem("chinazes:last-url:vk","${base}/vk")`);
+      await win.loadFile(file);
+      await check('!!document.querySelector("[aria-label=VK]")',true,6000);
+      await click('[aria-label=VK]');
+      await check('JSON.parse(localStorage.getItem("chinazes:active-panes")).slots[0]','vk');
+      const crash=async()=>{
+        const loaded=once(win.webContents,'did-finish-load',{signal:AbortSignal.timeout(12000)});
+        win.webContents.forcefullyCrashRenderer();
+        await loaded;
+        await check('!!document.querySelector(".recovery-notice")',true);
+      };
+      await wait(450);
+      await crash();
+      await check('!!document.querySelector("[data-slot=vk]")',true);
+      await crash();
+      await check('!!document.querySelector("[data-slot=vk]")',false);
+      await click('.recovery-notice button');
+      await check('!!document.querySelector("[data-slot=vk]")',true);
+      assert.equal((await run("window.chinazes.diagnostics()")).events.filter(e=>e.kind==='window').length,2);
+      assert.equal((await run("window.chinazes.diagnostics('clear')")).events.length,0);
+      console.log('PASS two isolated renderer crashes, restore, blank launch, manual recovery, journal cleanup');
+      app.exit(0);
+      return;
+    }
     if (process.argv.includes('--updater')) {
       await require('./updater-scenarios.cjs')({win, asset, run, check, capture, click, query});
       app.exit(0);

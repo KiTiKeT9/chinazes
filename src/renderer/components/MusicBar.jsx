@@ -1,3 +1,5 @@
+import {TransportIcon, Artwork, Timeline, PlayModes, QueueView} from './PlayerTools.jsx';
+import {controlTrack} from './playIntent.mjs';
 import {useHub} from '../hub.js';
 import {serviceOf} from '../panes.js';
 import {mediaViews} from '../guest-media.js';
@@ -22,7 +24,7 @@ export default function MusicBar({ activeServiceId }) {
   const sourcesRef = useRef(new Map());
   const [tick, setTick] = useState(0); // bump to re-render on state map changes
   const [activeId, setActiveId] = useState(null);
-  const [seekDraft, setSeekDraft] = useState(null);
+  const [queueOpen, showQueue] = useState(false);
   const [vol, setVol] = useState(1);
   const [showList, setShowList] = useState(false);
   const userPickedRef = useRef(false); // sticks the user's choice
@@ -131,11 +133,15 @@ export default function MusicBar({ activeServiceId }) {
       detail:{serviceId:active?.id, state:active?.state},
     }));
     const control=e=>{if(['play','pause','next','prev'].includes(e.detail) && active?.webview?.isConnected)send(e.detail)};
+    const voice = ({detail})=>{
+      if (active?.webview?.isConnected) detail.answer = controlTrack(detail.intent, active.state, send);
+    };
+    window.addEventListener('chinazes:music-command',voice);
     announce();
     window.addEventListener('chinazes:media-request',announce);
     window.addEventListener('chinazes:player',control);
-    return()=>{window.removeEventListener('chinazes:media-request',announce);window.removeEventListener('chinazes:player',control)};
-  },[active?.id,active?.webview,active?.state?.paused,active?.state?.volume,active?.state?.title,active?.state?.artist]);
+    return()=>{window.removeEventListener('chinazes:music-command',voice);window.removeEventListener('chinazes:media-request',announce);window.removeEventListener('chinazes:player',control)};
+  },[active?.id,active?.webview,active?.state]);
   // An overlay command is addressed to the exact window and service the user
   // saw. A change of focus must never pause a different player.
   useEffect(() => {
@@ -159,8 +165,8 @@ export default function MusicBar({ activeServiceId }) {
       if (command.action === 'select') {
         userPickedRef.current = true;
         setActiveId(command.id);
-      } else if (['prev','play','pause','next'].includes(command.action)) {
-        sendTo(src, command.action);
+      } else if (['prev','play','pause','next','seek','repeat','shuffle','queue','choose'].includes(command.action)) {
+        sendTo(src, command.action, command);
       }
     });
     game.track(null);
@@ -180,18 +186,17 @@ export default function MusicBar({ activeServiceId }) {
         const state = sourcesRef.current.get(view.id)?.state;
         if (!state) return view;
         const {title, artist, currentTime, duration, paused, kind, trackSerial} = state;
-        return {...view, track:{title, artist, currentTime, duration, paused, kind, trackSerial}};
+        return {...view, track:{title, artist, currentTime, duration, paused, kind, trackSerial,
+          artwork:state.artwork, repeat:state.repeat,
+          queue:state.queue && {...state.queue,pages:{panel:state.queue.pages.panel}},
+        }};
       }),
     });
   }, [sharing, revision, tick, activeId, mixer]);
-  useEffect(()=>{setSeekDraft(null);},[activeId]);
-
-  // Sync volume slider when active state changes (but not while user is sliding).
+  useEffect(()=>{showQueue(false);},[activeId, showList]);
   useEffect(() => {
-    if (active?.state && seekDraft == null) {
-      setVol(active.state.volume);
-    }
-  }, [active?.id, active?.state?.volume, seekDraft]);
+    if (active?.state) setVol(active.state.volume);
+  }, [active?.id, active?.state?.volume]);
 
   // Close popup on outside click.
   useEffect(() => {
@@ -201,8 +206,13 @@ export default function MusicBar({ activeServiceId }) {
         setShowList(false);
       }
     };
+    const escape=e=>{if(e.key==='Escape')setShowList(false);};
     document.addEventListener('mousedown', onDoc, true);
-    return () => document.removeEventListener('mousedown', onDoc, true);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('mousedown', onDoc, true);
+      document.removeEventListener('keydown',escape);
+    };
   }, [showList]);
 
   function send(action, extra) {
@@ -216,8 +226,6 @@ export default function MusicBar({ activeServiceId }) {
 
   if (!active || !active.state) return null;
   const s = active.state;
-  const t = seekDraft != null ? seekDraft : s.currentTime;
-  const dur = s.duration || 0;
   const otherSources = sources.filter((x) => x.id !== activeId && x.state);
 
   return (
@@ -233,9 +241,7 @@ export default function MusicBar({ activeServiceId }) {
           title={otherSources.length ? `+${otherSources.length} ещё источников` : 'Источник'}
         >
           <div className="music-bar__art">
-            {s.artwork
-              ? <img src={s.artwork} alt="" draggable={false} />
-              : <div className="music-bar__art-fallback">♪</div>}
+            <Artwork url={s.artwork} fallback={<div className="music-bar__art-fallback">♪</div>}/>
           </div>
           {otherSources.length > 0 && (
             <span className="music-bar__more-badge">+{otherSources.length}</span>
@@ -244,35 +250,23 @@ export default function MusicBar({ activeServiceId }) {
         <button
           className="music-bar__meta"
           onClick={() => setShowList((v) => !v)}
-          title="Переключить источник"
+          title="Плеер и источники" aria-expanded={showList}
         >
           <span className="music-bar__title" title={s.title}>{s.title || 'Без названия'}</span>
           {s.artist && <span className="music-bar__artist" title={s.artist}>{s.artist}</span>}
         </button>
-        <button className="music-bar__btn" onClick={() => send('prev')} title="Предыдущий">⏮</button>
+        <button className="music-bar__btn" onClick={() => send('prev')} title="Предыдущий"><TransportIcon name="prev"/></button>
         <button
           className="music-bar__btn music-bar__btn--play"
           onClick={() => send(s.paused ? 'play' : 'pause')}
           title={s.paused ? 'Воспроизвести' : 'Пауза'}
-        >{s.paused ? '▶' : '⏸'}</button>
-        <button className="music-bar__btn" onClick={() => send('next')} title="Следующий">⏭</button>
-        {dur > 0 && (
-          <div className="music-bar__seek">
-            <span className="music-bar__time">{fmt(t)}</span>
-            <input
-              type="range" min={0} max={Math.max(1, dur)} step={1}
-              value={Math.min(t, dur)}
-              onChange={(e) => setSeekDraft(parseFloat(e.target.value))}
-              onMouseUp={(e) => { send('seek', { time: parseFloat(e.target.value) }); setSeekDraft(null); }}
-              onTouchEnd={(e) => { send('seek', { time: parseFloat(e.target.value) }); setSeekDraft(null); }}
-            />
-            <span className="music-bar__time">{fmt(dur)}</span>
-          </div>
-        )}
+        ><TransportIcon name={s.paused?'play':'pause'}/></button>
+        <button className="music-bar__btn" onClick={() => send('next')} title="Следующий"><TransportIcon name="next"/></button>
+        <Timeline key={activeId+s.trackSerial} track={s} send={send} compact/>
         {!s.sessionOnly && <div className="music-bar__vol">
           <span style={{ opacity: 0.6 }}>🔊</span>
           <input
-            type="range" min={0} max={1} step={0.01} value={vol}
+            aria-label="Громкость плеера" type="range" min={0} max={1} step={0.01} value={vol}
             onChange={(e) => {
               const v = parseFloat(e.target.value);
               setVol(v);
@@ -286,10 +280,12 @@ export default function MusicBar({ activeServiceId }) {
         {showList && (
           <motion.div
             className="music-bar-popup"
-            initial={{ opacity: 0, y: -4 }}
+            initial={{ opacity: 1, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
           >
+            <PlayModes track={s} send={send} open={queueOpen} toggle={()=>showQueue(!queueOpen)}/>
+            {queueOpen && s.queue && <QueueView key={activeId} track={s} send={send} target="bar"/>}
             <div className="music-bar-popup__title">Все источники</div>
             {sources.map((src) => {
               const st = src.state;
@@ -301,9 +297,7 @@ export default function MusicBar({ activeServiceId }) {
                   className={`mbp-row ${isActive ? 'mbp-row--active' : ''}`}
                 >
                   <div className="mbp-row__art">
-                    {st.artwork
-                      ? <img src={st.artwork} alt="" />
-                      : <div className="music-bar__art-fallback">♪</div>}
+                    <Artwork url={st.artwork} fallback={<div className="music-bar__art-fallback">♪</div>}/>
                   </div>
                   <div className="mbp-row__meta">
                     <div className="mbp-row__title" title={st.title}>{st.title || src.id}</div>
@@ -316,7 +310,7 @@ export default function MusicBar({ activeServiceId }) {
                     className="music-bar__btn"
                     onClick={() => sendTo(src, st.paused ? 'play' : 'pause')}
                     title={st.paused ? 'Play' : 'Pause'}
-                  >{st.paused ? '▶' : '⏸'}</button>
+                  ><TransportIcon name={st.paused?'play':'pause'}/></button>
                   {!isActive && (
                     <button
                       className="btn btn--ghost btn--small"
@@ -342,17 +336,4 @@ export default function MusicBar({ activeServiceId }) {
       </AnimatePresence>
     </div>
   );
-}
-
-function fmt(seconds) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
-  const s = Math.floor(seconds);
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  if (m >= 60) {
-    const h = Math.floor(m / 60);
-    const mm = m % 60;
-    return `${h}:${String(mm).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-  }
-  return `${m}:${String(r).padStart(2, '0')}`;
 }

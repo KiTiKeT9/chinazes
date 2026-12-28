@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { read } from '../hub.js';
+import { useEffect, useState, useRef } from 'react';
+import { read, setGameProfile } from '../hub.js';
+import { gameMix } from '../game-profile.mjs';
 const key = 'chinazes:playbook';
 let live = null;
 export function book() {
@@ -21,6 +22,13 @@ export function useGames() {
   }, []);
   return { games: book(), active: live };
 }
+function applySession(settings) {
+  const levels = gameMix(settings, live.workspaceMix);
+  setGameProfile({
+    session:live.session || live.start, name:live.name,
+    quiet:!!settings.quiet, levels, edits:{}, temporary:Object.keys(levels).length > 0,
+  });
+}
 export function changeGame(id, data) {
   const items = book();
   try {
@@ -28,6 +36,7 @@ export function changeGame(id, data) {
   } catch {
     return false;
   }
+  if (live?.id === id && ('quiet' in data || 'volumes' in data)) applySession({...items[id], ...data});
   announce();
   return true;
 }
@@ -35,12 +44,11 @@ export function endGame() {
   if (!live) return;
   const { id, start } = live;
   live = null;
-  window.chinazesGame = false;
+  setGameProfile(null);
   changeGame(id, { played: (book()[id]?.played || 0) + Math.max(0, Date.now() - start) });
-  window.dispatchEvent(new Event('cc-power'));
   announce();
 }
-function startGame({ id, steam, name, automatic, session }) {
+function startGame({ id, steam, name, automatic, session }, spaces) {
   if (live?.id === id) return;
   const prefs = book()[id] || {};
   const game = prefs.track ?? steam;
@@ -49,25 +57,20 @@ function startGame({ id, steam, name, automatic, session }) {
   changeGame(id, { last: start });
   if (game) {
     live = { id, name, start, automatic, session };
-    window.chinazesGame = true;
-    if (prefs.space) window.dispatchEvent(new CustomEvent('cc-workspace', { detail: prefs.space }));
-    window.dispatchEvent(new Event('cc-power'));
+    const target = spaces.items.find(s => s.id === prefs.space);
+    if (target && spaces.load(target, {game:true})) live.workspaceMix = target.mixer;
+    else if (!prefs.space) spaces.openApps(prefs.apps);
+    applySession(prefs);
     announce();
   }
   if (prefs.hide) window.dispatchEvent(new Event('cc-hide-library'));
 }
 export function useLaunchEvents(spaces) {
-  useEffect(() => {
-    const onSpace = (e) => {
-      const target = spaces.items.find((s) => s.id === e.detail);
-      if (target) spaces.load(target);
-    };
-    window.addEventListener('cc-workspace', onSpace);
-    return () => window.removeEventListener('cc-workspace', onSpace);
-  }, [spaces]);
+  const latest = useRef(spaces);
+  latest.current = spaces;
   useEffect(() => {
     const unsub = window.chinazes?.center?.onEvent((event) => {
-      if (event.kind === 'start') startGame(event);
+      if (event.kind === 'start') startGame(event, latest.current);
       if (event.kind === 'exit' && event.id === live?.id && live?.session === event.session) endGame();
       if (event.kind === 'download')
         activity(

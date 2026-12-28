@@ -1905,7 +1905,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .music-bar-popup {
   position: absolute; top: calc(100% + 6px); left: 0;
   z-index: 9999;
-  width: 360px; max-height: 50vh; overflow-y: auto;
+  width: min(416px, 85vw); max-height: min(72vh,620px); overflow-y: auto;
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 10px;

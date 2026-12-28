@@ -6,6 +6,11 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { watchPlugins } from '../plugins.js';
 
+function endTransfer() {
+  document.querySelectorAll('.tab-transfer').forEach(el=>el.classList.remove('tab-transfer'));
+  document.querySelectorAll('[data-tab-origin]').forEach(el=>delete el.dataset.tabOrigin);
+  document.querySelectorAll('.tab-destination').forEach(el=>el.classList.remove('tab-destination'));
+}
 let tabSeq = 0;
 const nextTabId = () => `t${++tabSeq}`;
 
@@ -57,6 +62,9 @@ export default function TabbedServiceView({ service, visible, registerRef, media
   const [activeId, setActiveId] = useState(initial.activeId);
   const [vertical, setVertical] = useState(!!initial.vertical);
   const moving = useRef(null);
+  useEffect(()=>()=>{
+    if (registry?.drag?.slot===mediaServiceId) {registry.drag=null; endTransfer();}
+  },[registry,mediaServiceId]);
   const [target, setTarget] = useState(null);
   function reorder(arr) {
     return arr.sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned));
@@ -109,7 +117,13 @@ export default function TabbedServiceView({ service, visible, registerRef, media
       const item={id:nextTabId(),initialUrl:url,url,title,group,pinned,favicon:null};
       setTabs(old=>reorder([...old.slice(0,index),item,...old.slice(index)]));setActiveId(item.id)
     }
-    registry.current.set(mediaServiceId,{tabs,restore,activate:setActiveId});
+    registry.current.set(mediaServiceId,{tabs, restore, activate:setActiveId,
+      guest:id=>webviewRefs.current[id],
+      release:id=>{
+        setTabs(old=>old.filter(t=>t.id!==id));
+        setActiveId(current=>current===id ? tabs.find(t=>t.id!==id)?.id : current);
+      },
+    });
     if(pendingRestore.current?.slot===mediaServiceId){
       restore(pendingRestore.current);pendingRestore.current=null;
     }
@@ -270,7 +284,13 @@ export default function TabbedServiceView({ service, visible, registerRef, media
               data-drop={target === t.id || undefined}
               onDragStart={e => {
                 moving.current = t.id;
-                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.effectAllowed = 'copyMove';
+                if (registry) {
+                  registry.drag={slot:mediaServiceId,id:t.id};
+                  const pane=e.currentTarget.closest('.pane');
+                  pane.dataset.tabOrigin='true';
+                  pane.closest('main')?.classList.add('tab-transfer');
+                }
                 e.dataTransfer.setData('application/x-chinazes-tab', t.id);
               }}
               onDragOver={e => {
@@ -285,7 +305,12 @@ export default function TabbedServiceView({ service, visible, registerRef, media
                 moving.current = null;
                 setTarget(null);
               }}
-              onDragEnd={() => { moving.current = null; setTarget(null); }}
+              onDragEnd={e => {
+                if (registry) registry.drag=null;
+                moving.current = null;
+                setTarget(null);
+                endTransfer();
+              }}
               initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9 }}

@@ -14,9 +14,11 @@ module.exports = function installPanels(getMain, show = true) {
       windows.get(slot).focus();
       return false;
     }
+    const position=require('./placement').rememberPosition('panel:'+slot);
     const panel = new BrowserWindow({
       width: 850,
       height: 720,
+      ...position.bounds,
       minWidth: 440,
       minHeight: 350,
       show: false,
@@ -52,7 +54,9 @@ module.exports = function installPanels(getMain, show = true) {
         });
       if (panel.isDestroyed()) return false;
       ready = true;
+      if (show && position.maximized) panel.maximize();
       if (show) panel.show();
+      position.watch(panel);
       return true;
     } catch {
       destroy();

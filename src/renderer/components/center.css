@@ -563,6 +563,25 @@
   z-index: 8;
   overflow: auto;
 }
+.cc-game { container-type:inline-size }
+.cc-game > * { flex-shrink:0 }
+.game-profile { display:grid; gap:14px; padding:18px; border:1px solid #ffffff20; border-radius:20px; background:linear-gradient(140deg,#ffffff09,#ffffff03) }
+.gp-status { font-size:12px; color:#d5cee5 }
+.gp-status[data-live=true] { color:#80e7c9 }
+.gp-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+@container (max-width:680px) { .gp-columns { grid-template-columns:minmax(0,1fr) } }
+.gp-columns > section { display:flex; flex-direction:column; gap:11px; background:#0f0d2044; border:1px solid #ffffff17; border-radius:14px; padding:15px }
+.gp-columns h3 { font-size:14px; color:var(--cc) }
+.gp-columns small { margin-top:auto }
+.game-profile .cc-line span small { max-width:none; margin-top:3px }
+.gp-tabs { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+.cc-form .gp-tabs button { display:flex; align-items:center; gap:7px; padding:5px 9px; font-size:13px }
+.gp-tabs span { opacity:.7 }
+.gp-volume { display:grid; align-items:center; grid-template-columns:20px minmax(0,1fr) 35% 40px 25px; gap:7px }
+.gp-volume output { font-size:13px; text-align:right; font-variant-numeric:tabular-nums }
+.gp-volume b { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; font-size:13px }
+.cc-form .gp-volume input[type='range'] { background:none; padding:0; border:0; margin:0; cursor:pointer; accent-color:var(--cc) }
+.cc-form .gp-volume button { min-width:0; width:25px; padding:2px; min-height:25px }
 .game-poster {
   position: relative;
   overflow: hidden;
@@ -709,3 +728,12 @@
     max-width: 100%;
   }
 }
+
+.tab-transfer .pane:not([data-tab-origin]) > * { pointer-events:none }
+.tab-transfer .pane:not([data-tab-origin])::after {
+  content:'Перенести вкладку   ·   Ctrl — копия';
+  z-index:12; position:absolute; inset:6px; border-radius:14px; display:grid; place-items:center;
+  color:white; background:#12102099; backdrop-filter:blur(4px); font-weight:600; pointer-events:none;
+  border:2px dashed #ffffff47;
+}
+.tab-transfer .pane.tab-destination::after { background:#23183cbb; border-color:var(--iris,#ccbaff); color:var(--iris,#ccbaff) }

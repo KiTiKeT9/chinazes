@@ -3,30 +3,52 @@ import { createPortal } from 'react-dom';
 import { paneSlots, serviceOf, initialPanes, panesReducer } from '../panes.js';
 import { read, getHub, useHub } from '../hub.js';
 const sessionKey = 'chinazes:session-v2';
+const crashKey = 'chinazes:active-panes';
+const recover = new URLSearchParams(location.search).get('recover');
+const checkpoint = recover && read(crashKey,null);
+function validSlots(data,services) {
+  return Array.isArray(data?.slots) ? data.slots.filter(id =>
+    typeof id==='string' && /^[\w.@:-]{1,160}$/.test(id) &&
+    services.some(s=>s.id===serviceOf(id))).slice(0,4) : [];
+}
+export function RecoveryNotice({services,restore,diagnostics}) {
+  const [shown,show]=useState(!!recover);
+  const slots=validSlots(checkpoint,services);
+  if(!shown)return null;
+  const manual = recover==='safe' || (recover==='offer' && !getHub().resume);
+  return <section className="recovery-notice" role="status">
+    <span>{recover==='safe'?'После повторного сбоя открыто пустое окно.':
+      recover==='offer'?'Прошлый сеанс завершился неожиданно.':'Окно восстановлено после сбоя.'}</span>
+    {manual && slots.length>0 && <button onClick={()=>{restore(slots);show(false);}}>Вернуть панели</button>}
+    <button onClick={()=>{diagnostics();show(false);}}>Диагностика</button>
+    <button aria-label="Скрыть сообщение" onClick={()=>show(false)}>×</button>
+  </section>;
+}
 export function startup(services, picker, normal) {
-  if (!picker && getHub().resume) {
-    const data = read(sessionKey, null);
-    const slots = Array.isArray(data?.slots)
-      ? data.slots.filter(
-          (id) =>
-            typeof id === 'string' &&
-            /^[\w.@:-]{1,160}$/.test(id) &&
-            services.some((s) => s.id === serviceOf(id)),
-        )
-      : [];
+  if (recover==='safe') return initialPanes(null);
+  if (!picker && (getHub().resume || recover==='restore')) {
+    const slots = validSlots(recover==='restore' && checkpoint ? checkpoint : read(sessionKey,null),services);
     if (slots.length) return panesReducer(initialPanes(null), { type: 'workspace', slots });
   }
   return initialPanes(normal);
 }
 export function initialFocus(panes) {
-  const slot = getHub().resume && read(sessionKey, null)?.focus;
+  const slot = recover==='restore' ? checkpoint?.focus : getHub().resume && read(sessionKey, null)?.focus;
   return paneSlots(panes).includes(slot) ? slot : null;
 }
 export function useSession(panes, enabled, focus) {
   const { resume } = useHub();
+  useEffect(()=>{
+    const clean=()=>{try{localStorage.removeItem(crashKey);}catch{}};
+    window.addEventListener('pagehide',clean);
+    return ()=>window.removeEventListener('pagehide',clean);
+  },[]);
   useEffect(() => {
     if (!enabled) return;
     try {
+      // A crash checkpoint contains slot identifiers only. Clear it on normal exit.
+      if (panes.left || !recover) localStorage.setItem(crashKey,JSON.stringify({slots:paneSlots(panes),focus}));
+      if (recover==='safe' && !panes.left) return;
       if (!resume) localStorage.removeItem(sessionKey);
       else localStorage.setItem(sessionKey, JSON.stringify({ slots: paneSlots(panes), focus }));
     } catch {}

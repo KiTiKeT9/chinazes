@@ -63,6 +63,15 @@ module.exports = async ({ win, run, click, guest, check, capture, q, ids, vk, yt
   await click('.cc-gallery button:nth-child(3)');
   await check(q('.app') + '.dataset.scene', 'dawn');
   await shot('style');
+  await click('.theme-editor button');
+  await field('[aria-label="Подсветка от обоев"]', '44');
+  await has('.ambient-light',false);
+  await run(q('.theme-editor')+'.scrollIntoView({block:"center"})');
+  await shot('theme-editor');
+  await click('.theme-editor .cc-primary');
+  await has('.ambient-light');
+  await check(q('.ambient-light')+'.style.opacity','0.44');
+  console.log('PASS isolated theme preview and ambient lighting');
   await click('.frame-editor summary');
   await click('.frame-editor .cc-swatch');
   await check(q('[data-slot=vk]') + '.dataset.styled', 'yes');
@@ -204,12 +213,59 @@ module.exports = async ({ win, run, click, guest, check, capture, q, ids, vk, yt
   await click('.cc-tile-tools button');
   await click('.cc-tile-tools button:last-child');
   await click('.cc-game input');
+  // Set a fresh draft after the explicit reload in the resume test.
+  await guest(vk, 'document.querySelector("textarea").value="draft"');
+  const normalHub = await run('localStorage.getItem("chinazes:hub-v1")');
+  await field('[aria-label="Добавить вкладку игры"]', 'vk');
+  await field('[aria-label="Добавить вкладку игры"]', 'youtube');
+  await field('[aria-label="Добавить громкость игры"]','vk');
+  await field('[aria-label="В игре · VK"]','0');
+  await field('[aria-label="Добавить громкость игры"]','youtube');
+  await field('[aria-label="В игре · YouTube"]','35');
+  await click('.game-profile input[type=checkbox]');
+  await run(q('.game-profile')+'.scrollIntoView({block:"center"})');
   await shot('game');
   await click('.cc-game .cc-primary');
   await check(q('.app') + '.dataset.power', 'game');
+  await has('.quiet-mark');
+  await check(q(vk)+'.isAudioMuted()',true);
+  await check(q('[data-slot=vk]')+'.dataset.cell','0');
+  assert.equal(await run('localStorage.getItem("chinazes:hub-v1")'),normalHub);
+  assert.deepEqual(await run('JSON.parse(localStorage.getItem("chinazes:playbook")).test.volumes'),{vk:0,youtube:35});
   await click('.cc-game .cc-primary');
   await check(q('.app') + '.dataset.power', 'eco');
+  await check(q(vk)+'.isAudioMuted()',false);
+  await has('.quiet-mark',false);
+  assert.equal(await run('localStorage.getItem("chinazes:hub-v1")'),normalHub);
+  assert.equal(await guest(vk,'document.querySelector("textarea").value'),'draft');
+  console.log('PASS game profile tabs, temporary mute and DND, normal settings and VK draft preserved');
   console.log('PASS team handoff, subtitle preview, favorites, automatic game mode and recovery');
+  await click('.cc-game .cc-primary');
+  await has('.quiet-mark');
+  win.webContents.send('center:event',{kind:'exit',id:'test'});
+  await has('.quiet-mark',false);
+  await click('.game-poster button');
+  await run(`window.dispatchEvent(new Event('cc-hide-library'))`);
+  await wait(400);
+  const moveTab = async (from,to)=>run(`(()=>{
+    const tab=document.querySelector('[data-slot="'+${JSON.stringify(from)}+'"] .tab-chip--active');
+    const dest=document.querySelector('[data-slot="'+${JSON.stringify(to)}+'"]');
+    const dataTransfer=new DataTransfer();
+    for(const type of ['dragstart','dragover','drop','dragend']){
+      (type==='dragstart'||type==='dragend'?tab:dest).dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer}));
+    }
+  })()`);
+  const countTabs = slot => 'document.querySelectorAll(\'[data-slot="'+slot+'"] .tab-chip:not(.tab-chip--new)\').length';
+  const originalCount=await run(countTabs('youtube'));
+  assert.ok(originalCount>=2);
+  await moveTab('youtube','vk');
+  await check(countTabs('youtube'),originalCount-1);
+  await check(countTabs('youtube:copy'),1);
+  await check(q('[data-slot="youtube:copy"]')+'.dataset.cell','0');
+  await moveTab('youtube:copy','youtube');
+  await check(countTabs('youtube'),originalCount);
+  assert.equal(await guest(vk,'document.querySelector("textarea").value'),'draft');
+  console.log('PASS tab transfer, service isolation, original panel retained, last tab copied');
 };
 
 module.exports.firstLaunch = async ({ win, run, click, check, capture, q, asset }) => {

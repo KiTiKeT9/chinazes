@@ -2,12 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { database } from './assistantStore';
 import { newProfile } from './assistants.mjs';
 import { wallpaperStore } from './Appearance';
-import { getHub, updateHub, profiles as modes } from '../hub';
+import { getBaseHub, updateHub, profiles as modes } from '../hub';
 function hubSettings(input) {
   const out = {};
   if (!input || typeof input !== 'object') return out;
   if (modes.some(([key]) => key === input.power)) out.power = input.power;
-  for (const k of ['autoGame', 'resume', 'ducking', 'blockPreviews', 'tiktokAutoplay', 'dnd'])
+  for (const k of ['autoGame', 'mediaKeys', 'resume', 'ducking', 'blockPreviews', 'tiktokAutoplay', 'dnd'])
     if (typeof input[k] === 'boolean') out[k] = input[k];
   for (const k of ['alerts', 'pinned', 'mixer']) {
     const values = input[k];
@@ -86,7 +86,7 @@ export async function collect(selection) {
       if (v !== null) data.prefs[id] = v;
     }
   }
-  if (data.work) data.hub = hubSettings(getHub());
+  if (data.work) data.hub = hubSettings(getBaseHub());
   if (data.look)
     data.images = await Promise.all(
       ['custom', 'movie'].map(async (k) => encode(await wallpaperStore('read', null, k))),

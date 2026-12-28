@@ -1,5 +1,6 @@
 const { BrowserWindow, ipcMain, globalShortcut, screen } = require('electron');
 const path = require('node:path');
+const {mediaKeys, playerCommand} = require('./player-keys');
 
 function installOverlay(main, showChez, detached = new Map()) {
   let panel, shortcut = '', features = {};
@@ -8,7 +9,17 @@ function installOverlay(main, showChez, detached = new Map()) {
   function broadcast(action) {
     for (const win of owners()) win.webContents.send('game:control', action);
   }
+  const keys = mediaKeys(globalShortcut, players, (owner, command) => {
+    owners().find(win => win.webContents.id === owner)?.webContents.send('game:control', command);
+  }, status => send('control', {mediaKeys:status}));
+  function stopSharing() {
+    if (panel || features.mediaKeys) return;
+    players.clear();
+    keys.select(null);
+    broadcast('idle');
+  }
   function publish() {
+    keys.update(features.mediaKeys);
     if (panel && !panel.isDestroyed()) panel.webContents.send('game:track', [...players.values()]);
   }
   const allowed = ['Ctrl+Shift+F10','Ctrl+Shift+F11','Alt+Shift+O'];
@@ -33,8 +44,7 @@ function installOverlay(main, showChez, detached = new Map()) {
     win.once('closed', () => {
       if (panel !== win) return;
       panel = null;
-      players.clear();
-      broadcast('idle');
+      stopSharing();
     });
     win.webContents.setWindowOpenHandler(() => ({action:'deny'}));
     win.webContents.on('will-navigate', event => event.preventDefault());
@@ -80,7 +90,13 @@ function installOverlay(main, showChez, detached = new Map()) {
   }
   ipcMain.handle('game:configure', (e, key, prefs) => {
     if (e.sender !== main.webContents || typeof key !== 'string') return false;
-    features = {ai: !!prefs?.ai, notes: !!prefs?.notes};
+    const wasEnabled = features.mediaKeys;
+    features = {ai: !!prefs?.ai, notes: !!prefs?.notes, mediaKeys:!!prefs?.mediaKeys};
+    if (features.mediaKeys !== !!wasEnabled) {
+      keys.update(features.mediaKeys);
+      if (features.mediaKeys) broadcast('sync');
+      else stopSharing();
+    }
     if (panel) panel.webContents.send('game:features', features);
     return bind(key);
   });
@@ -95,20 +111,24 @@ function installOverlay(main, showChez, detached = new Map()) {
     }
     if (action === 'notes') { send('control', action); return true; }
     if (action === 'sync') { broadcast('sync'); return true; }
-    if (action === 'auto') { broadcast('auto'); return true; }
+    if (action === 'auto') { keys.select(null); broadcast('auto'); return true; }
     const owner = owners().find(win => win.webContents.id === action?.owner);
-    if (!owner || !['select','prev','play','pause','next'].includes(action?.action) ||
+    const command = owner && playerCommand(action);
+    if (!command ||
         !players.get(action.owner)?.sources.some(item => item.id === action.id && item.track)) return false;
-    owner.webContents.send('game:control', {action:action.action, id:action.id});
+    if (command.action === 'select') keys.select({owner:action.owner, id:command.id});
+    owner.webContents.send('game:control', command);
     return true;
   });
   const watching = new WeakSet();
   const forward = (e, snapshot) => {
-    if (!panel || e.senderFrame !== e.sender.mainFrame || !owners().some(win => win.webContents === e.sender)) return;
+    if ((!panel && !features.mediaKeys) || e.senderFrame !== e.sender.mainFrame || !owners().some(win => win.webContents === e.sender)) return;
     const owner = e.sender.id;
     if (!watching.has(e.sender)) {
       watching.add(e.sender);
-      e.sender.once('destroyed', () => { players.delete(owner); publish(); });
+      const clear = () => { players.delete(owner); publish(); };
+      e.sender.on('render-process-gone', clear);
+      e.sender.once('destroyed', clear);
     }
     // A newly opened or reloaded panel asks whether it should report playback.
     if (!snapshot) {
@@ -122,6 +142,8 @@ function installOverlay(main, showChez, detached = new Map()) {
   };
   ipcMain.on('game:track', forward);
   main.once('closed', () => {
+    features.mediaKeys = false;
+    keys.update(false);
     bind('');
     panel?.destroy();
     ipcMain.removeListener('game:track', forward);

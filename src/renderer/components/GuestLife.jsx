@@ -35,7 +35,7 @@ function safeToUnload() {
 }
 
 export async function canDetach(element) {
-  const guests = [...element.querySelectorAll('webview')];
+  const guests = element.matches('webview') ? [element] : [...element.querySelectorAll('webview')];
   for (const wv of guests) {
     if (
       wv.isLoading() ||

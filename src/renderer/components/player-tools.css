@@ -1,0 +1,45 @@
+.play-modes,.pq { --pm:var(--accent,#ffb4a2); font:13px 'Segoe UI', sans-serif; color:inherit; width:100%; flex:none }
+.play-modes,.pq-head,.pq-pages { display:flex; align-items:center; justify-content:center; gap:8px }
+.play-modes { margin:6px auto 2px }
+.play-modes button,.pq button { cursor:pointer; padding:6px 12px; height:32px; border-radius:11px; display:flex; align-items:center; justify-content:center; color:inherit; font:inherit; gap:8px; background:#fff1; border:1px solid transparent }
+.play-modes button[aria-pressed=true],.pq .pq-list button[aria-current=true] { color:var(--pm); background:color-mix(in srgb,var(--pm) 13%,transparent); border-color:color-mix(in srgb,var(--pm) 30%,transparent); opacity:1 }
+.play-modes svg { width:18px; height:18px }
+.play-modes .pm-repeat { position:relative }
+.pm-repeat span { position:absolute; font-size:9px; font-weight:800 }
+.pq { padding:8px 4px; background:#0d0a194d; border-radius:14px; min-width:0 }
+.pq-head { padding:0 4px 6px }
+.pq-head input { flex:1; min-width:0; height:32px; border-radius:10px; padding:0 12px; border:1px solid #ffffff25; background:#0002; color:inherit; font:inherit; outline-color:var(--pm) }
+.pq-head input::placeholder { color:inherit; opacity:.65 }
+.pq-list button { width:100%; padding:0 8px; background:transparent; display:grid; grid-template-columns:32px 1.4fr 1fr 39px; text-align:left }
+.pq-list :is(b,span) { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+.pq-list :is(span,time),.pq-pages { font-size:12px; opacity:.81; font-variant-numeric:tabular-nums }
+.pq-list time { text-align:right }
+.pq-list small { display:block; font-size:13px; padding:12px; text-align:center }
+.pq-pages button { padding:0; font-size:20px; width:36px; height:26px }
+.pq-pages { margin-top:5px }
+.game .play-modes button,.game .pq button { background-color:#ffffff0b; border-color:#ffffff10 }
+.game .play-modes button[aria-pressed=true],.game .pq-list button[aria-current=true] { color:var(--pm); background:#ffab9b1a; border-color:#ffab9b40 }
+.game .pq .pq-list button { padding:0 6px }
+.game .pq-list button:not([aria-current=true]) { border-color:transparent; background:none }
+.pq button:disabled { cursor:default }
+.pq-pages button:disabled { opacity:.45 }
+.play-modes button:hover,.pq button:enabled:hover { background:#ffffff20 }
+
+.music-bar-popup .play-modes,.music-bar-popup .pq { --pm:var(--iris,#c3c0ff) }
+.music-bar-popup .pq input { font:inherit }
+.music-bar-popup button { -webkit-app-region:no-drag }
+.music-bar-popup .music-bar__btn { border:0; color:inherit; background:#fff1; border-radius:8px; width:30px; height:30px }
+.twilight .music-bar-popup { padding:12px; border-radius:18px; gap:9px; background:linear-gradient(145deg,#2c2a43,#181826); border-color:#ffffff30 }
+.twilight .music-bar__seek input[type=range] { background:linear-gradient(to right,var(--iris) var(--progress),#ffffff36 var(--progress)); height:4px }
+.twilight .music-bar__seek input[type=range]::-webkit-slider-thumb,.twilight .music-bar__vol input[type=range]::-webkit-slider-thumb { background:var(--iris) }
+.music-bar .music-bar__btn svg { width:16px; height:16px }
+.music-bar .music-bar__btn { color:var(--fg) }
+.music-bar-wrap .music-bar__meta { flex-shrink:1; min-width:45px }
+.music-bar__meta[aria-expanded=true] .music-bar__title { color:var(--iris) }
+.music-bar-popup .mbp-row { flex:none }
+@media (max-width:760px) {
+  .music-bar-wrap .music-bar__vol { display:none }
+  .music-bar-wrap .music-bar__seek { min-width:70px }
+  .music-bar-wrap .music-bar__time { display:none }
+  .music-bar-wrap .music-bar-popup { position:fixed; top:54px; left:12px; max-width:calc(100vw - 24px) }
+}

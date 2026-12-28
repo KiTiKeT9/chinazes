@@ -33,3 +33,11 @@
   .updates-scene::before { opacity: .19 }
   .release > div { padding-left: 4px }
 }
+
+.recovery-notice { position:fixed; z-index:2000; display:flex; align-items:center; gap:10px; padding:12px 18px; top:66px; left:50%; transform:translateX(-50%); background:#211f33; color:white; border-radius:17px; border:1px solid #ffffff24; box-shadow:0 12px 60px #10101cb3; font-size:14px; -webkit-app-region:no-drag }
+.recovery-notice button { color:var(--iris,#ffb5a4); border:none; background:#fff1; border-radius:10px; padding:8px; cursor:pointer; white-space:nowrap }
+.recovery-tools summary { cursor:pointer; color:var(--cc); font-weight:600 }
+.recovery-tools details > * { margin-top:10px }
+.recovery-entry { display:grid; grid-template-columns:145px 1fr 54px; gap:8px; font-size:13px; padding-top:8px; border-top:1px solid #ffffff16 }
+.recovery-entry time { color:#bfbcd0 }
+.recovery-tools progress { width:100%; accent-color:var(--cc) }

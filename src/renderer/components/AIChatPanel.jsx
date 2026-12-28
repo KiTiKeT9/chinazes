@@ -29,6 +29,7 @@ import { providerCatalog } from './providerCatalog.js';
 import { memoryCommand, saveFact, systemPrompt, targetFor, usesDot, visibleFacts } from './assistants.mjs';
 import { read } from '../hub.js';
 import { actionCandidate } from './assistantActions.mjs';
+import { playIntent } from './playIntent.mjs';
 import { desktopHub } from './assistantHub.js';
 import TabContext, { ActionPlan } from './TabContext.jsx';
 
@@ -197,7 +198,7 @@ function ChatDivider({ width, resize }) {
 }
 
 const hints = {
-  game: ['Засечь время игры?', 'Поставь таймер на 30 минут'],
+  game: ['Нужна подсказка без спойлеров?', 'Подскажи по игре, '],
   split: ['Поменять панели местами?', 'Поменяй панели местами'],
   music: ['Приглушить уведомления на время музыки?', 'Отключи уведомления на 20 минут'],
 };
@@ -563,7 +564,7 @@ function Conversation({
 
   async function send(phrase, sources, once = null, receiver = destination, studioSearch = false) {
     const spoken = typeof phrase === 'string' && !sources && !studioSearch;
-    const text = once ? once.text : spoken || sources || studioSearch ? phrase : input.trim();
+    let text = once ? once.text : spoken || sources || studioSearch ? phrase : input.trim();
     const images = spoken || sources || once || studioSearch ? [] : attachedImages;
     const material = sources?.[0]?.kind;
     const needed = material || 'vision';
@@ -601,9 +602,36 @@ function Conversation({
       setCloud(null);
       if (!profile.hybrid || !device || once !== cloud) return;
     }
+    const intent = chez && !once && !sources && !images.length && !studioSearch && !webMode && playIntent(text);
+    if (intent) {
+      const isGame = ['game','hint'].includes(intent.action);
+      if (!allowed(profile,isGame ? 'controls' : 'music')) {
+        setNotice('Включи навык «'+(isGame ? 'Управление' : 'Звук')+'» в Студии.');
+        return;
+      }
+      setBusy(true);
+      try {
+        const game = isGame && await hub({type:'game'});
+        if (intent.action === 'hint' && game?.name) {
+          text = 'Игра «'+String(game.name).slice(0,120)+'». '+text+'\nДай одну подсказку без спойлеров. Если не хватает описания места или цели, задай уточняющий вопрос. Экран не передавался.';
+        } else {
+          const answer = isGame ? game.status : await hub({type:'music',intent});
+          dirty.current = true;
+          if (!spoken) setInput('');
+          setNotice('');
+          setMessages([...messages,{role:'user',content:text,local:true},{role:'assistant',content:answer,local:true}]);
+          record(profile,isGame?'Игровой сеанс':'Плеер');
+          mic.speak(answer);
+          return;
+        }
+      } catch {
+        setNotice('Не удалось связаться с главным окном Chinazes.');
+        return;
+      } finally {setBusy(false);}
+    }
     const manualSearch = studioSearch || (webMode && !spoken && !once && !sources);
     const plan = manualSearch || (!once && !sources && !images.length && !isDot)
-      ? planSearch(text, messages, manualSearch) : null;
+      ? (intent?.action === 'hint' ? null : planSearch(text, messages, manualSearch)) : null;
     if (plan?.clarify) {
       setNotice(plan.clarify);
       return;
@@ -732,6 +760,7 @@ function Conversation({
     }
     // Display one-off exchanges and failed turns without replaying them to a model.
     const displayed = { ...user };
+    if (intent?.action === 'hint') displayed.content = text.split('\nДай одну подсказку')[0];
     if (once) displayed.content = 'Облако · ' + once.label + '\n' + text;
     if (sources)
       displayed.content =

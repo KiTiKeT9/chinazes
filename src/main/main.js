@@ -86,9 +86,11 @@ const SERVICE_PARTITIONS = [
 ];
 
 function createWindow() {
+  const position = require('./placement').rememberPosition('main');
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
+    ...position.bounds,
     minWidth: 1000,
     minHeight: 640,
     frame: false,
@@ -107,17 +109,23 @@ function createWindow() {
   // Open maximized by default — feels more like a full app and gives webviews room.
   require('./game-overlay').installOverlay(mainWindow, chez.show, detachedPanels);
   getOrchestrator().setMainWindow(mainWindow);
-  mainWindow.maximize();
+  if (position.maximized !== false) mainWindow.maximize();
+  position.watch(mainWindow);
 
-  if (process.env.NODE_ENV === 'development') {
-    mainWindow.loadURL('http://127.0.0.1:5173');
-    mainWindow.webContents.openDevTools({ mode: 'detach' });
-  } else {
-    const options = process.argv.includes('--plugins-demo') ? {query: {demo: 'plugins'}} : {};
-    mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'), options).then(() => {
-      if (process.argv.includes('--chez-preview')) return chez.preview();
-    }).catch(error => console.error('[Chinazes] launch failed', error.message));
-  }
+  const loadMain = (recover='') => {
+    const query = recover ? {recover} : process.argv.includes('--plugins-demo') ? {demo:'plugins'} : {};
+    if (process.env.NODE_ENV === 'development') {
+      mainWindow.loadURL('http://127.0.0.1:5173/?'+new URLSearchParams(query));
+      mainWindow.webContents.openDevTools({ mode: 'detach' });
+    } else {
+      mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'), {query}).then(() => {
+        if (!recover && process.argv.includes('--chez-preview')) return chez.preview();
+      }).catch(error => console.error('[Chinazes] launch failed', error.message));
+    }
+  };
+  const recovery = require('./recovery').installRecovery(mainWindow,loadMain);
+  mainWindow.diagnostics = recovery.events;
+  loadMain(recovery.first);
 
   mainWindow.on('closed', () => {
     chez.close();

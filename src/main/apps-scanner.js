@@ -492,6 +492,16 @@ async function removeApp(id) {
 
 // -------------------- IPC --------------------
 function register(sources) {
+  // A one-shot, local lookup for Chez. Never send process lists or file paths.
+  ipcMain.handle('apps:playing', async event => {
+    if (event.sender !== sources?.getMain?.()?.webContents || event.senderFrame !== event.sender.mainFrame) return [];
+    const cache = await loadCache();
+    if (process.platform !== 'win32' || !cache?.apps?.some(a=>a.source==='steam')) return [];
+    const running = new Set(parseRegOutput(await regQuery('HKCU\\Software\\Valve\\Steam\\Apps'))
+      .filter(row => Number(row.values.Running?.data)===1)
+      .map(row => row.keyPath.split('\\').pop()));
+    return cache.apps.filter(a=>a.source==='steam' && running.has(String(a.steamAppId))).map(a=>a.name).slice(0,5);
+  });
   ipcMain.handle('apps:list', async () => {
     const cur = (await loadCache()) || { apps: [], scannedAt: 0 };
     let dirty = false;

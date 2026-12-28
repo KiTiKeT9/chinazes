@@ -190,6 +190,7 @@ contextBridge.exposeInMainWorld('chinazes', {
     },
   },
   apps: {
+    playing: () => ipcRenderer.invoke('apps:playing'),
     list:    ()      => ipcRenderer.invoke('apps:list'),
     scan:    mode    => ipcRenderer.invoke('apps:scan',mode),
     launch:  (id)    => ipcRenderer.invoke('apps:launch', id),
@@ -213,7 +214,15 @@ contextBridge.exposeInMainWorld('chinazes', {
     },
     answer: (requestId, sourceId) => ipcRenderer.send('screen-share:answer', { requestId, sourceId }),
   },
+  diagnostics: action=>ipcRenderer.invoke('recovery:status',action),
   updater: {
+    rollbackTarget: () => ipcRenderer.invoke('updater:rollback-target'),
+    rollback: () => ipcRenderer.invoke('updater:rollback'),
+    onRollback: cb => {
+      const listener = (_,value)=>cb(value);
+      ipcRenderer.on('updater:rollback-progress',listener);
+      return ()=>ipcRenderer.removeListener('updater:rollback-progress',listener);
+    },
     check:   () => ipcRenderer.invoke('updater:check'),
     install: () => ipcRenderer.invoke('updater:install'),
     defer: () => ipcRenderer.invoke('updater:defer'),

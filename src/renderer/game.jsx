@@ -5,12 +5,13 @@ import {BrandIcon} from './components/Icons.jsx';
 import {serviceOf} from './panes.js';
 import avatar from './chinazes.png';
 import './game.css';
+import {TransportIcon, Artwork, PlayModes, QueueView, Timeline} from './components/PlayerTools.jsx';
 
 const api = window.game;
 const key = 'chinazes:overlay-draft';
-const clock = seconds => Math.floor(seconds/60) + ':' + String(Math.floor(seconds%60)).padStart(2,'0');
 
 function Player({windows, visible}) {
+  const [queueFor, showQueue] = useState('');
   const [picked, pick] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [skip, setSkip] = useState(null);
@@ -41,10 +42,12 @@ function Player({windows, visible}) {
     const timer = setTimeout(() => setRefreshing(false), 550);
     return () => clearTimeout(timer);
   }, [refreshing]);
-  function command(action, item = source) {
+  const expanded = !!(track?.queue && queueFor === source.key);
+  const send = (action, extra) => command(action,source,extra);
+  function command(action, item = source, extra) {
     if (action === 'prev' || action === 'next') setSkip({key:trackKey});
-    else setSkip(null);
-    if (item?.track) api.command({action, owner:item.owner, id:item.id}).then(ok => {
+    else if (action !== 'queue') setSkip(null);
+    if (item?.track) api.command({...extra,action, owner:item.owner, id:item.id}).then(ok => {
       if (!ok) api.command('sync');
     });
   }
@@ -68,8 +71,10 @@ function Player({windows, visible}) {
         </button>)}
       </div>}
     </div>
-    <div className="now-playing">
-      <div className="disc" aria-hidden="true"><img src={avatar} alt="" /></div>
+    <div className={'now-playing' + (expanded?' expanded':'')}>
+      {expanded ? <QueueView key={source.key} track={track} send={send} target="panel"/> :
+        <Artwork url={track?.artwork} fallback={<div className="disc" aria-hidden="true"><img src={avatar} alt="" /></div>}/>}
+
       {track && <div className="playing-from" role="status">
         {source.label} · {skip?.key === trackKey
           ? (skip.failed ? 'Трек не сменился. Проверь очередь.' : 'Переключаем…')
@@ -78,18 +83,15 @@ function Player({windows, visible}) {
       <h1 title={track?.title}>{track ? track.title || 'Без названия' : 'Музыка не играет'}</h1>
       {track ? track.artist && <p title={track.artist}>{track.artist}</p> :
         <p>Запусти трек во вкладке Chinazes. Звук других программ здесь не отображается.</p>}
-      {track?.duration > 0 && <div className="timeline">
-        <span>{clock(track.currentTime)}</span>
-        <progress value={track.currentTime} max={track.duration} aria-label="Воспроизведение"/>
-        <span>{clock(track.duration)}</span>
-      </div>}
+      {track && <Timeline key={trackKey} track={track} send={send}/>}
       {track && <div className="transport">
-        <button aria-label="Предыдущий" onClick={()=>command('prev')}>⏮</button>
+        <button aria-label="Предыдущий" onClick={()=>command('prev')}><TransportIcon name="prev"/></button>
         <button aria-label={track.paused ? 'Воспроизвести' : 'Пауза'} onClick={()=>command(track.paused?'play':'pause')}>
-          {track.paused ? '▶' : 'Ⅱ'}
+          <TransportIcon name={track.paused?'play':'pause'}/>
         </button>
-        <button aria-label="Следующий" onClick={()=>command('next')}>⏭</button>
+        <button aria-label="Следующий" onClick={()=>command('next')}><TransportIcon name="next"/></button>
       </div>}
+      {track && <PlayModes track={track} send={send} open={expanded} toggle={()=>showQueue(expanded?'':source.key)}/>}
     </div>
   </section>;
 }

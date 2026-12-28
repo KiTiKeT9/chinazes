@@ -13,7 +13,7 @@ const searchKey = name=>name.normalize('NFKC').toLowerCase().replace(/ё/g,'е')
 
 import {useGames,changeGame} from './gameSessions'
 import GameCard from './GameCard.jsx'
-export default function AppsLauncher({ open, onClose }) {
+export default function AppsLauncher({ open, onClose, services }) {
   const {games,active}=useGames()
  const [detail,inspect]=useState(null)
  useEffect(()=>{if(!open)inspect(null);const hide=()=>onClose();window.addEventListener('cc-hide-library',hide);return()=>window.removeEventListener('cc-hide-library',hide)},[open,onClose])
@@ -366,7 +366,7 @@ export default function AppsLauncher({ open, onClose }) {
               </main>
             </div>
 
-            {detail&&<GameCard item={detail} launch={launch} close={()=>inspect(null)}/>}
+            {detail&&<GameCard services={services} item={detail} launch={launch} close={()=>inspect(null)}/>}
             <footer className="apps-launcher__foot">
               В библиотеке · {apps.length}
               {scannedAt > 0 && ` · отсканировано ${new Date(scannedAt).toLocaleString()}`}

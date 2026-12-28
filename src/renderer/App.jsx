@@ -1,8 +1,9 @@
-import {startup,initialFocus,useSession} from './components/WorkspaceTools.jsx';
+import {startup,initialFocus,useSession,RecoveryNotice} from './components/WorkspaceTools.jsx';
 import Center,{useCenterEvents,Schedule} from './components/Center'
 import {usePalette} from './components/Palette'
 import {useHub,powerMode} from './hub'
 import {useGames,useLaunchEvents} from './components/gameSessions'
+import {AmbientLight} from './components/Ambience.jsx';
 import {canDetach} from './components/GuestLife.jsx';
 import {dropZone,DropHint} from './components/SplitTools.jsx';
 import Workspaces, {useWorkspaces,WorkspaceList} from './components/Workspaces.jsx';
@@ -435,6 +436,64 @@ export default function App() {
     const notify=api?.on('notification',detail=>window.dispatchEvent(new CustomEvent('chinazes-notification',{detail})));
     return ()=>{off?.();notify?.()};
   },[sidebarServices]);
+  function dragTab(event) {
+    const pane = event.target.closest('.pane:not(.pane--background)');
+    const from = registry.drag;
+    if (!from) return;
+    const dest = pane?.dataset.slot;
+    const active = event.currentTarget.querySelector('.tab-destination');
+    if (active && active!==pane) active.classList.remove('tab-destination');
+    if (!dest || from.slot===dest) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect=event.ctrlKey?'copy':'move';
+    pane.classList.add('tab-destination');
+  }
+  async function dropTab(event) {
+    const origin=registry.drag;
+    const pane=event.target.closest('.pane:not(.pane--background)');
+    const dest=pane?.dataset.slot;
+    if (!origin || !dest || origin.slot===dest) return;
+    event.preventDefault();
+    pane.classList.remove('tab-destination');
+    const copy=event.ctrlKey;
+    const slots=paneSlots(panes);
+    const src=registry.current.get(origin.slot);
+    const tab=src?.tabs.find(t=>t.id===origin.id);
+    if (!tab || !slots.includes(dest) || !slots.includes(origin.slot)) return;
+    const id=serviceOf(origin.slot);
+    if (src.tabs.length===1 && !copy && serviceOf(dest)!==id) {
+      dispatch({type:'exchange',first:origin.slot,second:dest});
+      return;
+    }
+    const keep=copy || src.tabs.length===1;
+    const guest=src.guest(tab.id);
+    if (!/^https?:\/\//i.test(tab.url)) return;
+    try {
+      if (!keep && guest && !await canDetach(guest)) {
+        setPanelError('Вкладка занята. Сохрани ввод и останови воспроизведение или перетащи с Ctrl, чтобы открыть копию.');
+        return;
+      }
+      if (!registry.current.get(origin.slot)?.tabs.some(t=>t.id===tab.id && t.url===tab.url)) return;
+      // Preserve the service partition. Never silently open a private tab inside a different service.
+      const existing = serviceOf(dest)===id ? dest : panes.mounted.find(slot=>serviceOf(slot)===id && !slots.includes(slot));
+      const target = existing || [id,id+':copy',id+'@drop1',id+'@drop2'].find(slot=>!slots.includes(slot));
+      if (!target || detached.current.has(id)) {setPanelError('Сначала верни отдельное окно.');return;}
+      const group=registry.current.get(target);
+      const entry={url:tab.url,title:tab.title,pinned:tab.pinned,group:tab.group};
+      if (group) group.restore({...entry,index:group.tabs.length});
+      else {
+        const key='chinazes:tabs:'+target;
+        const old=JSON.parse(localStorage.getItem(key)||'null');
+        const tabs=Array.isArray(old?.tabs) ? old.tabs : [];
+        const index=entry.pinned ? 0 : tabs.length;
+        tabs.splice(index,0,entry);
+        localStorage.setItem(key,JSON.stringify({tabs,activeIndex:index,vertical:!!old?.vertical}));
+      }
+      if (target!==dest) dispatch({type:'workspace',slots:slots.map(slot=>slot===dest ? target : slot)});
+      if (!keep) src.release(tab.id);
+      setPanelError('');
+    } catch {setPanelError('Перенос не удался. Проверь загрузку страницы.');}
+  }
   async function detach(slot){
     const before=slot===panes.left;
     const view=webviewRefs.current[slot];
@@ -552,6 +611,7 @@ export default function App() {
       style={{...appearance.style,'--iris':palette.color,'--chat-width':chatWidth+'vw', '--accent': activeSvc?.accent || '#5865f2', '--accent-gradient': activeSvc?.gradient || 'linear-gradient(135deg, #7289da 0%, #5865f2 100%)', '--media-accent': mediaPlaying ? mediaAccent : (activeSvc?.accent || '#5865f2') }}
     >
       {glass&&<SceneArt appearance={appearance} active={!center&&!savingPower&&onHome&&!settingsOpen&&!chatWide&&!picker&&!appsOpen&&!notesOpen&&!quick&&!coBrowseOpen}/>}
+      {glass && <AmbientLight appearance={appearance} intensity={palette.prefs.light} saving={savingPower}/>}
       {uiPrefs.autoHide && !onHome && !picker && !expanded && !chatWide && glass && <div className="dock-sensor" aria-hidden="true"/>}
       {appearance.snow && !savingPower && !chatWide && !expanded && !settingsOpen && <Snowfall effect={palette.effect} density={appearance.prefs.snowDensity} />}
       {appearance.notice&&<div className="look-notice" role="status">{appearance.notice}</div>}
@@ -609,7 +669,7 @@ export default function App() {
           onOpenYouTubeMiniPlayer={hiddenIds.has('youtube') ? null : openYouTubeMiniPlayer}
           proxyStatus={proxyState.status}
         />
-        <main data-tiles={multi?slots.length:undefined} style={multi?{'--col':(axis==='column'?cross:splitRatio)*100+'%','--row':(axis==='column'?splitRatio:cross)*100+'%'}:undefined} inert={onHome||picker||chatWide?'':undefined} className={`app__content ${secondarySvc ? 'app__content--split' : ''} ${resizing ? 'app__content--resizing' : ''}`} ref={dragRef} data-axis={axis}>
+        <main onDragOver={dragTab} onDrop={dropTab} data-tiles={multi?slots.length:undefined} style={multi?{'--col':(axis==='column'?cross:splitRatio)*100+'%','--row':(axis==='column'?splitRatio:cross)*100+'%'}:undefined} inert={onHome||picker||chatWide?'':undefined} className={`app__content ${secondarySvc ? 'app__content--split' : ''} ${resizing ? 'app__content--resizing' : ''}`} ref={dragRef} data-axis={axis}>
           {drop!==false && <DropHint zone={drop}/>}
           {resizing && <div className="resize-overlay" />}
           {panes.mounted.map(slot => {
@@ -641,6 +701,9 @@ export default function App() {
           onSelect={onSelectService}
         />
       )}
+      {!picker && <RecoveryNotice services={sidebarServices}
+        restore={slots=>{setFocus(null);dispatch({type:'workspace',slots});showApp();}}
+        diagnostics={()=>openCenter({section:'updates'})}/>}
       {panelError && <button className="hub-error" onClick={()=>setPanelError('')}>{panelError} ×</button>}
       {quick&&<QuickFind services={orderedServices} panes={panes} registry={registry} views={webviewRefs}
         open={onSelectService} visit={visitSlot} assistant={askAssistant} features={uiPrefs.features}
@@ -671,7 +734,7 @@ export default function App() {
 
       <AIChatPanel suggestionKey={hubPrefs.chezHints === false ? null : gameSession ? 'game' : secondarySvc ? 'split' : mediaPlaying ? 'music' : null}
         onWideChange={setChatWide} glass={glass} returnToApp={returnToApp} setChatWidth={setChatWidth} chatWidth={chatWidth} assistantRequest={assistantRequest} hub={assistantHub} onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
-      <AppsLauncher open={appsOpen} onClose={() => setAppsOpen(false)} />
+      <AppsLauncher services={sidebarServices} open={appsOpen} onClose={() => setAppsOpen(false)} />
       <CoBrowse open={coBrowseOpen} onClose={() => setCoBrowseOpen(false)} getActiveWebview={getActiveWebview} />
       <UpdateToast paused={!splashDone || !!picker || !!center} />
       <ScreenSharePicker />

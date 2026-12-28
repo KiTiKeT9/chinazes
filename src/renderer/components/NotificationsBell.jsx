@@ -28,7 +28,7 @@ function timeAgo(ts) {
 }
 
 export default function NotificationsBell({ onOpenService, services }) {
-  const { dnd, dndUntil, timerAt } = useHub();
+  const { gameQuiet, dnd, dndUntil, timerAt } = useHub();
   const [settings, setSettings] = useState(false);
   const [filter, setFilter] = useState('');
   const [items, setItems] = useState(loadHistory);
@@ -181,10 +181,11 @@ export default function NotificationsBell({ onOpenService, services }) {
             )}
           </div>
           <label className="hub-setting alert-dnd">
-            Не беспокоить {dnd && dndUntil > 0 ? 'до ' + new Date(dndUntil).toLocaleTimeString('ru') : ''}
+            Не беспокоить {gameQuiet ? '· игровой профиль' : dnd && dndUntil > 0 ? 'до ' + new Date(dndUntil).toLocaleTimeString('ru') : ''}
             <input
               type="checkbox"
               checked={dnd}
+              disabled={gameQuiet}
               onChange={(e) => updateHub({ dnd: e.target.checked, dndUntil: 0 })}
             />
           </label>
