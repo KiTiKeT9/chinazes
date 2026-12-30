@@ -176,3 +176,38 @@ test('Remote rejects a cancelled startup and an expired confirmation', async t=>
   await assert.rejects(start);
   assert.equal(server.status().phase,'off');
 });
+
+test('Multiple devices share the player but keep their own sessions and transfers',async t=>{
+  const {RemoteDevices}=require('./src/main/remote/devices');
+  const pool=new RemoteDevices({networks:()=>[loopback]});
+  t.after(()=>pool.stop());
+  const events=[];
+  pool.bindPlayer({enabled:value=>events.push(value)});
+  const connect=async()=>{
+    await pool.start(loopback.address,{chat:true,files:true});
+    const s=pool.session;
+    s.code='123456'; s.phase='pending'; s.label='Phone';
+    pool.current.approve(s.code);
+    assert.equal(s.expires,null);
+    assert.equal(s.timer,null);
+    return pool.selected;
+  };
+  const a=await connect();
+  pool.current.transfer(pool.session,{name:'one.txt',data:Buffer.from('test')});
+  const b=await connect();
+  assert.equal(pool.status().devices.length,2);
+  assert.ok(!pool.status().outbox);
+  pool.select(a);
+  assert.equal(pool.status().outbox.name,'one.txt');
+  pool.session.lastSeen-=90000;
+  assert.equal(pool.status().devices[0].online,false);
+  pool.configure({chat:false,files:false});
+  assert.ok(!pool.status().outbox);
+  pool.current.stop();
+  assert.equal(pool.selected,b);
+  assert.equal(pool.session.permissions.chat,false);
+  assert.deepEqual(events,[true]);
+  pool.stop();
+  assert.deepEqual(events,[true,false]);
+  assert.equal(pool.status().devices.length,0);
+});

@@ -28,6 +28,11 @@
 .remote-access details>input {margin:10px 0}
 .remote-games {max-height:190px;overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere}
 .remote-games .cc-line {padding:6px 0}
+.remote-device {display:flex;align-items:center;text-align:left;justify-content:space-between;gap:8px}
+.remote-device [data-online] {font-size:12px;color:#b7b2c7}
+.remote-device [data-online=true] {color:#94e7ce}
+.remote-device [data-online]:before {content:'●';font-size:10px;margin-right:6px}
+.remote-devices .remote-actions {margin:3px 0 0}
 .remote-in {background:#ffffff08;border-radius:12px;padding:12px}
 .remote-in p {user-select:text}
 .remote p[role=alert] {color:#ffb2a6}

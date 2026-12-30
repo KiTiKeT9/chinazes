@@ -154,7 +154,10 @@ class RemoteServer {
     this.assertLive(s);
     if (s.phase !== 'pending' || code!==s.code) fail(409,'Повтори привязку');
     s.phase='active'; s.code=null;
-    this.expiry(s,8*3600000);
+    clearTimeout(s.timer);
+    s.timer=null;
+    s.expires=null;
+    s.since=s.lastSeen=Date.now();
     this.player?.enabled(true);
     this.changed();
   }
@@ -211,6 +214,7 @@ class RemoteServer {
     if (req.headers['content-type'] !== (upload ? 'application/octet-stream' : 'application/json')) fail(415);
     const pair = req.url==='/pair';
     if (!pair && (!s.token || s.ip!==ip || req.headers.authorization!=='Bearer '+s.token)) fail(401);
+    if (!pair && s.phase==='active') s.lastSeen=Date.now();
     const json = (obj={ok:true}) => {
       res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});
       res.end(JSON.stringify(obj));
@@ -238,6 +242,8 @@ class RemoteServer {
     if (pair) {
       if (s.phase!=='pair' || input.ticket!==s.ticket) fail(401,'Нужен новый QR-код');
       s.ticket=s.qr=null;
+      const ua=req.headers['user-agent'] || '';
+      s.label=['iPhone','iPad','Android','Windows','Macintosh','Linux'].find(label=>ua.includes(label)) || 'Браузер';
       s.ip=ip; s.phase='pending'; s.token=secret();
       s.code=String(randomInt(1000000)).padStart(6,'0');
       this.expiry(s,120000);

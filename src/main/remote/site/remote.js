@@ -92,12 +92,11 @@
     } catch {
       if (generation!==n || !token) return;
       if (!offlineSince) offlineSince=Date.now();
-      if (Date.now()-offlineSince>60000) return closed('Связь с ПК потеряна');
       show('connected',false);show('gate',true);show('retry',true);
       text('status','Связь прервана');text('code','');
-      text('hint','Проверь сеть и пульт на ПК. Пробую подключиться снова.');
+      text('hint','Проверь сеть и пульт на ПК. Если сеанс завершён, отсканируй новый QR-код.');
     } finally {
-      if (n===generation && token) timer=setTimeout(poll,document.hidden?12000:1500);
+      if (n===generation && token) timer=setTimeout(poll,document.hidden?12000:offlineSince?5000:1500);
     }
   }
 
@@ -260,7 +259,12 @@
     try {await request('/disconnect');} catch { /* Local sign-out also works offline. */ }
     closed('Телефон отключён');
   };
-  by('retry').onclick=()=>ticket&&!token?start():poll();
+  by('reconnect').onclick=by('retry').onclick=async()=>{
+    if (ticket&&!token) return start();
+    await poll();
+    if (token && !offlineSince) toast('Связь восстановлена');
+  };
+  window.addEventListener('online',()=>{if (token) poll();});
   document.addEventListener('visibilitychange',()=>{if (!document.hidden) poll();});
   async function start() {
     if (ticket) {

@@ -29,7 +29,7 @@
       <div class="record"><img src="/chez.png" alt="Чез"></div>
       <h1 id="status">Подключение…</h1>
       <strong id="code"></strong><p id="hint">Подожди несколько секунд</p>
-      <button id="retry" hidden>Повторить</button>
+      <button id="retry" hidden>Переподключить</button>
     </section>
     <div id="connected" hidden>
       <section id="music">
@@ -82,6 +82,7 @@
         <div class="heading"><h1>Нагрузка</h1><span class="online">На ПК</span></div>
         <article><h2>Процессор</h2><strong id="cpu"></strong><progress max="100" aria-label="Загрузка процессора"></progress></article>
         <article><h2>Оперативная память</h2><strong id="ram"></strong><progress max="100" aria-label="Использование памяти"></progress><p id="memory"></p></article>
+        <article><h2>Подключение к ПК</h2><p>Если пульт перестал обновляться, восстанови связь в этой вкладке.</p><button id="reconnect">Переподключить</button></article>
       </section>
       <nav aria-label="Разделы">
         <button data-page="music" aria-pressed="true"><svg><use href="#note"/></svg>Музыка</button>

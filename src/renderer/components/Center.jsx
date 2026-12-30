@@ -77,7 +77,7 @@ export function CenterButton() {
     phone.inbox ? 'Принять с телефона' : 'Телефон подключён';
   return (
     <>
-    {['pending','active'].includes(phone.phase) &&
+    {(phone.count>0 || phone.phase==='pending') &&
       <button className="remote-live" aria-label={label} title={label} type="button" onClick={()=>openCenter('remote')}>
         <Icon d={sections.find(s=>s[0]==='remote')[2]}/>
         <i data-attention={phone.phase==='pending' || phone.inbox}/>
