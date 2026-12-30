@@ -28,7 +28,7 @@ function timeAgo(ts) {
 }
 
 export default function NotificationsBell({ onOpenService, services }) {
-  const { gameQuiet, dnd, dndUntil, timerAt } = useHub();
+  const { gameQuiet, dnd, dndUntil, timerAt, streamer } = useHub();
   const [settings, setSettings] = useState(false);
   const [filter, setFilter] = useState('');
   const [items, setItems] = useState(loadHistory);
@@ -37,6 +37,7 @@ export default function NotificationsBell({ onOpenService, services }) {
     return Number.isFinite(stored) ? Math.max(0, Math.min(items.length, stored)) : 0;
   });
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (streamer) setOpen(false); }, [streamer]);
   const wrapRef = useRef(null);
   const filtered = filter ? items.filter((n) => n.serviceId === filter) : items;
   useEffect(() => {
@@ -61,6 +62,7 @@ export default function NotificationsBell({ onOpenService, services }) {
   useEffect(() => () => audioRef.current?.pause(), []);
   useEffect(() => {
     function onNotif({ detail }) {
+      if (getHub().streamer) return;
       const { serviceId, serviceName, payload: p } = detail || {};
       if (!serviceId || (!p?.title && !p?.body)) return;
       const policy = alertsFor(serviceId);
@@ -137,6 +139,10 @@ export default function NotificationsBell({ onOpenService, services }) {
     setUnread(0);
   }
 
+  if(streamer) return <button className="stream-badge" title="Отключить режим стримера"
+    aria-label="Отключить режим стримера" onClick={()=>updateHub({streamer:false})}>
+    <span aria-hidden="true">●</span> Стрим
+  </button>;
   return (
     <div className="notif-bell" ref={wrapRef}>
       <button

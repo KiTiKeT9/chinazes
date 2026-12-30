@@ -7,6 +7,13 @@ function subscribeChez(channel, callback) {
 }
 
 contextBridge.exposeInMainWorld('chinazes', {
+  remote: {
+    admin: data => ipcRenderer.invoke('remote:admin', data),
+    onRequest: cb => subscribeChez('remote-request', cb),
+    onChange: cb => subscribeChez('remote-change', cb),
+    reply: (id, value) => ipcRenderer.send('remote:reply', id, value),
+  },
+  setStreamer: enabled => ipcRenderer.send('privacy:streamer', enabled),
   game: {
     session: config => ipcRenderer.send('game:session',config),
     action: (name,id) => ipcRenderer.invoke('game:action', name,id),
@@ -62,6 +69,10 @@ contextBridge.exposeInMainWorld('chinazes', {
     status: () => ipcRenderer.invoke('plugins:status'),
   },
   chez: {
+    documents: request => ipcRenderer.invoke('chez:documents',request),
+    regionKey: key => ipcRenderer.invoke('chez:region-key',key),
+    pickRegion: () => ipcRenderer.invoke('chez:region-pick'),
+    onRegion: cb => subscribeChez('region',cb),
     hubRequest: data => ipcRenderer.invoke('chez:hub-request', data),
     onHubRequest: cb => subscribeChez('hub-request', cb),
     hubResult: (key, result) => ipcRenderer.invoke('chez:hub-result', key, result),

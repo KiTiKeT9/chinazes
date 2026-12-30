@@ -1,0 +1,9 @@
+{
+  "format": "chinazes-gallery-1",
+  "themes": [
+    {"name":"Полярная станция","author":"Chinazes","scene":"polar","effect":"stars","accent":"#93ead9","opacity":59,"radius":22,"shade":20,"density":92,"speed":65,"icons":"float"},
+    {"name":"После дождя","author":"Chinazes","scene":"city","effect":"rain","accent":"#ffad94","opacity":66,"radius":16,"shade":30,"density":74,"speed":115,"icons":"pulse"},
+    {"name":"Цветение","author":"Chinazes","scene":"dawn","effect":"petals","accent":"#ffbfd2","opacity":48,"radius":29,"shade":14,"density":58,"speed":60,"icons":"float"},
+    {"name":"Тихий перевал","author":"Chinazes","scene":"dusk","effect":"flakes","accent":"#b3ccff","opacity":70,"radius":18,"shade":20,"density":46,"speed":75,"icons":"off"}
+  ]
+}

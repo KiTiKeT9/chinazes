@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createBlink, voiceShape } from './chezFace.mjs';
 import sheet from '../chez.png';
-import { lowPower } from '../hub.js';
+import { lowPower, useHub } from '../hub.js';
+import { canInitiate, expressions, rhythm } from './chezReactions.mjs';
+import { defaults } from './character.mjs';
 
 export function useAvatar(three, values) {
   const canvas = useRef(null);
@@ -48,39 +50,53 @@ function Portrait() {
 }
 
 export const modelKey = (id) => (id === 'chez' ? 'chez:3d' : 'chez:3d:' + id);
-export default function Chez({ speaking, busy, listening, desktop, character, profileId = 'chez' }) {
+export default function Chez({ speaking, busy, listening, desktop, character = defaults, expression,
+  quietInteraction, profileId = 'chez' }) {
   const [three, setThree] = useState(
     () => location.search === '?portrait=1' || localStorage.getItem(modelKey(profileId)) === 'yes'
   );
   const [failed, setFailed] = useState(false);
   const [reaction, setReaction] = useState(null);
-  const [mood,feel]=useState(0)
+  const prefs = useHub();
+  const lastMusic = useRef(-Infinity);
+  const receive = useRef(null);
+  const blocked = quietInteraction || speaking || listening || busy || !character.music;
+  const reduced = lowPower() || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const stopMusic = () => setReaction(r => r?.name === 'dance' ? null : r);
+  receive.current = event => {
+    if (event === 'music-stop') return stopMusic();
+    if (event !== 'music' || blocked || reaction || document.hidden || !canInitiate(prefs, character)) return;
+    const now = performance.now();
+    if (now - lastMusic.current < rhythm(prefs).music * 1000) return;
+    lastMusic.current = now;
+    setReaction({ name: 'dance', ...expressions.dance, start: now / 1000 });
+  };
   useEffect(() => {
-    let timer;
-    const change = e => {
-      feel(e.detail);
-      clearTimeout(timer);
-      timer = setTimeout(() => feel(0), 8000);
-    };
-    const react = e => {
-      setReaction({name:e.detail, duration:1.9, start:performance.now()/1000});
-      change({detail:e.detail === 'curious' ? -1 : 1});
-    };
-    window.addEventListener('cc-mood',change);
-    window.addEventListener('cc-react',react);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('cc-mood',change);
-      window.removeEventListener('cc-react',react);
-    };
+    const channel = new BroadcastChannel('chinazes:character');
+    channel.onmessage = e => receive.current(e.data);
+    return () => channel.close();
   }, []);
+  useEffect(() => {
+    if (blocked || !canInitiate(prefs, character)) stopMusic();
+  }, [blocked, prefs, character.quietStart, character.quietEnd]);
+  useEffect(() => {
+    if (character.emotions && expression && expression.start + expression.duration > performance.now() / 1000)
+      setReaction(expression);
+  }, [expression, character.emotions]);
+  useEffect(() => {
+    if (!reaction) return;
+    const remaining = (reaction.start + reaction.duration) * 1000 - performance.now();
+    const timer = setTimeout(() => setReaction(null), remaining);
+    return () => clearTimeout(timer);
+  }, [reaction]);
+  const mood = reaction?.mood || 0;
   const canvas = useAvatar(three, {
     mood,
     character,
     speaking,
     busy,
     listening,
-    reaction,
+    reaction: reduced && !reaction?.manual ? null : reaction,
     onFail: () => {
       setFailed(true);
       setThree(false);
@@ -90,7 +106,7 @@ export default function Chez({ speaking, busy, listening, desktop, character, pr
     localStorage.setItem(modelKey(profileId), three ? 'yes' : 'no');
   }, [three, profileId]);
   return (
-    <section className="chez" data-mood={mood}>
+    <section className="chez" data-mood={reduced ? 0 : mood} data-reaction={reaction?.name} data-still={reduced || undefined}>
       {three ? (
         <canvas
           ref={canvas}
@@ -100,6 +116,7 @@ export default function Chez({ speaking, busy, listening, desktop, character, pr
       ) : (
         <Portrait />
       )}
+      {reaction?.name === 'dance' && !reduced && <div className="chez-notes" aria-hidden="true"><i>♫</i><i>♪</i><i>♪</i></div>}
       <span>
         {failed
           ? '3D недоступно'
@@ -109,16 +126,16 @@ export default function Chez({ speaking, busy, listening, desktop, character, pr
               ? 'Говорю'
               : busy
                 ? 'Думаю…'
-                : three
+                : reaction?.label || (three
                   ? 'Потяни для поворота'
                   : desktop
                     ? 'На рабочем столе'
-                    : 'Я здесь'}
+                    : 'Я здесь')}
       </span>
       {three && (
         <button
           className="ai-chip chez-wave"
-          onClick={() => setReaction({ name: 'wave', duration: 2.2, start: performance.now() / 1000 })}
+          onClick={() => setReaction({ name: 'wave', ...expressions.wave, manual: true, start: performance.now() / 1000 })}
         >
           Помаши
         </button>

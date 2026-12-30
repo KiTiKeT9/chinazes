@@ -35,6 +35,16 @@ const { getMemoryTree } = require('./memory-tree');
 const { getAutoFetch } = require('./auto-fetch');
 
 let mainWindow;
+ipcMain.on('privacy:streamer', (event, enabled) => {
+  if (event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame &&
+      typeof enabled === 'boolean') {
+    mainWindow.streamer = enabled;
+    if (enabled) {
+      mainWindow.remote?.stop();
+      chez.suspendPrivateTools();
+    }
+  }
+});
 const detachedPanels = require('./panels')(()=>mainWindow);
 require('./center')(()=>mainWindow,detachedPanels);
 const adFilter = require('./adblock').createFilter();
@@ -109,7 +119,8 @@ function createWindow() {
   });
 
   // Open maximized by default — feels more like a full app and gives webviews room.
-  require('./game-overlay').installOverlay(mainWindow, chez.show, detachedPanels);
+  mainWindow.remote = require('./remote').installRemote(mainWindow);
+  require('./game-overlay').installOverlay(mainWindow, chez.show, detachedPanels, mainWindow.remote);
   getOrchestrator().setMainWindow(mainWindow);
   if (position.maximized !== false) mainWindow.maximize();
   position.watch(mainWindow);
@@ -269,6 +280,7 @@ function suppressSecurityPrompts(ses) {
   });
   const denyHandler = (_wc, perm, callback) => callback(false);
   ses.setPermissionRequestHandler((_wc, perm, cb) => {
+    if (perm === 'notifications' && mainWindow?.streamer) return cb(false);
     // Deny USB/serial/HID/bluetooth that could surface security-key UI.
     if (['usb', 'serial', 'hid', 'bluetooth'].includes(perm)) return cb(false);
     cb(true);
@@ -276,10 +288,9 @@ function suppressSecurityPrompts(ses) {
   // Some Chromium permissions are checked synchronously (e.g. Notification.permission)
   // and need a separate handler — without this, sites see "default" / "denied" and
   // never even ask the user, so desktop notifications stay silent.
-  // Notifications always granted — site-side patch in webview-preload.js
-  // relies on Notification.permission === 'granted' to fire.
+  // The host check covers service workers outside the guest preload too.
   ses.setPermissionCheckHandler((_wc, perm) => {
-    if (perm === 'notifications') return true;
+    if (perm === 'notifications') return !mainWindow?.streamer;
     if (['usb', 'serial', 'hid', 'bluetooth'].includes(perm)) return false;
     return true;
   });

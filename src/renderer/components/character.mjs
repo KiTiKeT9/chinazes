@@ -3,6 +3,7 @@ export const defaults = {
   outfit: 'classic',
   accessory: 'none',
   personality: 'calm',
+  emotions: true,
   music: true,
   apps: true,
   sleep: true,
@@ -24,7 +25,7 @@ export function idleReaction(config, seconds, random = Math.random()) {
   if (config.sleep && seconds >= 90) return 'sleep';
   const choices =
     config.personality === 'lively'
-      ? ['jump', 'dance', 'wave', 'joy']
+      ? ['jump', 'wave', 'joy']
       : ['bow', 'wave', 'curious', 'curious'];
   return choices[Math.floor(random * choices.length)];
 }

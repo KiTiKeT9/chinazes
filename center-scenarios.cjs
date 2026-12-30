@@ -46,9 +46,12 @@ module.exports = async ({ win, run, click, guest, check, capture, q, ids, vk, yt
   await click('[aria-label=YouTube]', true);
   await wait(950);
   const before = await run(ids);
+  // Pin only the hint assertion to daytime, even on overnight CI.
+  await run('window.realHour = Date.prototype.getHours; Date.prototype.getHours=()=>12;void 0');
   await click('.dock-ai');
   await has('.chez-suggestion');
   await click('.chez-suggestion button');
+  await run('Date.prototype.getHours=window.realHour;delete window.realHour');
   await check(q('.ai-chat-textarea') + '.value', 'Поменяй панели местами');
   assert.equal(requests.length,0);
   await field('.ai-chat-textarea','');

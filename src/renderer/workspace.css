@@ -657,3 +657,31 @@
 .service--tabbed[data-vertical] .tab-chip:has(.group-label) .tab-chip__fav { display:none }
 .service--tabbed[data-vertical] .group-label { max-width:32%; padding:2px 3px; flex:none }
 .service--tabbed[data-vertical] .tab-chip__title { min-width:0 }
+.stream-cover {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 18px;
+  color: #bfbacb;
+  background: radial-gradient(ellipse at 50% 100%, #38232e, #171521 70%);
+  border-radius: 16px;
+}
+.stream-cover strong { font-size: 19px; color: #ffd9d5; }
+.stream-badge {
+  border: 1px solid #ffaaa55c;
+  border-radius: 20px;
+  background: #42232e;
+  color: #ffcdc9;
+  font-weight: 600;
+  padding: 6px 11px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.stream-badge span { color: #ff8e88; }
+.stream-badge:hover { background: #733648; }
+.cc-line.stream-setting { padding: 12px 16px; border: 1px solid #ffffff20; border-radius: 14px; cursor: pointer; }
+.cc-line.stream-setting small { display: block; margin-top: 4px; line-height: 1.45; color: var(--muted, #c0bbce); }
+.cc-line.stream-setting:has(:checked) { background: #ff959510; border-color: #ff95956b; }

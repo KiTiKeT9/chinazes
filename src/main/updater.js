@@ -11,6 +11,7 @@ function init({ window, logger = console }) {
   }
   const enabled = () => settings().autoUpdate !== false;
   autoUpdater.logger = logger;
+  require('./resume').installResume(autoUpdater.httpExecutor, require('electron').net);
   autoUpdater.autoDownload = enabled();
   autoUpdater.autoInstallOnAppQuit = false;
 
@@ -31,7 +32,7 @@ function init({ window, logger = console }) {
     const message = String(error?.message || error);
     const reason = /ENOSPC|not enough space/i.test(message) ? 'space'
       : /sha512|signature|checksum/i.test(message) ? 'integrity'
-      : /net::|ENOTFOUND|ECONN|ETIMEDOUT|network/i.test(message) ? 'network' : 'unknown';
+      : /net::|ENOTFOUND|ECONN|ETIMEDOUT|network|fetch failed|premature close|terminated/i.test(message) ? 'network' : 'unknown';
     window.diagnostics?.add('update',reason);
     publish({ event: 'error', reason });
   }
@@ -91,7 +92,7 @@ function init({ window, logger = console }) {
     // Re-arm the exit hook only once the write and atomic rename have succeeded.
     if (autoUpdater.autoInstallOnAppQuit) autoUpdater.addQuitHandler?.();
     publish({ event: 'downloaded', version: state.version, saved, onQuit: autoUpdater.autoInstallOnAppQuit });
-    if (window.isDestroyed() || window.isFocused() || !Notification.isSupported()) return;
+    if (window.isDestroyed() || window.streamer || window.isFocused() || !Notification.isSupported()) return;
     try {
       const note = new Notification({
         title: 'Обновление Chinazes готово',

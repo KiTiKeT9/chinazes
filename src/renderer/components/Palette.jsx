@@ -4,6 +4,8 @@ import { read } from '../hub';
 import { scenes } from './Appearance';
 import {ThemeEditor} from './Ambience.jsx';
 import PanelStyles from './PanelStyles';
+import {effects, iconModes} from './community.mjs';
+import {Community, MotionStudio} from './ThemeStudio.jsx';
 const colors = ['#ccbaff', '#8ee8da', '#ffacb3', '#ffd39d', '#a7caff', '#e4eca2'];
 const recipes = [
   ['Аметист', 'dusk', 0, 'snow', 22, 48],
@@ -16,15 +18,7 @@ const recipes = [
   ['Алый дождь', 'city', 3, 'rain', 14, 54],
   ['Первый снег', 'dawn', 4, 'flakes', 28, 48],
 ];
-export const effects = {
-  snow: 'По сезону',
-  flakes: 'Снег',
-  rain: 'Дождь',
-  leaves: 'Листья',
-  glow: 'Светлячки',
-  petals: 'Сакура',
-  off: 'Выкл.',
-};
+export {effects};
 export function usePalette(appearance) {
   const [prefs, set] = useState(() => read('chinazes:palette', {}));
   const [storageError, setStorageError] = useState(false);
@@ -77,6 +71,8 @@ export function usePalette(appearance) {
     storageError,
     color: prefs.auto ? auto : /^#[a-f0-9]{6}$/i.test(prefs.accent) ? prefs.accent : colors[prefs.color],
     motion: prefs.motion ?? true,
+    speed: Number.isInteger(prefs.speed) && prefs.speed>=25 && prefs.speed<=200 ? prefs.speed : 100,
+    icons: Object.hasOwn(iconModes,prefs.icons) ? prefs.icons : prefs.motion===false ? 'off' : 'float',
     effect: Object.hasOwn(effects, prefs.effect) ? prefs.effect : 'snow',
   };
 }
@@ -113,6 +109,8 @@ export function Gallery({ appearance: a, palette: p, services, slots }) {
       effect: p.effect,
       auto: !!p.prefs.auto,
       motion: p.motion,
+      speed: p.speed,
+      icons: p.icons,
       panels: Object.fromEntries(Object.entries(p.prefs.panels || {}).filter(([id]) =>
         services.some(s => !s.custom && (s.id === id || id === s.id + ':copy')))),
     };
@@ -139,7 +137,7 @@ export function Gallery({ appearance: a, palette: p, services, slots }) {
       if (
         v.format !== 'chinazes-theme-1' ||
         !scenes.some((s) => s.id === v.scene) ||
-        !Object.hasOwn(effects, v.effect) ||
+        typeof v.effect !== 'string' || !Object.hasOwn(effects, v.effect) ||
         !Number.isInteger(v.color) ||
         !colors[v.color]
       )
@@ -170,6 +168,8 @@ export function Gallery({ appearance: a, palette: p, services, slots }) {
         light:Number.isFinite(v.light) ? Math.min(100,Math.max(0,v.light)) : 0,
         auto: v.auto === true,
         motion: v.motion === true,
+        speed:Number.isInteger(v.speed) && v.speed>=25 && v.speed<=200 ? v.speed : 100,
+        icons:typeof v.icons==='string' && Object.hasOwn(iconModes,v.icons) ? v.icons : 'off',
       });
       a.update(patch);
       info('Тема применена');
@@ -188,10 +188,13 @@ export function Gallery({ appearance: a, palette: p, services, slots }) {
     <div className="cc-form">
       {p.storageError && <small role="alert">Не удалось сохранить палитру. Изменения действуют до перезапуска.</small>}
       <div className="cc-chips">
-        {['Все','С эффектами','Спокойные','Мои темы'].map(k =>
+        {['Все','С эффектами','Спокойные','Сообщество','Мои темы'].map(k =>
           <button key={k} aria-pressed={category === k} onClick={() => browse(k)}>{k}</button>)}
       </div>
-      {category === 'Мои темы' ? <>
+      {category === 'Сообщество' ? <Community scenes={scenes} apply={v=>{
+        apply(v.scene,0,v.effect,v.radius,v.opacity,{accent:v.accent,icons:v.icons,speed:v.speed});
+        a.update({shade:v.shade,snowDensity:v.density,blur:0});
+      }}/> : category === 'Мои темы' ? <>
         <form className="cc-line" onSubmit={e => {
           e.preventDefault();
           if (!name.trim() || saved.length >= 24) return;
@@ -227,6 +230,7 @@ export function Gallery({ appearance: a, palette: p, services, slots }) {
           </button>
         ))}
       </div>}
+      <MotionStudio appearance={a} palette={p}/>
       <ThemeEditor appearance={a} palette={p}/>
       <PanelStyles services={services} slots={slots} palette={p} appearance={a} colors={colors} />
       <DesktopWallpaper appearance={a} />
@@ -251,24 +255,6 @@ export function Gallery({ appearance: a, palette: p, services, slots }) {
             />
           ))}
         </div>
-        <label className="cc-line">
-          Эффект
-          <select
-            aria-label="Эффект"
-            value={p.effect}
-            onChange={(e) => {
-              const effect = e.target.value;
-              p.update({ effect });
-              a.update({ snow: effect === 'snow' ? 'auto' : effect === 'off' ? 'off' : 'on' });
-            }}
-          >
-            {Object.entries(effects).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </label>
         <label className="cc-line">
           Увеличивать значки при наведении
           <input

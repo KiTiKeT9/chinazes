@@ -99,7 +99,7 @@ export function useWork({
     window.addEventListener('chinazes:stage-code', stage);
     return () => window.removeEventListener('chinazes:stage-code', stage);
   }, [open]);
-  async function prepare(text, images = [], force, spoken = false) {
+  async function prepare(text, images = [], force, spoken = false, region = null) {
     const browser = !desktop && !images.length && !force && browserRequest(text);
     if (browser) {
       if (!profile.launch || (browser.search && !allowed(profile, 'search'))) {
@@ -143,6 +143,7 @@ export function useWork({
       const data = {
         task,
         options,
+        region,
         keepDraft: !!force || spoken,
         text: text || 'Опиши, что видишь на изображении.',
         images,
@@ -163,6 +164,7 @@ export function useWork({
   }
   function execute(job, followup = false) {
     const { text, target, images, task, selected, repeat } = job;
+    if (selected?.region && (followup || repeat)) return;
     const helper = rows.find((p) => p.id === target.id);
     if (
       !helper ||

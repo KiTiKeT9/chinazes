@@ -73,6 +73,7 @@ app
     const testContext = process.argv.includes('--context');
     if (!testContext) {
       ipcMain.handle('chez:preferences', () => null);
+      ipcMain.handle('chez:region-key', (_, key) => key === '');
       ipcMain.handle('chez:panel', () => ({provider:'ai',hotkey:'F9',prompt:''}));
     }
     const win = new BrowserWindow({
@@ -86,7 +87,7 @@ app
       },
     });
     if (process.env.CHINAZES_HUB_ONLY || ['--hub','--center','--resources','--live-wallpaper','--notes',
-      '--game-panel','--updater','--music','--mixer'].some(flag=>process.argv.includes(flag))) {
+      '--game-panel','--updater','--music','--mixer','--customize','--region','--reactions','--remote'].some(flag=>process.argv.includes(flag))) {
       require(asset('src/main/center.js'))(()=>win);
     }
     const ttRoute = require(asset('src/main/tiktok.js')).installTikTok(
@@ -94,7 +95,7 @@ app
     );
     const chez = testContext && require(asset('src/main/chez-desktop.js')).installChez(() => win);
     const run = script => win.webContents.executeJavaScript(script).catch(error=>{
-      if (process.argv.includes('--resources')) console.error('Failed fixture expression',script.slice(0,125));
+      if (['--resources','--customize','--region'].some(flag=>process.argv.includes(flag))) console.error('Failed fixture expression',script.slice(0,125));
       throw error;
     });
     const capture = async (name) => {
@@ -285,6 +286,10 @@ app
       return;
     }
     await wait(3800);
+    if(process.argv.includes('--customize')){
+      await require('./customize-scenarios.cjs')({win,run,click,guest,check,capture,q:query,vk,asset,play});
+      app.exit(0);return;
+    }
     if(process.argv.includes('--live-wallpaper')){
       await require('./live-wallpaper-smoke.cjs')({win,run,click,check,capture,query});
       app.exit(0);return;
@@ -310,7 +315,7 @@ app
       app.exit(0);return;
     }
     if (testContext) {
-      await require('./context-scenarios.cjs')({win,run,click,guest,check,capture,query,ids,vk,yt,chez,asset,local});
+      await require('./context-scenarios.cjs')({win,run,click,guest,check,capture,query,ids,vk,yt,chez,asset,local,play});
       app.exit(0);
       return;
     }

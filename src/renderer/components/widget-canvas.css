@@ -1,0 +1,15 @@
+.widget-canvas { position:relative; flex:none; width:100%; isolation:isolate }
+.widget-canvas[data-edit=true] { border-radius:17px; background:radial-gradient(circle,#fff3 1px,transparent 1.4px) 0 0/14px 14px,#0b0d281f; outline:1px solid #fff2 }
+.dashboard .widget-canvas article { position:absolute; overflow:hidden; padding:0; container-type:inline-size }
+.widget-canvas .wc-content { padding:14px 16px; display:flex; flex-direction:column; gap:5px; justify-content:safe center; height:100%; overflow:auto; scrollbar-width:thin }
+.widget-canvas .wc-content textarea {flex:1; min-height:54px; resize:none}
+.widget-canvas .wc-content > strong {font-size:clamp(34px,17cqw,76px)}
+.widget-canvas[data-edit=true] .wc-content {opacity:.65; padding-top:40px}
+.dashboard .widget-canvas article[data-moving=true] { z-index:2; border-color:var(--iris); box-shadow:0 12px 30px #0005 }
+.dashboard .wc-move,.dashboard .wc-size { position:absolute; touch-action:none; z-index:1; background:#151629db; user-select:none; color:var(--iris); outline-color:var(--iris); }
+.dashboard .wc-move { inset:0 0 auto; justify-content:space-between; height:36px; border-width:0 0 1px; border-radius:0; cursor:grab; padding:0 12px }
+.dashboard .wc-move:active { cursor:grabbing }
+.dashboard .wc-move small { font-size:11px; font-variant-numeric:tabular-nums }
+.dashboard .wc-size { right:0; bottom:0; width:32px; height:32px; cursor:nwse-resize; padding:0; border-radius:12px 0 0 }
+.dashboard .widget-canvas button:focus-visible {outline:2px solid var(--iris);outline-offset:-3px}
+.wc-actions {display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px}

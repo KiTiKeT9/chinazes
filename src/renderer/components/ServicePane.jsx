@@ -1,6 +1,7 @@
 import {paneDrag} from './WorkspaceTools.jsx';
 import { SplitTools } from './SplitTools.jsx';
 import { HubIcon } from './HubPopover.jsx';
+import { useHub, privateService } from '../hub.js';
 import GuestLife from './GuestLife.jsx';
 import React, { useCallback } from 'react';
 import { TikTokShortcut, TikTokView } from './TikTok.jsx';
@@ -32,6 +33,7 @@ export default function ServicePane({
   pendingRestore,
 }) {
   const primary = slot === panes.left;
+  const masked = useHub().streamer && privateService(service);
   const index = paneSlots(panes).indexOf(slot);
   const visible = focus ? slot === focus : index >= 0;
   const split = !!panes.right;
@@ -115,7 +117,12 @@ export default function ServicePane({
           )}
         </div>
       )}
-      <div className="pane__body" key="body">
+      {visible && masked && <div className="stream-cover" role="status">
+        <strong>Режим стримера</strong>
+        <span>Содержимое скрыто. Вкладка продолжает работать.</span>
+      </div>}
+      <div className="pane__body" key="body" inert={masked ? '' : undefined}
+        style={masked ? {visibility:'hidden',opacity:0,pointerEvents:'none',position:'absolute',inset:0} : undefined}>
         {service.virtual === 'zapret' ? (
           <ZapretPanel visible={visible} onOpenSettings={onSettings} />
         ) : service.virtual === 'organizer' ? (

@@ -135,7 +135,7 @@ export function orbit() {
       head.rotation.y = damp(head.rotation.y, look * 0.35);
       head.rotation.z = damp(
         head.rotation.z,
-        (listening ? 0.14 : 0) + act('curious') * 0.31 + (busy ? 0.08 * Math.sin(t * 3) : 0),
+        (listening ? 0.14 : 0) + act('curious') * 0.31 - act('support') * 0.16 + (busy ? 0.08 * Math.sin(t * 3) : 0),
       );
       head.rotation.x = 0.3 * (act('bow') + asleep);
       const lid = Math.max(blink(t), asleep);

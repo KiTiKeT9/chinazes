@@ -11,7 +11,7 @@ export function running() {
   return live;
 }
 const pending = new Map();
-export function launchGame(id) {
+export function launchGame(id,signal) {
   if (pending.has(id)) return pending.get(id);
   const task = (async()=>{
     const prefs=book()[id];
@@ -28,6 +28,7 @@ export function launchGame(id) {
         activity('game','Игры','Модель осталась в памяти','Чез занята или сервер недоступен. Продолжаю запуск.');
       }
     }
+    if (signal?.aborted) return false;
     return window.chinazes.apps.launch(id);
   })().finally(()=>pending.delete(id));
   pending.set(id,task);

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { serviceOf } from '../panes.js';
+import { useHub } from '../hub.js';
 import { BrandIcon } from './Icons.jsx';
 import { aliases } from './assistantActions.mjs';
 import {launchGame} from './gameSessions';
@@ -55,7 +56,8 @@ export default function QuickFind({
       [s.id, ...Object.keys(aliases).filter((a) => aliases[a] === s.id)].join(' '),
     ),
   );
-  for (const slot of panes.mounted) {
+  const {streamer} = useHub();
+  for (const slot of streamer ? [] : panes.mounted) {
     const s = services.find((s) => s.id === serviceOf(slot));
     if (!s || s.virtual) continue;
     const group = registry.current.get(slot);
@@ -89,7 +91,7 @@ export default function QuickFind({
     dock: 'Панель приложений',
   }))
     add('Настройки', label, () => settings(key));
-  if (features.ai) {
+  if (features.ai && !streamer) {
     add('Чез', 'Открыть чат', () => assistant(''));
     for (const prompt of [
       'Поменяй окна местами',

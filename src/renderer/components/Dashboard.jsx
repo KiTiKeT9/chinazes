@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { widgetGrid } from './widgetGrid.mjs';
-import { read } from '../hub.js';
+import WidgetCanvas from './WidgetCanvas.jsx';
+import { names } from './widgetCanvas.mjs';
+import { read, useHub } from '../hub.js';
 import { serviceOf } from '../panes.js';
 import { BrandIcon } from './Icons.jsx';
 
-const names = { clock: 'Часы', weather: 'Погода', note: 'Блокнот', player: 'Плеер', recent: 'Недавние' };
 const key = 'chinazes:widgets';
 function save(k, v) {
   try {
@@ -325,8 +326,11 @@ export default function Dashboard({ services, visit, search, features }) {
   function size(id, props) {
     store({ ...sizes, [id]: { ...sizes[id], ...props } });
   }
-  const free = sizes.grid === true;
-  const shown = items.filter((id) => id !== 'note' || features.notes);
+  const canvas = sizes.canvas === true;
+  const free = !canvas && sizes.grid === true;
+  const { streamer } = useHub();
+  const allowed = id => (id !== 'note' || features.notes) && !(streamer && ['note','recent'].includes(id));
+  const shown = items.filter(allowed);
   const { layout, columns, empty } = widgetGrid(shown, sizes, pixels);
   function position(source, cell, target) {
     if (!layout[source] || source === target) return;
@@ -370,7 +374,7 @@ export default function Dashboard({ services, visit, search, features }) {
       {edit && (
         <div className="dash-edit">
           {Object.entries(names)
-            .filter(([id]) => id !== 'note' || features.notes)
+            .filter(([id]) => allowed(id))
             .map(([id, label]) => (
               <button
                 key={id}
@@ -381,18 +385,23 @@ export default function Dashboard({ services, visit, search, features }) {
                 {shown.includes(id) ? '✓' : '+'} {label}
               </button>
             ))}
-          <button aria-pressed={free} onClick={() => store({ ...sizes, grid: !free })}>
+          <button aria-pressed={free} onClick={() => store({ ...sizes, canvas:false, grid: !free })}>
             Свободная сетка
           </button>
-          {free && <button onClick={() => store({ grid: true })}>Сбросить сетку</button>}
+          <button aria-pressed={canvas} onClick={() => store({ ...sizes, canvas:!canvas })}>
+            Без сетки
+          </button>
+          {free && <button onClick={() => store({ grid:true, boxes:sizes.boxes, priority:sizes.priority })}>Сбросить сетку</button>}
           <small>
-            {free
+            {canvas ? 'Перетаскивай за заголовок, меняй размер за угол. Стрелки сдвигают на 10 пикселей, с Shift — на один.' : free
               ? 'Перетащи карточку в свободную ячейку или на другую карточку.'
               : 'Перетаскивай карточки или меняй их порядок стрелками.'}
           </small>
         </div>
       )}
-      {shown.length > 0 && (
+      {canvas && <WidgetCanvas ids={shown} widgets={widgets} pixels={pixels} sizes={sizes} store={store}
+        apply={apply} edit={edit} services={services} visit={visit}/>}
+      {!canvas && shown.length > 0 && (
         <div
           className="dash-cards"
           style={

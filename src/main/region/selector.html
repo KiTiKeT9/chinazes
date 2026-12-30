@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'">
+  <title>Чез · Выделение области</title>
+  <link rel="stylesheet" href="selector.css">
+  <script defer src="selector.js"></script>
+</head>
+<body>
+  <main id="stage" tabindex="0" aria-label="Выделение области экрана. Нажми пробел для выделения центра. Стрелки перемещают область, Shift и стрелки меняют размер.">
+    <img id="shot" alt="" draggable="false">
+    <div id="box" hidden>
+      <span class="corner nw"></span><span class="corner ne"></span>
+      <span class="corner sw"></span><span class="corner se"></span>
+      <output id="measure"></output>
+    </div>
+  </main>
+  <section id="guide" class="tray">
+    <svg viewBox="0 0 32 32" width="27" height="27" fill="currentColor" aria-hidden="true">
+      <path d="M16 0C18 12 20 14 32 16C20 18 18 20 16 32C14 20 12 18 0 16C12 14 14 12 16 0"/>
+    </svg>
+    <div><strong>Выдели область для Чез</strong><small>Потяни мышью или нажми пробел</small></div>
+    <button class="close" type="button" aria-label="Отменить выделение">Esc</button>
+  </section>
+  <section id="tools" class="tray" hidden aria-label="Что сделать с фрагментом">
+    <button id="explain" type="button" title="Объяснить · Enter">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 7 3 9 10 10-7 1-9 3-10 10-1-7-3-9-10-10 7-1 9-3 10-10Z"/></svg>
+      Объяснить
+    </button>
+    <button id="translate" type="button" title="Перевести · T">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3M5 8c2 4 4 6 7 8M12 5c-1 6-5 10-10 12m10 4 5-12 5 12m-8-4h6"/></svg>
+      Перевести
+    </button>
+    <button class="square" type="button" id="reset" title="Выделить заново" aria-label="Выделить заново">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 9"/></svg>
+    </button>
+    <button class="close square" type="button" title="Отмена · Esc" aria-label="Отмена">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+    </button>
+    <small>Дальше — проверка снимка и выбор модели</small>
+  </section>
+</body>
+</html>

@@ -77,6 +77,7 @@ export function rig(model) {
     const action = (name) => blend(name, reaction?.name === name ? envelope : 0, 18);
     const sleep = action('sleep'),
       joy = action('joy'),
+      support = action('support'),
       curious = action('curious');
     const jaw = face(t, dt, sleep,state.mood||0);
     const wave = action('wave'),
@@ -112,7 +113,7 @@ export function rig(model) {
         listeningTilt +
         wave * 0.12 +
         dance * 0.095 * sin(age * 5.5 - 0.38) +
-        0.23 * curious +
+        0.23 * curious - 0.12 * support +
         0.12 * sleep,
       11,
       dt
@@ -122,7 +123,7 @@ export function rig(model) {
       0.064 * jaw +
         thought * sin(t * 2.3) +
         0.014 * cos(t * 2) +
-        0.18 * bow +
+        0.18 * bow + support * (0.08 - 0.045 * cos(age * 5)) +
         0.29 * sleep -
         0.08 * joy -
         0.019 * amplitude * cos(2 * stride - 0.25),

@@ -191,6 +191,17 @@
   .twilight .titlebar {
     gap: 4px;
   }
+  /* At compact widths the workspace button must reserve its own space. */
+  .twilight .titlebar .space-switch {
+    position: static;
+    transform: none;
+    flex-shrink: 0;
+  }
+  .twilight .titlebar .space-switch .hub-pop {
+    left: 12%;
+    right: auto;
+    transform: none;
+  }
   .twilight .titlebar__netstats {
     margin: 0;
     padding: 4px;
@@ -202,6 +213,11 @@
     padding: 0 10px;
     gap: 6px;
   }
+  .twilight .space-switch .hub-trigger span { max-width: 122px; }
+}
+@media (max-width: 900px) {
+  .twilight .titlebar .titlebar__brand-text,
+  .twilight .titlebar .titlebar__netstats { display: none; }
 }
 .twilight .app__body {
   flex-direction: column;

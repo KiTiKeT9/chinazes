@@ -1,4 +1,5 @@
 import { isLocalModel } from './voicePolicy.mjs';
+import { kindOf, kinds, isDone, memoryIntent, normalize } from './longMemory.mjs';
 
 export const templates = [
   ['Свой', '✦', 'Отвечай на языке собеседника. Если задача неясна, задай уточняющий вопрос.'],
@@ -47,21 +48,30 @@ export function visibleFacts(profile) {
   return profile.facts.filter((f) => !f.project || f.project === profile.project);
 }
 
-export function saveFact(profile, value, id, project = profile.project) {
+export function saveFact(profile, value, id, project = profile.project, options = {}) {
   const text = value.trim();
   if (!text || text.length > 500) throw new Error('Воспоминание должно содержать от 1 до 500 символов.');
+  const old = id && visibleFacts(profile).find(f => f.id === id);
+  if (id && !old) throw Error('Запись уже удалена или изменился проект.');
+  if (old) project = old.project;
   const remaining = profile.facts.filter((f) => f.id !== id);
-  if (remaining.some((f) => f.project === project && f.text.toLowerCase() === text.toLowerCase()))
+  if (remaining.some((f) => f.project === project && normalize(f.text) === normalize(text)))
     throw new Error('Такое воспоминание уже есть.');
   if (remaining.length >= 200) throw new Error('Сохранено 200 фактов. Удали ненужные записи.');
-  const device = isLocalModel(profile.provider) || profile.facts.some((f) => f.id === id && f.device);
+  const device = isLocalModel(profile.provider) || old?.device || options.device;
+  const kind = kindOf({text, kind:options.kind || old?.kind});
+  const fact = { id:id || crypto.randomUUID(), text, project, kind, updated:Date.now(),
+    ...(device && {device:true}), ...(old?.pinned && {pinned:true}),
+    ...(kind === 'task' && (old?.done || options.done) && {done:true}) };
   return {
     ...profile,
-    facts: [{ id: id || crypto.randomUUID(), text, project, ...(device && { device: true }) }, ...remaining],
+    facts: [fact, ...remaining],
   };
 }
 
 export function memoryCommand(phrase) {
+  const intent = memoryIntent(phrase);
+  if (intent) return intent;
   const clean = phrase.trim().replace(/^чез[,\s]+/i, '');
   if (/^(?:что ты (?:обо мне )?помнишь(?: обо мне)?|покажи память)[?!.]*$/i.test(clean))
     return { list: true };
@@ -84,14 +94,18 @@ export function systemPrompt(profile, base, question) {
   const role = profile.id === 'chez' ? base : 'Твоё имя — ' + profile.name + '.\n' + profile.prompt;
   if (!profile.memory) return role;
   const query = words(question);
+  const focus = /задач|незаверш|список дел|осталось|что сделать/iu.test(question) ? 'task' :
+    /игр|прохожд|прогресс/iu.test(question) ? 'game' : /люблю|предпоч|вкус/iu.test(question) ? 'preference' : '';
   const facts = visibleFacts(profile)
-    .filter((f) => !f.device || isLocalModel(profile.provider))
-    .map((f,index) => ({ ...f, index, score: [...words(f.text)].filter((w) => query.has(w)).length }))
+    .filter((f) => !isDone(f) && (!f.device || isLocalModel(profile.provider)))
+    .map((f,index) => ({ ...f, index, score: [...words(f.text)].filter((w) => query.has(w)).length * 4 +
+      (kindOf(f) === focus ? 3 : 0) + (f.pinned ? 2 : 0) }))
     .sort((a, b) => b.score - a.score)
     .slice(0, 8)
     // Keep an identical set of facts in the same order so follow-ups reuse the prompt prefix.
     .sort((a,b) => profile.provider==='strata' ? a.index-b.index : 0)
-    .map((f) => f.text);
+    .map((f) => kindOf(f) === 'note' ? f.text :
+      (kindOf(f) === 'task' ? 'Открытое дело' : kinds[kindOf(f)]) + ' · ' + f.text);
   if (!facts.length) return role;
   return (
     role +

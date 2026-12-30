@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { templates, newProfile, saveFact, visibleFacts, usesDot } from './assistants.mjs';
+import { kinds, kindOf, changeFact, matchFacts, isDone } from './longMemory.mjs';
+import './memory.css';
 import { providerCatalog } from './providerCatalog.js';
 import { read } from '../hub.js';
 import { HubIcon } from './HubPopover.jsx';
@@ -349,91 +351,91 @@ function Editor({ initial, rows, save, remove, back, close, run, options, chezUs
 function Memory({ profile, save, run, isDot }) {
   const [edit, setEdit] = useState(null);
   const [text, setText] = useState('');
+  const [kind, choose] = useState('');
+  const [local, restrict] = useState(false);
   const [filter, search] = useState('');
+  const [tab, select] = useState('all');
   const facts = visibleFacts(profile);
+  const result = matchFacts(facts, tab, filter);
+  const locked = isLocalModel(profile.provider) || !!edit?.device;
   function begin(fact) {
     setEdit(fact);
     setText(fact?.text || '');
+    choose(fact?.id ? kindOf(fact) : (Object.hasOwn(kinds, tab) ? tab : ''));
+    restrict(!!fact?.device);
+  }
+  function change(f, patch) {
+    run(() => save(changeFact(profile, f.id, patch)));
   }
   return (
     <>
       <label className="as-toggle">
-        <input
-          type="checkbox"
-          checked={profile.memory}
-          onChange={(e) => run(() => save({ ...profile, memory: e.target.checked }))}
-        />
+        <input type="checkbox" checked={profile.memory}
+          onChange={(e) => run(() => save({ ...profile, memory: e.target.checked }))}/>
         Учитывать память в ответах
       </label>
-      <p>
-        {isDot
-          ? 'Dot получает только текущий вопрос. Воспоминания ему не передаются.'
-          : 'Факты хранятся на этом устройстве. Если опция включена, до 8 фактов попадут в запрос выбранной модели. История чата хранится отдельно.'}
-      </p>
-      <textarea
-        aria-label="Воспоминание"
-        rows={3}
-        maxLength={500}
-        value={text}
-        placeholder="Например, я люблю слушать фонк"
-        onChange={(e) => setText(e.target.value)}
-      />
-      <div className="as-tools">
-        <button
-          className="as-primary"
-          disabled={!text.trim()}
-          onClick={() =>
-            run(async () => {
-              await save(saveFact(profile, text, edit?.id, edit?.project ?? profile.project));
+      <p>{isDot ? 'Dot получает только текущий вопрос. Воспоминания ему не передаются.' :
+        'До 8 подходящих записей попадут в запрос модели. Закреплённые получают приоритет. Выполненные дела исключены.'}</p>
+      <section className="memo">
+        <div className="memo-tools">
+          <input type="search" aria-label="Поиск по памяти" placeholder="Поиск по памяти" value={filter}
+            onChange={e => search(e.target.value)}/>
+          <button className="as-primary memo-add" onClick={() => begin({})}>+ Запись</button>
+        </div>
+        <div className="memo-tabs" role="group" aria-label="Категории памяти">
+          {Object.entries({all:'Активные',...kinds, done:'Готово'}).map(([key,label]) =>
+            <button className="ai-chip" key={key} data-category={key} aria-pressed={tab === key}
+              onClick={() => select(key)}>{label} <b>{matchFacts(facts,key).length}</b></button>)}
+        </div>
+        {edit && <div className="memo-editor">
+          <select aria-label="Категория записи" value={kind} onChange={e => choose(e.target.value)}>
+            <option value="">Определить по тексту</option>
+            {Object.entries(kinds).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+          <textarea autoFocus aria-label="Воспоминание" rows={3} maxLength={500} value={text}
+            placeholder="Например, я предпочитаю короткие ответы" onChange={e => setText(e.target.value)} />
+          <label className="as-toggle">
+            <input type="checkbox" checked={locked || local} disabled={locked} onChange={e => restrict(e.target.checked)}/>
+            Только для локальных моделей
+          </label>
+          <div className="as-tools">
+            <button className="as-primary" disabled={!text.trim()} onClick={() => run(async () => {
+              const updated = saveFact(profile, text, edit.id, edit.project ?? profile.project, { kind, device:local });
+              await save(updated);
+              select(isDone(updated.facts[0]) ? 'done' : 'all');
+              search('');
               begin(null);
-            })
-          }
-        >
-          {edit ? 'Сохранить изменения' : 'Запомнить'}
-        </button>
-        {edit && (
-          <button className="ai-chip" onClick={() => begin(null)}>
-            Отмена
-          </button>
-        )}
-      </div>
-      <h3>Воспоминания · {facts.length}</h3>
-      {facts.length > 4 && (
-        <input placeholder="Поиск по памяти" value={filter} onChange={(e) => search(e.target.value)} />
-      )}
-      {!facts.length && (
-        <p>
-          Скажи или напиши в чате «Запомни, что я изучаю Python». Команда «Что ты помнишь?» покажет
-          сохранённые факты.
-        </p>
-      )}
-      {facts
-        .filter((f) => f.text.toLowerCase().includes(filter.toLowerCase()))
-        .map((f) => (
-          <div key={f.id} className="as-fact">
-            <p>
-              {f.project ? 'В этом проекте' : 'Во всех проектах'}
-              {f.device && ' · только для локальных моделей'}
-            </p>
-            <div>{f.text}</div>
-            <div className="as-tools">
-              <button className="ai-chip" onClick={() => begin(f)}>
-                Изменить
-              </button>
-              <button
-                className="ai-chip"
-                onClick={() =>
-                  run(async () => {
-                    await save({ ...profile, facts: profile.facts.filter((v) => v.id !== f.id) });
-                    if (edit?.id === f.id) begin(null);
-                  })
-                }
-              >
-                Забыть
-              </button>
-            </div>
+            })}>{edit.id ? 'Сохранить изменения' : 'Запомнить'}</button>
+            <button className="ai-chip" onClick={() => begin(null)}>Отмена</button>
           </div>
+        </div>}
+        {!result.length && <p className="memo-empty">{filter ? 'Совпадений нет. Попробуй другие слова.' :
+          tab === 'done' ? 'Здесь появятся выполненные дела.' :
+          tab === 'task' ? 'Напиши «Добавь дело купить корм для кота».' :
+          'Добавь запись или скажи «Запомни, что я изучаю Python».'}</p>}
+        {result.map(f => (
+          <article key={f.id} className="as-fact" data-kind={kindOf(f)} data-done={isDone(f)}>
+            <div className="memo-heading">
+              <strong>{isDone(f) ? 'Выполнено' : kinds[kindOf(f)]}</strong>
+              {f.pinned && !isDone(f) && <small>Закреплено</small>}
+              {f.updated && <time>{new Date(f.updated).toLocaleDateString('ru-RU')}</time>}
+            </div>
+            <div className="memo-entry">{f.text}</div>
+            <p>{f.project ? 'В этом проекте' : 'Во всех проектах'}{f.device && ' · только локально'}</p>
+            <div className="as-tools">
+              <button className="ai-chip" onClick={() => begin(f)}>Изменить</button>
+              {kindOf(f) === 'task' && <button className="ai-chip memo-complete"
+                onClick={() => change(f,{done:!f.done})}>{f.done ? 'Вернуть' : '✓ Готово'}</button>}
+              {!isDone(f) && <button className="ai-chip memo-pin" aria-pressed={!!f.pinned}
+                onClick={() => change(f,{pinned:!f.pinned})}>{f.pinned ? 'Открепить' : 'Закрепить'}</button>}
+              <button className="ai-chip" onClick={() => run(async () => {
+                await save({ ...profile, facts: profile.facts.filter(v => v.id !== f.id) });
+                if (edit?.id === f.id) begin(null);
+              })}>Забыть</button>
+            </div>
+          </article>
         ))}
+      </section>
     </>
   );
 }
@@ -583,7 +585,7 @@ export default function AssistantManager({ manager, isDot, chezUsesDot, page, cl
                     ? 'У проекта отдельный чат. Новые факты видны только здесь.'
                     : 'Общие факты доступны во всех проектах этого ассистента. Для отдельного чата выбери сохранённое рабочее пространство.'}
                 </p>
-                <Memory {...{ profile, save, run, isDot }} />
+                <Memory key={profile.project} {...{ profile, save, run, isDot }} />
               </>
             )}
           </>

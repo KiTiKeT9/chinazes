@@ -23,6 +23,7 @@ let prefs = {
   tiktokAutoplay: true,
   priority: '',
   dnd: false,
+  streamer: false,
   alerts: {},
   ...read(key, {}),
 };
@@ -32,9 +33,11 @@ export function subscribe(fn) {
   return () => subscribers.delete(fn);
 }
 let profile = null;
-let effective = prefs;
+// Stream privacy wins over game overrides, without changing the saved DND timer.
+const privacy = value => value.streamer ? { ...value, dnd: true } : value;
+let effective = privacy(prefs);
 function refresh() {
-  effective = applyProfile(prefs, profile);
+  effective = privacy(applyProfile(prefs, profile));
   subscribers.forEach(fn => fn());
 }
 export const getBaseHub = () => prefs;
@@ -68,6 +71,7 @@ export const profiles = [
 ];
 const voiceChats = new Set(['discord', 'lolka', 'telegram']);
 const messengers = new Set([...voiceChats, 'vk', 'gmail', 'instagram', 'x']);
+export const privateService = s => s.custom || s.virtual === 'organizer' || messengers.has(originalService(s.account || s.id));
 export function isPinned(id) {
   return prefs.pinned[id] ?? messengers.has(originalService(id));
 }

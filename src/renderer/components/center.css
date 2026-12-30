@@ -58,6 +58,8 @@
   font-size: 14px;
 }
 .cc-shell > aside {
+  overflow-y: auto;
+  scrollbar-width: thin;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -88,7 +90,7 @@
   color: #b1afce;
 }
 .cc-shell > aside button {
-  padding: 14px;
+  padding: 12px 14px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -647,6 +649,33 @@
   top: 16px;
   right: 16px;
 }
+.chez-initiative > [role='group'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(115px, 100%), 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 15px;
+  background: #0809167a;
+}
+.chez-initiative button[data-pace] {
+  transition: none;
+  color: #c8c7de;
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid transparent;
+  padding: 8px 3px;
+  border-radius: 11px;
+  background: transparent;
+  cursor: pointer;
+}
+.chez-initiative button[data-pace]:hover { background: #ffffff0a; color: white; }
+.chez-initiative button[data-pace][aria-pressed='true'] {
+  color: var(--cc);
+  border-color: color-mix(in srgb, var(--cc) 36%, transparent);
+  background: color-mix(in srgb, var(--cc) 16%, transparent);
+}
+.chez-initiative label { border-top: 1px solid #ffffff17; padding-top: 12px; }
+.chez-initiative :disabled { opacity: .5; }
 .chez[data-mood='1'] .chez-face {
   rotate: 2.2deg;
   filter: brightness(1.05) saturate(1.1);
@@ -660,6 +689,43 @@
     rotate 0.45s,
     translate 0.45s,
     filter 0.45s;
+}
+.chez-notes {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  overflow: hidden;
+}
+.chez-notes i {
+  position: absolute;
+  left: calc(50% + min(28%, 106px));
+  bottom: 22%;
+  opacity: 0;
+  color: var(--iris, #ffc1b8);
+  font: 600 24px/1 'Segoe UI Symbol', sans-serif;
+  text-shadow: 0 2px 12px currentColor;
+  animation: chez-note 1.7s ease-out 2;
+}
+.chez-notes i:nth-child(2) { left: calc(50% - min(35%, 134px)); animation-delay: .3s; }
+.chez-notes i:nth-child(3) { bottom: 15%; font-size: 17px; animation-delay: .65s; }
+@keyframes chez-note {
+  0% { transform: translate(0,0) rotate(-9deg); }
+  35% { opacity: .95; }
+  100% { transform: translate(14px,-88px) rotate(15deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chez:not([data-still])[data-reaction='dance'] .chez-face {
+    transform-origin: 50% 96%;
+    animation: chez-sway 1.25s ease-in-out 3;
+  }
+  .chez:not([data-still])[data-reaction='bow'] .chez-face { translate: 0 8px; rotate: -3deg; }
+  .chez:not([data-still])[data-reaction='curious'] .chez-face { rotate: 4deg; }
+  .chez:not([data-still])[data-reaction='joy'] .chez-face { translate: 0 -5px; }
+}
+@keyframes chez-sway {
+  0%, 100% { rotate: 0deg; translate: 0 0; }
+  25% { rotate: 3.5deg; translate: 0 4px; }
+  75% { rotate: -3.5deg; translate: 0 4px; }
 }
 .detached .panel-notice {
   position: absolute;

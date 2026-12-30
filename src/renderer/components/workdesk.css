@@ -244,6 +244,25 @@
   flex-direction: column;
   gap: 12px;
 }
+.wd-review h3 { margin: 0; }
+.wd-review[data-region] { gap:9px; container-type:inline-size; }
+.wd-review[data-region] .region-review { gap:7px; padding:9px; }
+.wd-review[data-region] .region-pick {padding:6px; font-size:13px;}
+.wd-review[data-region] .wd-preview {max-height:min(22vh,220px);}
+.wd-review[data-region] textarea { min-height:56px; line-height:1.4; resize:vertical; }
+.wd-review[data-region] .as-tools { border-top:1px solid #ffffff16; }
+@container (min-width: 318px) {
+  .wd-review[data-region] .region-review {grid-template-columns:minmax(0,1fr) auto}
+  .wd-review[data-region] .region-pick {white-space:nowrap; min-height:36px}
+  .wd-review[data-region] .region-pick svg {display:none}
+  .wd-review[data-region] .region-modes .ai-chip {padding:4px;}
+  .wd-review[data-region] .region-review :is(img,small) {grid-column:1/-1}
+}
+@media (max-height: 735px) {
+  .wd-review[data-region] { gap:7px; padding-top:10px; }
+  .wd-review[data-region] .wd-preview {max-height:16vh}
+}
+.wd-review .as-tools { z-index:1; }
 .wd-review > * {
   flex: none !important;
   width: 100%;
@@ -283,6 +302,43 @@
   background: #0c0c14;
   border-radius: 12px;
 }
+.region-setting p[role="alert"] { color:#ffb0a7 }
+.region-review {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  justify-items:center;
+  gap:9px;
+  padding:13px;
+  background:linear-gradient(125deg,#ffc6b811,#bdd5ff08);
+  border:1px solid #ffd1c926;
+  border-radius:16px;
+}
+.region-review .wd-preview {width:100%; min-height:58px; border:1px solid #ffffff15}
+.region-review small {font-size:12px; color:#c9c4d6; line-height:1.55; text-align:center}
+.region-modes {display:grid; grid-template-columns:repeat(2,1fr); gap:5px; width:100%}
+.region-modes .ai-chip {min-height:36px; border-radius:11px}
+.region-modes .ai-chip[aria-pressed=true] {
+  border-color:#ffb49a88; background:#fe958b24; color:#ffc0ac;
+}
+.region-review .region-pick {
+  align-items:center;
+  display:flex;
+  justify-content:center;
+  gap:8px;
+  width:100%;
+  padding:10px;
+  color:#fff1ec;
+  font:inherit;
+  font-size:14px;
+  font-weight:600;
+  border:1px solid #f1e4ff30;
+  border-radius:11px;
+  background:#fff1;
+  cursor:pointer;
+}
+.region-review .region-pick:hover {background:#ffffff21}
+.region-review .region-pick:disabled {opacity:.55;cursor:default}
+.region-review button:focus-visible {outline:2px solid #ffbaaa; outline-offset:2px}
 .ai-chat-panel .connections .as-form {
   margin: 16px 0;
 }

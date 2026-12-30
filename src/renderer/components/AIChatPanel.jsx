@@ -4,6 +4,7 @@ import { StrataQuick } from './LocalServer.jsx';
 import { useWork } from './useWork.js';
 import { Desk } from './WorkDesk.jsx';
 import ScreenReview from './ScreenReview.jsx';
+import { regionPrompt } from './workPolicy.mjs';
 import { Reasoning, AnswerStats } from './AnswerDetails.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -30,6 +31,7 @@ import AssistantManager, { Avatar } from './AssistantManager.jsx';
 import { loadChat, storeChat, updates, selectionKey } from './assistantStore.js';
 import { providerCatalog } from './providerCatalog.js';
 import { memoryCommand, saveFact, systemPrompt, targetFor, usesDot, visibleFacts } from './assistants.mjs';
+import { documentIntent, kinds, kindOf, matchFacts, taskChange } from './longMemory.mjs';
 import { read } from '../hub.js';
 import { actionCandidate } from './assistantActions.mjs';
 import { playIntent } from './playIntent.mjs';
@@ -76,7 +78,8 @@ function StopIcon() {
   );
 }
 
-import {assistantIntent,moodFor} from './labPolicy.mjs'
+import {assistantIntent} from './labPolicy.mjs'
+import { canInitiate, expressionFor, expressions, rhythm } from './chezReactions.mjs';
 import { planSearch, cleanResults, withSearchResults, evidenceFor, groundedAnswer } from './chatSearch.mjs';
 
 function SearchSources({ rows, search }) {
@@ -206,8 +209,40 @@ const hints = {
   music: ['Приглушить уведомления на время музыки?', 'Отключи уведомления на 20 минут'],
 };
 
+function useSuggestion(key, prefs, config) {
+  const [shown, setShown] = useState('');
+  const last = useRef(-Infinity);
+  const [, checkClock] = useState(0);
+  useEffect(() => {
+    if (!key || config.quietStart === config.quietEnd) return;
+    const timer = setInterval(() => checkClock(n => n + 1), 30000);
+    return () => clearInterval(timer);
+  }, [key, config.quietStart, config.quietEnd]);
+  const gap = rhythm(prefs).hints * 1000;
+  const eligible = key && canInitiate(prefs, config);
+  useEffect(() => {
+    if (!eligible) {
+      setShown('');
+      return;
+    }
+    if (shown === key) return;
+    function show() {
+      last.current = Date.now();
+      setShown(key);
+    }
+    const delay = last.current + gap - Date.now();
+    if (delay <= 0) show();
+    else {
+      const timer = setTimeout(show, delay);
+      return () => clearTimeout(timer);
+    }
+  }, [eligible, key, shown, gap]);
+  return eligible && shown === key && hints[key];
+}
+
 function Conversation({
   suggestionKey,
+  region, consumeRegion, regionKey, reportRegion,
   glass,returnToApp,chatWidth,setChatWidth,onWideChange,
   assistantRequest,
   open,
@@ -225,7 +260,14 @@ function Conversation({
   const prefs = useHub();
   const gaming = chez && window.chinazesGame ? gameTarget(prefs.gameModel) : null;
   const [dismissed, dismiss] = useState([]);
-  const promptHint = chez && allowed(profile, 'controls') && !dismissed.includes(suggestionKey) && hints[suggestionKey];
+  const config = character(profile);
+  const [expression, express] = useState(null);
+  function respondTo(text, reply = false) {
+    if (!config.emotions || (!chez && !profile.character)) return;
+    const name = expressionFor(text, reply);
+    if (name) express({ name, ...expressions[name], start: performance.now() / 1000 });
+    else if (!reply) express(null);
+  }
   const [messages, setMessages] = useState([]);
   const [ready, setReady] = useState(false);
   const dirty = useRef(false);
@@ -240,6 +282,7 @@ function Conversation({
   const start = Math.max(0, messages.length - limit);
   const [busy, setBusy] = useState(false);
   const [webMode, setWebMode] = useState(false);
+  const [documentQuery, setDocumentQuery] = useState('');
   const cancelRef = useRef(null);
   useEffect(() => () => cancelRef.current?.(), []);
   const bodyRef = useRef(null);
@@ -326,6 +369,9 @@ function Conversation({
   }
   const mic = useChezVoice({ open, busy: busy || saving || !ready, configuring, send, setNotice, profile });
   const { speaking, listening } = mic;
+  const promptHint = useSuggestion(open && ready && !page && !walking && !hint && !busy && !input &&
+    !webMode && !mic.enabled && !speaking && !attachedImages.length && chez && allowed(profile, 'controls') &&
+    !dismissed.includes(suggestionKey) && (suggestionKey !== 'music' || config.music) && suggestionKey, prefs, config);
   const device = isLocalModel(profile.provider);
   const dotProfile = usesDot(profile, mic.prefs?.provider === 'dot');
   const isDot = !gaming && dotProfile;
@@ -353,6 +399,18 @@ function Conversation({
     walking,
     restore,
   });
+  const consumed = useRef(null);
+  useEffect(()=>{
+    if (!region || !open || !ready || !mic.prefs || consumed.current===region) return;
+    consumed.current=region;
+    consumeRegion(null);
+    if (busy || saving || page || work.watch) {
+      reportRegion('Чез занята. Заверши текущее действие и выдели область ещё раз. Снимок удалён.');
+      return;
+    }
+    work.prepare(regionPrompt(region.action), [], 'screen', false, region);
+  },[region,open,ready,mic.prefs,busy,saving,page,work.watch]);
+  useEffect(()=>{if(!region)consumed.current=null;},[region]);
   useEffect(()=>{
     if(glass&&returnToApp&&work.wide)work.expand(false);
   },[returnToApp]);
@@ -522,6 +580,23 @@ function Conversation({
   useEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
   }, [messages, open, busy, walking, configuring]);
+  // A suggestion or a growing composer changes the height of the message list.
+  // Keep the newest message visible only while the reader is already at the end.
+  React.useLayoutEffect(() => {
+    const box = bodyRef.current;
+    if (!open || !box) return;
+    let pinned = true;
+    const track = () => { pinned = box.scrollHeight - box.clientHeight - box.scrollTop < 6; };
+    const observer = new ResizeObserver(() => {
+      if (pinned) box.scrollTop = box.scrollHeight;
+    });
+    observer.observe(box);
+    box.addEventListener('scroll', track);
+    return () => {
+      box.removeEventListener('scroll', track);
+      observer.disconnect();
+    };
+  }, [open, walking, configuring]);
 
   useEffect(() => {
     if (!open || desktop) return;
@@ -590,13 +665,7 @@ function Conversation({
       setNotice('Дождись загрузки настроек Чез.');
       return;
     }
-    if (chez && !sources && !once) {
-      const greeting = /^(привет|доброе утро|добрый (день|вечер)|здравствуй)/i.test(text);
-      const mood = moodFor(text);
-      if (greeting || mood || text.endsWith('?')) {
-        window.dispatchEvent(new CustomEvent('cc-react', {detail: greeting ? 'wave' : mood > 0 ? 'joy' : 'curious'}));
-      }
-    }
+    if (!sources && !once && !images.length) respondTo(text);
     if (sources) {
       setPage('');
       if (
@@ -613,7 +682,24 @@ function Conversation({
       setCloud(null);
       if (!profile.hybrid || !device || once !== cloud) return;
     }
-    const intent = chez && !once && !sources && !images.length && !studioSearch && !webMode && playIntent(text);
+    // Handle private commands before planning a web search, including in search mode.
+    const privateTurn = !once && !sources && !studioSearch;
+    const documents = privateTurn && documentIntent(text);
+    if (documents) {
+      if (images.length) return setNotice('Убери вложения перед поиском документов.');
+      if (!allowed(profile, 'documents')) return setNotice('Включи «Документы» в Студии → Навыки. Запрос остался на компьютере.');
+      if (documents.query.length > 160) return setNotice('Сократи запрос для поиска в документах до 160 символов.');
+      mic.stop();
+      if (walking) restore();
+      if (!spoken) setInput('');
+      setWebMode(false);
+      setNotice('');
+      setDocumentQuery(documents.query);
+      setPage('documents');
+      return;
+    }
+    const memory = privateTurn && memoryCommand(text);
+    const intent = !memory && chez && !once && !sources && !images.length && !studioSearch && !webMode && playIntent(text);
     if (intent) {
       const isGame = ['game','hint'].includes(intent.action);
       if (!allowed(profile,isGame ? 'controls' : 'music')) {
@@ -641,7 +727,7 @@ function Conversation({
       } finally {setBusy(false);}
     }
     const manualSearch = studioSearch || (webMode && !spoken && !once && !sources);
-    const plan = manualSearch || (!once && !sources && !images.length && !isDot)
+    const plan = !memory && (manualSearch || (!once && !sources && !images.length && !isDot))
       ? (intent?.action === 'hint' ? null : planSearch(text, messages, manualSearch)) : null;
     if (plan?.clarify) {
       setNotice(plan.clarify);
@@ -660,7 +746,6 @@ function Conversation({
       setPage('');
       setWebMode(false);
     }
-    const memory = !query && !once && !sources && memoryCommand(text);
     if (memory) {
       if (!allowed(profile, 'memory')) {
         setNotice('Память отключена. Управлять фактами можно в разделе «Память».');
@@ -674,18 +759,24 @@ function Conversation({
       try {
         let result;
         if (memory.list) {
-          result =
-            visibleFacts(profile)
-              .map((f) => '• ' + f.text)
-              .join('\n') || 'В памяти пока нет записей.';
+          const matches = matchFacts(visibleFacts(profile), memory.category, memory.query);
+          result = matches.slice(0,8).map(f => '• ' + f.text).join('\n') || 'Подходящих записей в памяти нет.';
+          if (matches.length > 8) result += '\nЕщё ' + (matches.length - 8) + ' в разделе «Память».';
+        } else if (typeof memory.done === 'boolean') {
+          const { updated, text: task } = taskChange(profile, memory);
+          await manager.save(updated);
+          result = (memory.done ? 'Выполнено · ' : 'Снова в делах · ') + task;
         } else {
-          await manager.save(saveFact(profile, memory.text));
-          result = profile.project ? 'Сохранено в памяти проекта.' : 'Сохранено в общей памяти ассистента.';
+          const updated = saveFact(profile, memory.text, undefined, profile.project, { kind:memory.kind });
+          await manager.save(updated);
+          result = (profile.project ? 'Сохранено в памяти проекта.' : 'Сохранено в общей памяти ассистента.') +
+            ' Раздел «' + kinds[kindOf(updated.facts[0])] + '».';
         }
         if (!spoken) setInput('');
-        record(profile, memory.list ? 'Просмотр памяти' : 'Запись в память');
+        record(profile, memory.list ? 'Просмотр памяти' : memory.done === true ? 'Дело выполнено' :
+          memory.done === false ? 'Дело возвращено' : 'Запись в память');
         setNotice(result);
-        if (!memory.list || spoken) mic.speak(result.slice(0, 600));
+        if (spoken || (!memory.list && !memory.query)) mic.speak(result.slice(0, 600));
       } catch (error) {
         setNotice(error.message);
       } finally {
@@ -779,7 +870,6 @@ function Conversation({
     let thought = '',
       stats, results, search, links;
     function reply(content, failed = false) {
-      if(content)window.dispatchEvent(new CustomEvent('cc-mood',{detail:moodFor(content.slice(-460))}))
       const scope = failed || isDot || sources || once ? { local: true } : device ? { device: true } : {};
       setMessages([
         ...messages,
@@ -844,6 +934,7 @@ function Conversation({
             reply(res?.error || 'Нет ответа от Dot.', true);
             if (!spoken && !dot?.available) setInput(text);
           } else {
+            respondTo(res.reply, true);
             reply(res.reply);
             mic.speak(res.reply);
           }
@@ -951,6 +1042,7 @@ function Conversation({
               buffer = checked.answer;
               search = { query, status: 'Цитаты из источников · ' + links.length };
             }
+            if (!sources && !once && !images.length && !query) respondTo(buffer, true);
             reply(buffer);
             mic.speak(query ? buffer.replace(/\s*\[\d+\]/g, '') : buffer);
           }
@@ -986,7 +1078,7 @@ function Conversation({
   if (walking)
     return (
       <ChezWalker
-        {...{ profile, mic, busy, notice, messages, restore, gesture, waitingDot, stopWaiting }}
+        {...{ profile, mic, busy, notice, messages, restore, gesture, expression, waitingDot, stopWaiting }}
         answer={
           !input && !attachedImages.length
             ? (question) => {
@@ -1131,6 +1223,7 @@ function Conversation({
             {page === 'review' && work.proposal ? (
               <ScreenReview
                 proposal={work.proposal}
+                regionKey={regionKey}
                 hub={hub}
                 approve={work.execute}
                 cancel={() => setPage('')}
@@ -1145,9 +1238,10 @@ function Conversation({
                 }}
                 discard={(key) => drafts.delete(key)}
               />
-            ) : page === 'studio' || page === 'skills' ? (
+            ) : page === 'studio' || page === 'skills' || page === 'documents' ? (
               <Studio
-                initialTab={page === 'skills' ? 'skills' : 'character'}
+                initialTab={page === 'studio' ? 'character' : 'skills'}
+                initialDocuments={page === 'documents' ? documentQuery : null}
                 {...{ manager, send, hub, isDot }}
                 close={() => setPage('')}
                 route={(key, command) => {
@@ -1227,7 +1321,9 @@ function Conversation({
                 {chez || profile.character ? (
                   <Chez
                     profileId={profile.id}
-                    character={character(profile)}
+                    character={config}
+                    expression={expression}
+                    quietInteraction={mic.enabled || !!input || !!attachedImages.length || !open}
                     {...{ speaking, busy, listening, desktop }}
                   />
                 ) : (
@@ -1421,7 +1517,7 @@ function Conversation({
                     </button>
                   </div>
                 )}
-                {promptHint && !hint && !busy && !input && !webMode && !mic.enabled && !attachedImages.length && (
+                {promptHint && (
                   <div className="chez-suggestion">
                     <button onClick={() => { setInput(promptHint[1]); dismiss(prev => [...prev, suggestionKey]); }}
                       title="Вставить команду в поле ввода">✦　{promptHint[0]}</button>
@@ -1552,6 +1648,7 @@ function Conversation({
                   <button
                     type="button"
                     className="ai-chip wd-screen"
+                    title={vision ? 'Окно, вкладка или область экрана' + (regionKey?' · '+regionKey:'') : 'Включи «Зрение» в студии'}
                     disabled={busy || saving || !ready || !vision || !mic.prefs || !!attachedImages.length}
                     onClick={() => work.prepare(input.trim() || 'Опиши, что видишь на экране.', [], 'screen')}
                   >

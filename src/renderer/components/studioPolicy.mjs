@@ -8,7 +8,7 @@ export const skills = {
   search: ['Поиск в сети', 'Искать через DuckDuckGo или SearXNG, уточнять тему по прошлому запросу и читать страницы с цитатами'],
   notes: ['Заметки', 'Добавлять записи в Chinazes', 'Создай заметку: '],
   translate: ['Перевод', 'Переводить выбранный текст'],
-  documents: ['Документы', 'Анализировать TXT, Markdown и CSV'],
+  documents: ['Документы', 'Искать в выбранных папках и разбирать TXT, Markdown и CSV'],
   controls: ['Управление', 'Панели, игровые сеансы, таймеры и уведомления', 'Таймер на 25 минут'],
   scripts: ['Сценарии', 'Запускать свои последовательности команд'],
 };
@@ -72,8 +72,7 @@ export function transferFacts(source, target, ids, project) {
   if (!facts.length || facts.length !== ids.length) throw Error('Выбери актуальные воспоминания.');
   let next = target;
   for (const f of facts) {
-    next = saveFact(next, f.text, undefined, project);
-    if (f.device) next.facts[0].device = true;
+    next = saveFact(next, f.text, undefined, project, {kind:f.kind, device:f.device, done:f.done});
   }
   return next;
 }
@@ -85,7 +84,7 @@ export function suggestion(text) {
     /https?:|@|\d{6}|ключ|парол|код доступа|токен/i.test(value)
   )
     return '';
-  return /^(?:мне нравится|меня зовут|я (?:люблю|предпочитаю|изучаю|учу|работаю))\s+\S+/i.test(value)
+  return /^(?:мне нравится|меня зовут|мне (?:нужно|осталось)|я (?:люблю|предпочитаю|изучаю|учу|работаю|играю в|прохожу|планирую))\s+\S+/i.test(value)
     ? value
     : '';
 }

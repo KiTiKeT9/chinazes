@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { songKey } from './chezReactions.mjs';
 import { useAudio } from '../audio.js';
 import { stepSkills, parseRecipe } from './studioPolicy.mjs';
 import {running, formatTime} from './gameSessions.js';
-import { getHub, updateHub, updateService } from '../hub.js';
+import { getHub, mixFor, updateHub, updateService, useHub } from '../hub.js';
 import { serviceOf, paneSlots } from '../panes.js';
 import { layoutFor, planActions } from './assistantActions.mjs';
 
@@ -142,7 +143,9 @@ async function apply(steps, state) {
 }
 
 export function useAssistantHub(state) {
-  const { playing, calls } = useAudio();
+  const audio = useAudio();
+  const { mixer, streamer, dnd } = useHub();
+  const [song, setSong] = useState('');
   const signals = useRef(null);
   useEffect(() => {
     const channel = new BroadcastChannel('chinazes:character');
@@ -153,10 +156,24 @@ export function useAssistantHub(state) {
   useEffect(() => {
     if (appKey) signals.current.postMessage('apps');
   }, [appKey]);
-  const music = playing.length > 0 && !calls.length;
   useEffect(() => {
-    if (music) signals.current.postMessage('music');
-  }, [music]);
+    const selected = ({detail}) => {
+      const id = serviceOf(detail?.serviceId);
+      setSong(!streamer && !dnd && id ? songKey(id, detail.state, mixFor(id), audio) : '');
+    };
+    window.addEventListener('chinazes-selected-media', selected);
+    window.dispatchEvent(new Event('chinazes:media-request'));
+    return () => window.removeEventListener('chinazes-selected-media', selected);
+  }, [audio, mixer, streamer, dnd]);
+  useEffect(() => {
+    if (!song) {
+      signals.current.postMessage('music-stop');
+      return;
+    }
+    // Ignore rapid track skips and wait for the player to settle its metadata.
+    const timer = setTimeout(() => signals.current.postMessage('music'), 850);
+    return () => clearTimeout(timer);
+  }, [song]);
   const current = useRef(state);
   current.current = state;
   const pending = useRef(new Map());
@@ -255,7 +272,7 @@ export function useAssistantHub(state) {
       }),
     [],
   );
-  return request;
+  return {request, music: !!song, inCall: audio.calls.length > 0};
 }
 
 export async function desktopHub(data) {

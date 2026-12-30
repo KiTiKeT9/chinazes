@@ -15,10 +15,12 @@ import Sidebar from './components/Sidebar.jsx';
 import TitleBar from './components/TitleBar.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import NotesPanel from './components/NotesPanel.jsx';
+import {RemoteBridge} from './components/Remote.jsx';
 import UpdateToast from './components/UpdateToast.jsx';
 import ScreenSharePicker from './components/ScreenSharePicker.jsx';
 import DownloadToast from './components/DownloadToast.jsx';
 import AIChatPanel from './components/AIChatPanel.jsx';
+import { useRegionKey } from './components/RegionShortcut.jsx';
 import { useAssistantHub } from './components/assistantHub.js';
 import AssistantTimers from './components/AssistantTimers.jsx';
 import AppsLauncher from './components/AppsLauncher.jsx';
@@ -83,6 +85,7 @@ export default function App() {
   const {glass}=appearance.prefs;
  const palette=usePalette(appearance)
  appearance.fx=palette.effect
+ appearance.speed=palette.speed
  appearance.resetEffect=id=>palette.update({effect:id==='auto'?'snow':id==='off'?'off':palette.effect==='off'?'flakes':palette.effect})
   const [chatWide,setChatWide]=useState(false);
   const [home,setHome]=useState(false);
@@ -183,7 +186,16 @@ export default function App() {
   const [youtubeMiniPlayerOpen, setYoutubeMiniPlayerOpen] = useState(false);
   const [uiPrefs, setUiPrefs] = useState(loadUIPrefs);
   useLaunchEvents(spaces, picker!=='first' && uiPrefs.features.apps)
-  const overlayAvailable = useGamePanel(uiPrefs.features, picker !== 'first');
+  const {streamer} = hubPrefs;
+  const features = streamer ? {...uiPrefs.features, notes:false, ai:false} : uiPrefs.features;
+  const overlayAvailable = useGamePanel(features, picker !== 'first');
+  useEffect(()=>{
+    if (streamer) {
+      setChatWide(false);
+      setAiChatOpen(false);
+      setNotesOpen(false);
+    }
+  }, [streamer]);
   function updateUI(patch) {
     saveUIPrefs({...uiPrefs,...patch,features:{...uiPrefs.features,...patch.features}});
   }
@@ -218,7 +230,7 @@ export default function App() {
   }, []);
 
   const webviewRefs = useRef({});
-  const assistantHub = useAssistantHub({ panes, focus, axis, ratio: splitRatio, applyLayout, setFocus, showApp,
+  const {request: assistantHub, music, inCall} = useAssistantHub({ panes, focus, axis, ratio: splitRatio, applyLayout, setFocus, showApp,
     views: webviewRefs, services: sidebarServices, dispatch, detached });
   const dragRef = useRef(null);
 
@@ -427,6 +439,35 @@ export default function App() {
   }, [currentSlot]);
 
   const [panelError,setPanelError]=useState('');
+  const regionKey = useRegionKey(features.ai && !picker);
+  const [region,setRegion] = useState(null);
+  useEffect(()=>{
+    if (!regionKey) return;
+    return window.chinazes.chez.onRegion(result=>{
+      if (result?.error) return setPanelError(result.error);
+      if (!result?.image) return;
+      if (settingsOpen || appsOpen || coBrowseOpen || (center && center.section!=='lab')) {
+        setPanelError('Закрой открытое меню и выдели область ещё раз. Снимок удалён.');
+        return;
+      }
+      setPanelError('');
+      openCenter(null);
+      setQuick(false);
+      setExpanded(false);
+      setNotesOpen(false);
+      setRegion(result);
+      setAiChatOpen(true);
+    });
+  },[regionKey,settingsOpen,appsOpen,coBrowseOpen,center]);
+  useEffect(()=>{
+    if (!region) return;
+    if (!aiChatOpen || !features.ai) { setRegion(null); return; }
+    const timer=setTimeout(()=>{
+      setRegion(null);
+      setPanelError('Чат не открылся вовремя. Выдели область ещё раз.');
+    },15000);
+    return ()=>clearTimeout(timer);
+  },[region,aiChatOpen,features.ai]);
   useEffect(()=>{
     const api=window.chinazes?.panels;
     const off=api?.on('returned',({slot,before,index})=>{
@@ -548,6 +589,7 @@ export default function App() {
     dispatch(action)
   }
   function askAssistant(prompt){
+    if (streamer) return;
     setNotesOpen(false);setAiChatOpen(true);
     window.dispatchEvent(new CustomEvent('chinazes:ask',{detail:prompt}));
   }
@@ -604,6 +646,7 @@ export default function App() {
     <div
       className={'app'+(glass?' twilight':'')+(onHome?' at-home':'')+(picker?' choosing-apps':'')}
       data-magnify={palette.motion&&!savingPower?'yes':undefined} data-power={powerMode()}
+      data-icon-motion={savingPower ? 'off' : palette.icons}
       data-scene={appearance.scene.id}
       data-dock={glass?uiPrefs.dockEdge:undefined}
       data-hide-dock={glass && uiPrefs.autoHide && !onHome && !picker && !expanded && !chatWide ? 'true':undefined}
@@ -613,7 +656,7 @@ export default function App() {
       {glass&&<SceneArt appearance={appearance} active={!center&&!savingPower&&onHome&&!settingsOpen&&!chatWide&&!picker&&!appsOpen&&!notesOpen&&!quick&&!coBrowseOpen}/>}
       {glass && <AmbientLight appearance={appearance} intensity={palette.prefs.light} saving={savingPower}/>}
       {uiPrefs.autoHide && !onHome && !picker && !expanded && !chatWide && glass && <div className="dock-sensor" aria-hidden="true"/>}
-      {appearance.snow && !savingPower && !chatWide && !expanded && !settingsOpen && <Snowfall effect={palette.effect} density={appearance.prefs.snowDensity} />}
+      {appearance.snow && !savingPower && !chatWide && !expanded && !settingsOpen && <Snowfall effect={palette.effect} speed={palette.speed} density={appearance.prefs.snowDensity} />}
       {appearance.notice&&<div className="look-notice" role="status">{appearance.notice}</div>}
       <div className="app__glow" />
       <TitleBar
@@ -630,7 +673,7 @@ export default function App() {
         proxyStatus={proxyState.status}
         serverName={proxyState.server?.name}
         onReload={reloadActive}
-        onOpenAI={!picker && uiPrefs.features.ai ? toggleChat : null}
+        onOpenAI={!picker && features.ai ? toggleChat : null}
         activeServiceId={currentSlot}
         mediaPlaying={mediaPlaying}
         mediaVolume={mediaVolume}
@@ -662,8 +705,8 @@ export default function App() {
           secondary={slots.slice(1).map(serviceOf)}
           onSelect={onSelectService}
           onOpenSettings={() => setSettingsOpen(true)}
-          onOpenNotes={uiPrefs.features.notes ? () => setNotesOpen(true) : null}
-          onOpenAI={uiPrefs.features.ai ? toggleChat : null}
+          onOpenNotes={features.notes ? () => setNotesOpen(true) : null}
+          onOpenAI={features.ai ? toggleChat : null}
           onOpenApps={uiPrefs.features.apps ? () => setAppsOpen(true) : null}
           onOpenCoBrowse={uiPrefs.features.cobrowse ? () => setCoBrowseOpen(true) : null}
           onOpenYouTubeMiniPlayer={hiddenIds.has('youtube') ? null : openYouTubeMiniPlayer}
@@ -717,7 +760,7 @@ export default function App() {
         enabledServices={orderedServices}
         setPinned={setPinned}
         appearance={appearance}
-        onAssistants={() => {setNotesOpen(false);setAiChatOpen(true);requestAssistants(n=>n+1);}}
+        onAssistants={() => {if(streamer)return;setNotesOpen(false);setAiChatOpen(true);requestAssistants(n=>n+1);}}
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         proxyState={proxyState}
@@ -728,18 +771,20 @@ export default function App() {
         onAddCustom={onAddCustom}
         onRemoveCustom={onRemoveCustom}
       />
-      <NotesPanel allowAI={uiPrefs.features.ai} open={notesOpen} onClose={() => setNotesOpen(false)} />
+      <RemoteBridge ai={features.ai}/>
+      <NotesPanel allowAI={features.ai} open={!streamer && notesOpen} onClose={() => setNotesOpen(false)} />
       <AssistantTimers />
       <Schedule/>
-      {center&&<Center state={center} open={openCenter} palette={palette} appearance={appearance} panes={panes} services={sidebarServices} visit={visitSlot} views={webviewRefs} features={uiPrefs.features} apps={()=>setAppsOpen(true)} chat={askAssistant} overlayAvailable={overlayAvailable}/>}
+      {center&&<Center state={center} open={openCenter} palette={palette} appearance={appearance} panes={panes} services={sidebarServices} visit={visitSlot} views={webviewRefs} features={features} apps={()=>setAppsOpen(true)} chat={askAssistant} overlayAvailable={overlayAvailable} regionKey={regionKey}/>}
 
-      <AIChatPanel suggestionKey={hubPrefs.chezHints === false ? null : gameSession ? 'game' : secondarySvc ? 'split' : mediaPlaying ? 'music' : null}
-        onWideChange={setChatWide} glass={glass} returnToApp={returnToApp} setChatWidth={setChatWidth} chatWidth={chatWidth} assistantRequest={assistantRequest} hub={assistantHub} onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
+      {!streamer && <AIChatPanel region={region} consumeRegion={setRegion} regionKey={regionKey} reportRegion={setPanelError}
+        suggestionKey={inCall || hubPrefs.chezHints === false ? null : gameSession ? 'game' : secondarySvc ? 'split' : music ? 'music' : null}
+        onWideChange={setChatWide} glass={glass} returnToApp={returnToApp} setChatWidth={setChatWidth} chatWidth={chatWidth} assistantRequest={assistantRequest} hub={assistantHub} onOpen={() => { setNotesOpen(false); setAiChatOpen(true); }} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />}
       <AppsLauncher services={sidebarServices} open={appsOpen} onClose={() => setAppsOpen(false)} />
       <CoBrowse open={coBrowseOpen} onClose={() => setCoBrowseOpen(false)} getActiveWebview={getActiveWebview} />
-      <UpdateToast paused={!splashDone || !!picker || !!center} />
+      <UpdateToast paused={streamer || !splashDone || !!picker || !!center} />
       <ScreenSharePicker />
-      <DownloadToast />
+      {!streamer && <DownloadToast />}
       <AIriIntegration enabled={uiPrefs.features.airi} />
     </div>
   );

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAvatar } from './Chez.jsx';
 import { voiceStatus } from './voicePolicy.mjs';
-import { character, quiet, idleReaction, conversationStarter } from './character.mjs';
-import { getHub } from '../hub.js';
+import { character, idleReaction, conversationStarter } from './character.mjs';
+import { canInitiate, rhythm } from './chezReactions.mjs';
+import { useHub, lowPower } from '../hub.js';
 
 const reactions = {
   wave: ['Привет! Я здесь.', 2.2],
@@ -24,11 +25,16 @@ export default function ChezWalker({
   messages,
   restore,
   gesture,
+  expression,
   waitingDot,
   stopWaiting,
 }) {
   const api = window.chinazes.chez;
   const config = character(profile);
+  const prefs = useHub();
+  const pace = rhythm(prefs);
+  const reduced = lowPower() || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const lastSong = useRef(-Infinity);
   const activeAt = useRef(Date.now()),
     nextAt = useRef(Date.now() + config.interval * 60000),
     lastAuto = useRef(0);
@@ -53,18 +59,31 @@ export default function ChezWalker({
   function react(name, automatic = false) {
     if (!automatic) activeAt.current = Date.now();
     const [text, duration] = reactions[name];
-    setReaction({ name, duration, start: performance.now() / 1000 });
+    setReaction({ name, duration, start: performance.now() / 1000, automatic });
     show(text, duration * 1000);
     api.motion(['dance', 'sleep'].includes(name) ? name : 'react');
   }
   useEffect(() => {
     if (gesture) react(gesture.name);
   }, [gesture]);
+  useEffect(() => {
+    if (config.emotions && expression && expression.start + expression.duration > performance.now() / 1000)
+      setReaction(expression);
+  }, [expression, config.emotions]);
+  function cancelAutomatic() {
+    if (!reaction?.automatic) return;
+    setReaction(null);
+    if (question || bubble === reactions[reaction.name][0]) show('', 0);
+  }
+  useEffect(() => {
+    if (!canInitiate(prefs, config) || busy || mic.enabled || mic.speaking) cancelAutomatic();
+  }, [prefs, busy, mic.enabled, mic.speaking]);
   const canvas = useAvatar(true, {
     character: config,
     walking: true,
     pose,
-    reaction,
+    reaction: reduced && (reaction?.automatic || reaction?.label) ? null : reaction,
+    mood: reaction?.mood && performance.now() / 1000 < reaction.start + reaction.duration ? reaction.mood : 0,
     busy,
     speaking: mic.speaking,
     listening: mic.listening,
@@ -72,6 +91,10 @@ export default function ChezWalker({
     onFail: () => restore('Для прогулки нужен WebGL. Не удалось загрузить 3D-модель.'),
   });
   live.current = (event) => {
+    if (event === 'music-stop') {
+      if (reaction?.name === 'dance') cancelAutomatic();
+      return;
+    }
     const now = Date.now();
     if (
       mic.enabled ||
@@ -79,8 +102,7 @@ export default function ChezWalker({
       mic.speaking ||
       pointer.current ||
       pose.paused ||
-      getHub().dnd ||
-      quiet(new Date(), config)
+      !canInitiate(prefs, config)
     )
       return;
     if (event === 'prompt') {
@@ -92,8 +114,12 @@ export default function ChezWalker({
       setQuestion(line);
     } else {
       if (question || now - lastAuto.current < 5500 || now - activeAt.current < 3500) return;
-      if (event === 'idle') react(idleReaction(config, (now - activeAt.current) / 1000), true);
-      else if (event === 'music' && config.music) react('dance', true);
+      if (event === 'music' && config.music && now - lastSong.current >= pace.music * 1000) {
+        lastSong.current = now;
+        react('dance', true);
+      }
+      else if (now - lastAuto.current < pace.idle * 1000) return;
+      else if (event === 'idle') react(idleReaction(config, (now - activeAt.current) / 1000), true);
       else if (event === 'apps' && config.apps) react('joy', true);
       else return;
     }

@@ -31,14 +31,22 @@ function crystal(branched) {
   return sprite;
 }
 
-export default function Snowfall({ density,effect='snow' }) {
+export default function Snowfall({ density,effect='snow',speed=100 }) {
   const ref = useRef(null);
+  const rate = useRef(speed);
+  const amount = useRef(density);
+  const populate = useRef(null);
+  useEffect(() => { rate.current = speed; }, [speed]);
+  useEffect(() => {
+    amount.current = density;
+    populate.current?.();
+  }, [density]);
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
-    const dot = crystal(false),
-      star = crystal(true);
+    const dot = crystal(false), star = crystal(true);
+    const night = effect === 'stars';
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     let width = 0,
       height = 0,
@@ -49,6 +57,24 @@ export default function Snowfall({ density,effect='snow' }) {
     function draw() {
       ctx.clearRect(0, 0, width, height);
       for (const f of flakes) {
+        if (night) {
+          const pulse = (Math.sin(f.phase + time * (0.5 + f.frequency)) + 1) / 2;
+          const x = f.x*width, y = f.y*height;
+          const r = (f.branched ? 4 : 0.75)*f.radius/2;
+          ctx.globalAlpha = (0.35 + pulse*.65)*f.alpha;
+          ctx.drawImage(dot, x-r, y-r, 2*r, 2*r);
+          if (f.branched) {
+            const s = r*(.24+pulse*.44);
+            ctx.fillStyle = f.phase < 3 ? '#ffe4ba' : '#f5f4ff';
+            ctx.beginPath();
+            ctx.moveTo(x,y-s); ctx.lineTo(x+s*.12,y-s*.13);
+            ctx.lineTo(x+s*.73,y); ctx.lineTo(x+s*.12,y+s*.13);
+            ctx.lineTo(x,y+s); ctx.lineTo(x-s*.12,y+s*.13);
+            ctx.lineTo(x-s*.73,y); ctx.lineTo(x-s*.12,y-s*.13);
+            ctx.fill();
+          }
+          continue;
+        }
         const y = ((f.y * (height + 26) + time * f.speed) % (height + 26)) - 13;
         const sway = Math.sin(f.phase + time * f.frequency) * f.drift;
         const x = f.x * (width + 30) - 15 + sway + Math.sin(time * 0.28) * 10;
@@ -87,7 +113,7 @@ export default function Snowfall({ density,effect='snow' }) {
     }
     function tick(now) {
       if (now - last >= 32) {
-        time += Math.min(0.1, (now - last) / 1000);
+        time += Math.min(0.1, (now - last) / 1000) * rate.current/100;
         last = now;
         draw();
       }
@@ -106,7 +132,11 @@ export default function Snowfall({ density,effect='snow' }) {
       canvas.width = Math.ceil(width * ratio);
       canvas.height = Math.ceil(height * ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      const count = snowCount(width, height, density);
+      populate.current();
+    });
+    // Keep existing particle positions when adjusting the sliders.
+    populate.current = () => {
+      const count = snowCount(width, height, amount.current);
       flakes.length = Math.min(flakes.length, count);
       while (flakes.length < count) {
         const depth = Math.random();
@@ -125,16 +155,17 @@ export default function Snowfall({ density,effect='snow' }) {
         });
       }
       resume();
-    });
+    };
     observer.observe(canvas);
     document.addEventListener('visibilitychange', resume);
     reduced.addEventListener('change', resume);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      populate.current = null;
       document.removeEventListener('visibilitychange', resume);
       reduced.removeEventListener('change', resume);
     };
-  }, [density,effect]);
+  }, [effect]);
   return <canvas ref={ref} className="snowfall" aria-hidden="true" />;
 }

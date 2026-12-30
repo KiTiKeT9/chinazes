@@ -61,6 +61,7 @@ export default function AssistantHost({ children, open, onClose, desktop }) {
   }
   async function remove(profile) {
     await removeProfile(profile);
+    window.chinazes.chez.documents?.({action:'clearProfile',profile:profile.id,project:profile.project}).catch(()=>{});
     setRows((all) => all.filter((p) => p.id !== profile.id));
     if (selected === profile.id) select('chez');
     localStorage.removeItem('chez:voice:' + profile.id);

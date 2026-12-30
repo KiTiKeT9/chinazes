@@ -2,8 +2,9 @@ const assert = require('node:assert/strict');
 const { app, ipcMain } = require('electron');
 const wait = require('node:timers/promises').setTimeout;
 
-module.exports = async function ({ win, run, click, guest, check, capture, query: q, ids, vk, yt, chez,asset,local }) {
+module.exports = async function ({ win, run, click, guest, check, capture, query: q, ids, vk, yt, chez,asset,local,play }) {
   const requests = [];
+  if(process.argv.includes('--remote')) ipcMain.handle('apps:list',()=>({apps:[{id:'steam:123',name:'Игра для теста'}]}));
   const notes = require(asset('src/main/notes.js'));
   if(!process.argv.includes('--notes')){
     notes.init();
@@ -32,8 +33,12 @@ module.exports = async function ({ win, run, click, guest, check, capture, query
     await fill('.ai-chat-textarea', text);
     await click('.chez-send');
   };
+  if(process.argv.includes('--remote'))return require('./remote-scenarios.cjs')({win,run,click,check,capture,q,asset,guest,vk,requests,play,exists})
   if(process.argv.includes('--notes'))return require('./notes-scenarios.cjs')({win,run,click,check,capture,q,asset})
   if(process.argv.includes('--resources'))return require('./resources-scenarios.cjs')({win,run,click,guest,check,capture,q,vk,yt,asset,requests,send,local})
+  if(process.argv.includes('--reactions'))return require('./reaction-scenarios.cjs')({win,run,click,guest,check,capture,q,vk,requests,ready,exists,fill,send,play})
+  if(process.argv.includes('--long-memory'))return require('./long-memory-scenarios.cjs')({win,run,click,check,capture,q,requests,ready,exists,fill,send})
+  if(process.argv.includes('--region'))return require('./region-scenarios.cjs')({win,run,click,check,capture,q,asset,requests,ready,exists,fill,chez})
   if(process.argv.includes('--center'))return require('./center-scenarios.cjs')({win,run,click,guest,check,capture,q,ids,vk,yt,asset,requests})
   if(process.argv.includes('--twilight')) return require('./twilight-scenarios.cjs')({win,run,click,guest,check,capture,q,ids,vk,yt,asset,local,exists,ready,send});
   const prefs = 'JSON.parse(localStorage.getItem("chinazes:hub-v1")||"{}")';

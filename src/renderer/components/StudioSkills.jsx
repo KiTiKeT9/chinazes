@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { allowed, skills, permission, requireSkills, parseRecipe, readDocument } from './studioPolicy.mjs';
 import { activity, record, logKey } from './studioLog.js';
 import { listProfiles } from './assistantStore.js';
+import FolderSearch, { documents } from './FolderSearch.jsx';
 import { read } from '../hub.js';
 
 const example = JSON.stringify(
@@ -113,12 +114,22 @@ export function SkillCatalog({ profile, save, run, openTool }) {
     </>
   );
 }
-export function Material({ kind, profile, run, send, isDot }) {
+export function Material({ kind, profile, run, send, isDot, initialDocuments }) {
   const documentMode = kind === 'documents',
     search = kind === 'search';
   const [name, setName] = useState(''),
     [text, set] = useState(''),
     [target, setTarget] = useState(null);
+  const [selected, pick] = useState(null);
+  const fileInput = useRef(null);
+  const material = useRef(null);
+  function choose(hit) {
+    pick(hit);
+    set(hit?.fragment || '');
+    setName(hit?.name || '');
+    if (fileInput.current) fileInput.current.value = '';
+    if (hit) requestAnimationFrame(() => material.current?.scrollIntoView({block:'center'}));
+  }
   const [question, ask] = useState(
     documentMode
       ? 'Кратко перескажи документ и выдели основные выводы.'
@@ -142,19 +153,22 @@ export function Material({ kind, profile, run, send, isDot }) {
       active = false;
     };
   }, [profile.provider, profile.model, search, isDot]);
-  if (!search && isDot)
+  if (!search && isDot && !documentMode)
     return <p>Для работы с текстом выбери модель AI в профиле. Dot получает только текущую реплику.</p>;
   return (
     <>
       <h3>{skills[kind][0]}</h3>
+      {documentMode && <FolderSearch profile={profile} initialQuery={initialDocuments} selected={selected} choose={choose}/>}
       {documentMode && (
         <label>
-          До 24 000 символов · UTF-8
+          Или выбери файл · до 24 000 символов · UTF-8
           <input
             type="file"
+            ref={fileInput}
             accept=".txt,.csv,.md"
             onChange={(e) => {
               const file = e.target.files?.[0];
+              pick(null);
               set('');
               setName('');
               if (file)
@@ -171,12 +185,14 @@ export function Material({ kind, profile, run, send, isDot }) {
         {search ? 'Поисковый запрос' : name || 'Материал для отправки'}
         <textarea
           aria-label="Материал"
+          ref={material}
           rows={search ? 3 : 7}
           value={text}
           maxLength={search ? 400 : 24000}
           onChange={(e) => set(e.target.value)}
         />
       </label>
+      {documentMode && isDot ? <p>Поиск доступен локально. Чтобы отправить фрагмент, выбери модель AI в профиле.</p> : <>
       {!search && (
         <label>
           Задача
@@ -194,7 +210,7 @@ export function Material({ kind, profile, run, send, isDot }) {
           ? (isDot ? 'Запрос откроется в DuckDuckGo.' : 'Chinazes ищет через DuckDuckGo или SearXNG и читает публичные страницы. Модель получит вопрос и фрагменты без истории и памяти.')
           : 'Получатель · ' +
             (target?.label || 'модель недоступна') +
-            '. Уйдут задача, показанный материал и системный промпт. История и память исключены. В ответе могут быть цитаты.'}
+            '. Модель получит задачу, показанный текст и системную инструкцию. Без истории и памяти. В ответе могут быть цитаты.'}
       </p>
       {search && !isDot && (
         <button className="as-primary st-submit" disabled={!text.trim()}
@@ -208,6 +224,13 @@ export function Material({ kind, profile, run, send, isDot }) {
         onClick={() =>
           run(async () => {
             requireSkills(profile, [kind]);
+            if (selected) {
+              const list = await documents(profile,'list');
+              if (!list.folders?.some(f => f.id === selected.folder)) {
+                choose(null);
+                throw Error('Папка больше недоступна. Выбери материал заново.');
+              }
+            }
             if (search) {
               if (
                 !(await window.chinazes.chez.site(
@@ -229,6 +252,7 @@ export function Material({ kind, profile, run, send, isDot }) {
       >
         {search ? 'Открыть в DuckDuckGo' : 'Отправить модели'}
       </button>
+      </>}
     </>
   );
 }

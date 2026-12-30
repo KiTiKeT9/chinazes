@@ -1,0 +1,44 @@
+.remote-hero {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  padding:22px; gap:20px; overflow:hidden; border-radius:22px;
+  background:radial-gradient(ellipse at 87% 2%, color-mix(in srgb,var(--cc) 25%,transparent),transparent 55%),
+    linear-gradient(125deg,#17182ced,#393451aa);
+}
+.remote-caption {font-size:10px;letter-spacing:.2em;color:var(--cc)}
+.remote-hero h2 {margin:6px 0;font-size:clamp(21px,2.3vw,26px)}
+.remote-hero p {max-width:420px}
+.remote-hero select,.remote-actions,.remote-start,.remote-hero small {margin-top:12px}
+.remote-actions {display:flex;flex-wrap:wrap;gap:7px}
+.remote-art,.remote-qr {width:172px;aspect-ratio:1;border-radius:16px}
+.remote-qr {image-rendering:pixelated}
+.remote-art {position:relative; display:grid;place-items:center;isolation:isolate}
+.remote-art:before,.remote-art:after {content:'';position:absolute;inset:6%;border-radius:50%;border:1px solid #fff2;z-index:-1}
+.remote-art:after {inset:-10%;opacity:.6}
+.remote-art>div {width:100px;height:164px;transform:rotate(10deg);display:grid;align-content:center;justify-items:center;gap:6px;
+  background:linear-gradient(#302033,#161522);border:3px solid #ffffff52;border-radius:19px;
+  box-shadow:0 14px 26px #09091b6b;font-size:11px}
+.remote-art img {width:60px;aspect-ratio:1;object-fit:cover;border-radius:50%;box-shadow:0 0 18px #ff806e47}
+.remote-art span {font:14px 'Segoe UI Symbol',sans-serif;color:var(--cc)}
+.remote-code {display:block;font:600 32px monospace;color:var(--cc);letter-spacing:.15em;margin-top:10px}
+.remote-hash {font-family:monospace;user-select:text;margin-top:8px}
+.remote-access .cc-line,.remote-access details {border-top:1px solid #fff1;padding-top:10px}
+.remote-access .cc-line small {max-width:none;font-weight:400}
+.remote-access summary,.remote-access label {cursor:pointer}
+.remote-access details[open] summary {margin-bottom:6px}
+.remote-access details>input {margin:10px 0}
+.remote-games {max-height:190px;overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere}
+.remote-games .cc-line {padding:6px 0}
+.remote-in {background:#ffffff08;border-radius:12px;padding:12px}
+.remote-in p {user-select:text}
+.remote p[role=alert] {color:#ffb2a6}
+.remote-live {position:relative;display:grid;place-items:center;width:32px;height:32px;flex:none;
+  -webkit-app-region:no-drag;border-radius:11px;
+  border:1px solid #ffffff26;color:#a5f4de;background:#86e3c917;cursor:pointer}
+.remote-live i {position:absolute;top:-1px;right:-1px;width:8px;height:8px;border-radius:50%;background:#86e3c9}
+.remote-live i[data-attention=true] {background:#ffaf91;box-shadow:0 0 8px #ffaf91}
+@media(max-width:790px){
+  .remote-hero {grid-template-columns:1fr;padding:16px}
+  .remote-art {display:none}
+  .remote-qr {justify-self:center}
+  .remote-exchange .cc-line {flex-wrap:wrap}
+}

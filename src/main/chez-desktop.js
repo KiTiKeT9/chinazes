@@ -50,6 +50,8 @@ function installChez(getMain, dot = createDot(require('electron'))) {
       return callback(e.sender, ...args);
     });
   }
+  const region = require('./region').installRegion({getMain,handle,trusted,panels});
+  const documents = require('./chez-documents').installDocuments({getMain,handle,panels});
   // Only the trusted companion can request the main window's visible panels.
   const hubRequests = new Map();
   handle('hub-request', (sender, data) => {
@@ -136,6 +138,7 @@ function installChez(getMain, dot = createDot(require('electron'))) {
     }
   }
   function leave(sender) {
+    documents.stop(sender);
     dot.cancel(sender);
     cancelSpeech(sender);
     panels.delete(sender);
@@ -270,6 +273,7 @@ function installChez(getMain, dot = createDot(require('electron'))) {
     await shell.openExternal(url.href);
     return true;
   });
-  return { close: () => companion?.destroy(), show: () => show(false), preview: () => show(true) };
+  return { close: () => companion?.destroy(), show: () => show(false), preview: () => show(true),
+    suspendPrivateTools: () => { region.suspend(); documents.suspend(); } };
 }
 module.exports = { installChez, validKey };

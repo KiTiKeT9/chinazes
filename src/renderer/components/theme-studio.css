@@ -1,0 +1,25 @@
+.theme-community { display:grid; gap:12px; min-width:0 }
+.community-stage,.fx-preview { position:relative; isolation:isolate; overflow:hidden; background:#141633 center/cover; border:1px solid #ffffff25; border-radius:16px }
+.community-stage { min-height:192px; display:flex; align-items:center; padding:24px }
+.community-stage::before { content:""; position:absolute; inset:0; background:linear-gradient(100deg,#101125e8,#13142a86 54%,#1211240f); z-index:-1 }
+.community-stage>div,.fx-preview span { position:relative; z-index:1 }
+.cc-form .community-stage h2 { font-size:clamp(20px,3vw,30px); letter-spacing:-.03em; margin:4px 0 15px; line-height:1.18; overflow-wrap:anywhere }
+.cc-form .community-stage small { color:#f8f6ff; font-weight:600 }
+.cc-form .community-stage .cc-primary { background:var(--sample); color:#131322 }
+.community-picks { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; max-height:218px; overflow:auto }
+.cc-form .community-picks button { padding:5px 5px 8px; border-radius:13px; white-space:normal; overflow-wrap:anywhere; line-height:1.2; font-size:12px; display:flex; flex-direction:column; gap:6px; justify-content:flex-start; text-align:center; align-items:center }
+.community-picks span { width:100%; height:58px; background:#191830 center/cover; border-radius:9px; border-bottom:3px solid }
+.motion-grid { display:grid; grid-template-columns:1fr 1.15fr; align-items:stretch; gap:18px; margin:4px 0 }
+.fx-preview { display:flex; align-items:flex-end; padding:10px; min-height:115px; border-radius:12px }
+.fx-preview span { font-size:12px; font-weight:600; border-radius:7px; padding:4px 9px; background:#100e21a6; color:white }
+.fx-controls { display:grid; gap:8px; align-content:center; min-width:0 }
+.fx-controls label { display:grid; grid-template-columns:1fr auto; gap:4px; font-size:13px }
+.fx-controls output { font-variant-numeric:tabular-nums; color:var(--cc) }
+.cc-form .fx-controls input[type=range] { grid-column:1/-1; width:100%; height:22px; background:none; padding:0; margin:0; border:0; cursor:pointer; accent-color:var(--cc) }
+@media(max-width:620px) { .motion-grid { grid-template-columns:1fr; gap:8px } .community-stage{padding:16px} }
+@media(prefers-reduced-motion:no-preference) {
+ .app[data-icon-motion=float] .sidebar .tab:is(:hover,:focus-visible) .tab__icon { animation:cz-float 1.5s ease-in-out infinite }
+ .app[data-icon-motion=pulse] .sidebar .tab:is(:hover,:focus-visible) .tab__icon { animation:cz-pulse 1.45s ease-in-out infinite }
+ @keyframes cz-float { 0%,100% {translate:0; rotate:0deg} 38%{translate:0 -4px; rotate:-6deg} 65%{rotate:5deg} }
+ @keyframes cz-pulse { 50% {scale:1.12; filter:drop-shadow(0 0 5px var(--iris))} }
+}

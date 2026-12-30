@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { getHub, updateHub, useHub } from '../hub.js';
 
 export default function AssistantTimers() {
-  const { timerAt, dndUntil } = useHub();
+  const { timerAt, dndUntil, streamer } = useHub();
   const [alarm, show] = useState(false);
   useEffect(() => {
     if (!timerAt && !dndUntil) return;
@@ -40,7 +40,7 @@ export default function AssistantTimers() {
     };
   }, [timerAt, dndUntil]);
   return (
-    alarm && (
+    !streamer && alarm && (
       <div className="as-alarm" role="status">
         Время вышло
         <button className="ai-chip" onClick={() => show(false)}>

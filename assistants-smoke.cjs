@@ -10,6 +10,10 @@ const root = process.argv.includes('--packaged')
 app.setPath('userData', temp);
 const requests = [];
 ipcMain.handle('chez:voices', () => []);
+ipcMain.handle('chez:documents', (_, {action}) => {
+  assert.equal(action,'clearProfile');
+  return {folders:[]};
+});
 ipcMain.handle('chez:voice-catalog', () => ({packs:[],speechkit:false}));
 const prefs = { bound: true, hotkey: 'F9', provider: 'ai', prompt: 'Исходный промпт' };
 for (const action of ['panel', 'preferences']) ipcMain.handle('chez:' + action, () => prefs);

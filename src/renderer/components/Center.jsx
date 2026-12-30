@@ -9,9 +9,36 @@ import Lab from './Lab';
 import Updates from './Updates.jsx';
 import { GameControls } from './GameControls.jsx';
 import GameModel from './GameModel.jsx';
+import { RegionShortcut } from './RegionShortcut.jsx';
+import { rhythm, rhythms } from './chezReactions.mjs';
 import {relievePressure} from './GuestLife.jsx';
 import {isPinned} from '../hub.js';
 import './center.css';
+import Remote from './Remote';
+
+function Initiative() {
+  const hub = useHub();
+  const pace = rhythm(hub);
+  const [error, warn] = useState(false);
+  const save = patch => warn(!updateHub(patch));
+  return <section className="cc-surface chez-initiative">
+    <h3>Инициативность Чез</h3>
+    <div role="group" aria-label="Частота реакций">
+      {Object.entries(rhythms).map(([key, value]) =>
+        <button key={key} data-pace={key} aria-pressed={pace === value} onClick={() => save({chezInitiative:key})}>
+          {value.label}
+        </button>)}
+    </div>
+    {pace === rhythms.off ? <p>Чез отвечает на обращения. Подсказки, реакции на музыку и вопросы на прогулке выключены.</p> :
+      <p>Пауза между подсказками — {pace.hints < 60 ? pace.hints + ' с' : pace.hints / 60 + ' мин'}. Между реакциями на музыку — {pace.music < 60 ? pace.music + ' с' : pace.music / 60 + ' мин'}.</p>}
+    <label className="cc-line">Подсказки Чез в чате
+      <input type="checkbox" disabled={pace === rhythms.off} checked={pace !== rhythms.off && hub.chezHints !== false}
+        onChange={e => save({chezHints:e.target.checked})} />
+    </label>
+    <small>Эмоции, музыку, вопросы на прогулке и тихие часы можно настроить для каждого персонажа в «Студии → Образ».</small>
+    {error && <p role="alert">Не удалось сохранить настройку.</p>}
+  </section>;
+}
 const sections = [
   ['desk', 'Пространство', 'M3 5h18v14H3zM11 5v14M11 12h10', 'Сеанс и окна'],
   [
@@ -23,6 +50,7 @@ const sections = [
   ['system', 'Ресурсы', 'M3 12h4l3-8 4 16 3-8h4', 'Диспетчер задач'],
   ['events', 'Активность', 'M12 4c-8 0-5 10-9 13h18c-4-3-1-13-9-13M10 20h4', 'Центр активности'],
   ['lab', 'Чез', 'M10 3l2.5 6L19 12l-6.5 2.5L10 21l-2.5-6.5L2 12l5.5-3zM19 2v5m-2.5-2.5h5', 'Помощники Чез'],
+  ['remote', 'Телефон', 'M7 2h10q1 0 1 1v18q0 1-1 1H7q-1 0-1-1V3q0-1 1-1M10 5h4m-3 14h2', 'Chinazes Remote'],
   ['backup', 'Копия', 'M3 5h18v4H3zM5 9v11h14V9m-9 4h4', 'Перенос данных'],
   ['updates', 'Обновления', 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4', 'Центр обновлений'],
 ];
@@ -43,7 +71,17 @@ function Icon({ d }) {
   );
 }
 export function CenterButton() {
+  const [phone, setPhone] = useState({});
+  useEffect(()=>window.chinazes?.remote?.onChange(setPhone),[]);
+  const label = phone.phase==='pending' ? 'Сверить код телефона' :
+    phone.inbox ? 'Принять с телефона' : 'Телефон подключён';
   return (
+    <>
+    {['pending','active'].includes(phone.phase) &&
+      <button className="remote-live" aria-label={label} title={label} type="button" onClick={()=>openCenter('remote')}>
+        <Icon d={sections.find(s=>s[0]==='remote')[2]}/>
+        <i data-attention={phone.phase==='pending' || phone.inbox}/>
+      </button>}
     <button
       type="button"
       className="cc-open"
@@ -53,6 +91,7 @@ export function CenterButton() {
     >
       <Icon d="M3 3h7v10H3zM14 3h7v6h-7zM3 17h7v4H3zM14 13h7v8h-7z" />
     </button>
+    </>
   );
 }
 export function openCenter(section, extra = {}) {
@@ -70,7 +109,7 @@ export function useCenterEvents(visible) {
   return [center, open];
 }
 export function Schedule() {
-  const { reminders = [] } = useHub();
+  const { reminders = [], streamer } = useHub();
   const [popup, present] = useState([]);
   useEffect(() => {
     if (!reminders.length) return;
@@ -86,7 +125,7 @@ export function Schedule() {
     return () => clearInterval(t);
   }, [reminders]);
   return (
-    popup.length > 0 && (
+    !streamer && popup.length > 0 && (
       <div className="as-alarm" role="alert">
         ✦　{popup[0].text}
         <button className="ai-chip" onClick={() => present((p) => p.slice(1))}>
@@ -253,7 +292,7 @@ const issues = {
 function Tasks({ visit, close, overlayAvailable, services, ai }) {
   const [data, set] = useState(null),
     [error, warn] = useState('');
-  const { power, autoGame = true, smartSleep = true } = useHub();
+  const { power, autoGame = true, smartSleep = true, streamer } = useHub();
   const [filter,show] = useState('all');
   const [result,notify] = useState('');
   const [working,lock] = useState(false);
@@ -351,7 +390,7 @@ function Tasks({ visit, close, overlayAvailable, services, ai }) {
           <div className="cc-surface cc-process" key={row.id} data-warning={!!row.issue}>
             <div className="cc-line">
               <div className="cc-truncate">
-                <b>{row.title || serviceOf(row.slot)}</b>
+                <b>{streamer ? 'Заголовок скрыт' : row.title || serviceOf(row.slot)}</b>
                 <small>{services.find(s=>s.id===serviceOf(row.slot))?.name || serviceOf(row.slot)} · {row.panel?'Отдельное окно':row.hidden?'В фоне':'На экране'}
                   {row.audible?' · Звук':''}{row.downloads?' · Загрузка файла':''}{isPinned(serviceOf(row.slot))?' · Всегда открыта':''}</small>
               </div>
@@ -415,6 +454,7 @@ export default function Center({
   chat,
   views,
   overlayAvailable,
+  regionKey,
 }) {
   const [busy, lock] = useState(false);
   const hub = useHub();
@@ -537,6 +577,13 @@ export default function Center({
                     ))}
                   </div>
                 </div>
+                <label className="cc-line stream-setting">
+                  <span><strong>Режим стримера</strong>
+                    <small>Скрыть мессенджеры, VK, почту, свои сайты, заметки и чат Чез. Отключить уведомления Chinazes.</small>
+                  </span>
+                  <input type="checkbox" aria-label="Режим стримера" checked={!!hub.streamer}
+                    onChange={e=>updateHub({streamer:e.target.checked})}/>
+                </label>
                 <div className="cc-shortcuts">
                   {[
                     ['style', 'Подобрать тему', 'Цвета и эффекты'],
@@ -572,12 +619,12 @@ export default function Center({
             )}
             {section === 'style' && <Gallery appearance={appearance} palette={palette} services={services} slots={slots} />}
             {section === 'system' && <Tasks visit={visit} close={close} overlayAvailable={overlayAvailable} services={services} ai={features.ai}/>}
-            {section === 'events' && <Events go={go} seed={state.seed} features={features} />}
+            {section === 'events' && (hub.streamer ? <p>Активность скрыта на время стрима.</p> :
+              <Events go={go} seed={state.seed} features={features} />)}
             {section === 'lab' && features.ai && (
               <div className="cc-form">
-              <label className="cc-line">Подсказки Чез в чате
-                <input type="checkbox" checked={hub.chezHints !== false} onChange={e => updateHub({chezHints:e.target.checked})} />
-              </label>
+              <RegionShortcut bound={regionKey}/>
+              <Initiative />
               <Lab
                 state={state}
                 slots={slots}
@@ -590,6 +637,7 @@ export default function Center({
               />
               </div>
             )}
+            {section === 'remote' && <Remote ai={features.ai} streamer={hub.streamer}/>}
             {section === 'backup' && <Vault lock={lock} />}
             {section === 'updates' && <Updates />}
           </div>

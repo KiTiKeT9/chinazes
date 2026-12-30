@@ -538,7 +538,7 @@ export default function Appearance({ appearance }) {
           </div>
           <div className="look-preview" aria-label="Предпросмотр оформления">
             <SceneArt appearance={appearance} active={!search} />
-            {appearance.snow && <Snowfall effect={appearance.fx} density={prefs.snowDensity} />}
+            {appearance.snow && <Snowfall effect={appearance.fx} speed={appearance.speed} density={prefs.snowDensity} />}
             <div className="look-sample">
               <span>✦</span>
               <b>{scene.label}</b>

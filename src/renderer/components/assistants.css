@@ -220,6 +220,7 @@
   margin: 0;
 }
 .as-form input:not([type]),
+.as-form input[type="search"],
 .as-form textarea,
 .as-form select {
   color: #f8f4fa;
@@ -442,6 +443,7 @@
 }
 .chez-suggestion {
   display:flex;
+  flex-shrink:0;
   justify-content:space-between;
   align-items:center;
   margin:6px 12px 0;

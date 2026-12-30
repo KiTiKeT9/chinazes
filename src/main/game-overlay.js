@@ -2,10 +2,11 @@ const { BrowserWindow, ipcMain, globalShortcut, screen } = require('electron');
 const path = require('node:path');
 const {mediaKeys, playerCommand} = require('./player-keys');
 
-function installOverlay(main, showChez, detached = new Map()) {
+function installOverlay(main, showChez, detached = new Map(), remote) {
   let panel, shortcut = '', features = {};
   const tools = require('./game-tools').installTools(main,()=>panel);
   const players = new Map();
+  let phone = false;
   const owners = () => [main, ...detached.values()].filter(win => !win.isDestroyed());
   function broadcast(action) {
     for (const win of owners()) win.webContents.send('game:control', action);
@@ -14,7 +15,7 @@ function installOverlay(main, showChez, detached = new Map()) {
     owners().find(win => win.webContents.id === owner)?.webContents.send('game:control', command);
   }, status => send('control', {mediaKeys:status}));
   function stopSharing() {
-    if (panel || features.mediaKeys) return;
+    if (phone || panel || features.mediaKeys) return;
     players.clear();
     keys.select(null);
     broadcast('idle');
@@ -123,7 +124,7 @@ function installOverlay(main, showChez, detached = new Map()) {
   });
   const watching = new WeakSet();
   const forward = (e, snapshot) => {
-    if ((!panel && !features.mediaKeys) || e.senderFrame !== e.sender.mainFrame || !owners().some(win => win.webContents === e.sender)) return;
+    if ((!phone && !panel && !features.mediaKeys) || e.senderFrame !== e.sender.mainFrame || !owners().some(win => win.webContents === e.sender)) return;
     const owner = e.sender.id;
     if (!watching.has(e.sender)) {
       watching.add(e.sender);
@@ -142,6 +143,13 @@ function installOverlay(main, showChez, detached = new Map()) {
     }
   };
   ipcMain.on('game:track', forward);
+  if (remote) {
+    remote.bindPlayer(require('./remote/player')(players, owners, enabled => {
+      phone = enabled;
+      if (phone) broadcast('sync');
+      else stopSharing();
+    }));
+  }
   main.once('closed', () => {
     tools.close();
     features.mediaKeys = false;

@@ -35,7 +35,7 @@ function Character({ profile, commit }) {
   );
   const toggle = (key, label) => (
     <label className="st-row">
-      <input type="checkbox" checked={draft[key]} onChange={(e) => change({ [key]: e.target.checked })} />
+      <input type="checkbox" data-trait={key} checked={draft[key]} onChange={(e) => change({ [key]: e.target.checked })} />
       {label}
     </label>
   );
@@ -65,7 +65,8 @@ function Character({ profile, commit }) {
         {choices('accessory', 'Аксессуар', { none: 'Без украшений', ears: 'Ушки', halo: 'Ореол' })}
         {choices('personality', 'Характер на прогулке', { calm: 'Спокойный', lively: 'Энергичный' })}
         <div className="st-card">
-          {toggle('music', 'Танцевать при начале воспроизведения')}
+          {toggle('emotions', 'Выражать эмоции в диалоге')}
+          {toggle('music', 'Реагировать на музыку в чате и на прогулке')}
           {toggle('apps', 'Радоваться смене приложений')}
           {toggle('sleep', 'Дремать без внимания')}
           {toggle('ledge', 'Гулять по верхнему краю окна Chinazes')}
@@ -107,7 +108,7 @@ function Character({ profile, commit }) {
           </div>
           <p>
             В это время и в режиме «Не беспокоить» автоматические реакции отключены. Одинаковое время отменяет
-            тихие часы.
+            тихие часы. Частоту подсказок и реакций можно изменить в разделе «Управление → Чез».
           </p>
         </div>
       </div>
@@ -117,11 +118,11 @@ function Character({ profile, commit }) {
     </>
   );
 }
-export default function Studio({ manager, close, hub, send, isDot, route, initialTab = 'character' }) {
+export default function Studio({ manager, close, hub, send, isDot, route, initialTab = 'character', initialDocuments = null }) {
   const { profile, save } = manager;
   const scroll = useRef(null);
   const [tab, select] = useState(initialTab),
-    [tool, pick] = useState(''),
+    [tool, pick] = useState(initialDocuments === null ? '' : 'documents'),
     [running, setRunning] = useState(false);
   const [pending, lock] = useState(false),
     [error, report] = useState('');
@@ -143,7 +144,8 @@ export default function Studio({ manager, close, hub, send, isDot, route, initia
   const commit = (updated) =>
     run(async () => {
       await save(updated);
-      localStorage.setItem(modelKey(profile.id), 'yes');
+      if (['model', 'outfit', 'accessory'].some(key => character(profile)[key] !== updated.character[key]))
+        localStorage.setItem(modelKey(profile.id), 'yes');
       close();
     });
   const openTool = (key, command) => {
@@ -207,7 +209,8 @@ export default function Studio({ manager, close, hub, send, isDot, route, initia
             ) : tool === 'scripts' ? (
               <Recipes {...{ profile, save, hub, run, setRunning }} />
             ) : (
-              <Material kind={tool} {...{ profile, run, send, isDot }} />
+              <Material key={JSON.stringify([profile.id, profile.project, tool])} kind={tool}
+                initialDocuments={initialDocuments} {...{ profile, run, send, isDot }} />
             )}
           </>
         )}

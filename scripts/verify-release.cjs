@@ -37,6 +37,10 @@ const archive = path.join(resources,'app.asar');
 assert.equal(JSON.parse(asar.extractFile(archive,'package.json')).version,version);
 const files = asar.listPackage(archive).map(s=>s.replaceAll('\\','/'));
 for (const file of ['/dist/game.html', '/src/main/game-overlay.js', '/src/main/game-preload.js',
+  '/src/main/remote/index.js', '/src/main/remote/player.js', '/src/main/remote/server.js',
+  '/src/main/remote/site/index.html', '/src/main/remote/site/remote.css', '/src/main/remote/site/remote.js',
+  '/node_modules/selfsigned/package.json', '/node_modules/qrcode-generator/package.json',
+  '/src/main/region/index.js', '/src/main/region/selector.html', '/src/main/chez-documents.js', '/src/main/resume.js',
   '/dist/replay.html','/src/main/game-watch.js','/src/main/game-metrics.js','/src/main/game-tools.js','/src/main/replay-preload.js',
   '/src/main/tab-health.js', '/src/main/update-copies.js',
   '/src/main/player-keys.js', '/src/main/placement.js', '/src/main/recovery.js', '/src/main/rollback.js']) {
