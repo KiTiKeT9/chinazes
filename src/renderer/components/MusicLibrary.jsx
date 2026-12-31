@@ -4,6 +4,9 @@ import {Artwork, Timeline, TransportIcon} from './PlayerTools.jsx';
 import {HubIcon} from './HubPopover.jsx';
 import {useLibrary, editMusic, lyricFile} from '../music-store.js';
 import {parseLyrics, lyricIndex} from '../music.mjs';
+import {Highlight,KaraokeHeader,lyricClock,useLyricDelay} from './Karaoke.jsx';
+import {watchLyrics} from '../service-lyrics.mjs';
+import {searchLyrics} from '../lyrics-search.mjs';
 import './music-library.css';
 
 function Note() {
@@ -21,7 +24,7 @@ export function Glow({url}) {
   return glow && url ? <span className="ml-glow" aria-hidden="true"><Artwork url={url} fallback={null}/></span> : null;
 }
 
-function Favorite({item}) {
+export function Favorite({item}) {
   const {favorites} = useLibrary();
   const liked = favorites.some(row => row.key === item.key);
   const label = liked ? 'Убрать из избранного' : 'В избранное';
@@ -40,64 +43,185 @@ export function LibraryActions({item, open}) {
   </div>;
 }
 
-function SyncedText({active, send}) {
+function LyricsLookup({track,choose,automatic}) {
+  const [busy,setBusy]=useState(false),[message,tell]=useState('');
+  const [options,list]=useState([]);
+  const request=useRef(null);
+  useEffect(()=>()=>request.current?.abort(),[]);
+  useEffect(()=>{
+    if (!automatic || !track.artist || !track.title) return;
+    // Debounce rapid track changes. Cancel only the request we started.
+    let controller;
+    const timer=setTimeout(()=>{
+      if (request.current) return;
+      search();
+      controller=request.current;
+    },350);
+    return ()=>{
+      clearTimeout(timer);
+      if (controller && request.current===controller) {
+        controller.abort();
+        request.current=null;
+        setBusy(false);
+      }
+    };
+  },[automatic,track.title,track.artist]);
+  async function search() {
+    if (request.current) return;
+    const controller=request.current=new AbortController();
+    setBusy(true);tell('');list([]);
+    try {
+      const version=await window.chinazes.app.getVersion();
+      if (controller.signal.aborted) return;
+      const results=await searchLyrics(track,version,controller.signal);
+      if (controller.signal.aborted) return;
+      if (results[0]?.exact) choose(results[0].lines);
+      else if (results.length) {list(results);tell('Выбери версию трека');}
+      else tell('Совпадений в LRCLIB нет. Можно добавить свой TXT или LRC.');
+    } catch (e) {
+      if (!controller.signal.aborted) tell(e.name==='Error'?e.message:'Не удалось подключиться к LRCLIB. Проверь сеть.');
+    } finally {
+      if (request.current===controller) request.current=null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+  return <div className="cp-lookup">
+    <button className="cp-action" onClick={search} disabled={busy}>{busy?'Ищем текст…':'Найти в LRCLIB'}</button>
+    <small>В LRCLIB передаются только название трека и исполнитель.</small>
+    {message && <small role="status">{message}</small>}
+    {options.map(({artist,title,duration,lines,synced},i)=>
+      <button key={i} className="cp-match" onClick={()=>choose(lines)}>
+        <span>{artist} · {title}</span>
+        <small>{Math.floor(duration/60)}:{String(Math.floor(duration%60)).padStart(2,'0')} · {synced?'В такт':'Текст'}</small>
+      </button>)}
+  </div>;
+}
+
+export function SyncedText({active,send,provider,embedded,onPreview,minimize,sing,karaoke,cover,autoLookup,setAutoLookup,openSite}) {
   const id = active.item.key;
-  const [lines, setLines] = useState([]);
+  const [fileLines, setLines] = useState([]);
+  const [found,setFound]=useState([]);
   const [error, fail] = useState('');
   const [index, highlight] = useState(-1);
   const input = useRef(null), scroll = useRef(null);
   const revision = useRef(0);
+  const [source,select]=useState('loading');
+  const [delay,change]=useLyricDelay(id);
+  const [status,report]=useState('loading');
+  const [reason,explain]=useState('');
+  const [retry,reload]=useState(0);
+  const {view,state,updatedAt}=active;
+  const base=provider?.id;
+  const external=useRef(minimize);
+  external.current=minimize;
   useEffect(()=>{
     const request = ++revision.current;
     lyricFile(id).then(raw=>{
-      if (request === revision.current && raw) setLines(parseLyrics(raw));
-    }).catch(()=>fail('Не удалось открыть сохранённый текст.'));
+      if (request!==revision.current) return;
+      if (raw) setLines(parseLyrics(raw));
+      select(raw || !embedded?'file':'service');
+    }).catch(()=>{
+      if (request!==revision.current) return;
+      fail('Не удалось открыть сохранённый текст.');
+      select(embedded?'service':'file');
+    });
     return ()=>{++revision.current;};
-  },[id]);
-  const {state, updatedAt} = active;
+  },[id,embedded]);
   useEffect(()=>{
-    if (!lines.length) return;
+    if (!base || source!=='service') return;
+    report('loading');
+    const stop=watchLyrics(view,{base,title:state.title,artist:state.artist,publicId:state.publicId},embedded,(phase,reason)=>{
+      explain(reason || '');
+      report(phase);
+      if (embedded) onPreview(phase==='ready' || phase==='preparing'?{view,key:id}:null);
+      else if (phase==='ready') external.current?.();
+    });
+    return ()=>{stop();onPreview(null);};
+  },[source,retry,view,id,base,embedded,state.title,state.artist,state.publicId,onPreview]);
+  const local=source==='file' && fileLines.length>0;
+  const lines=source==='search'?found:fileLines;
+  const display=local || source==='search';
+  const native=embedded && !display && source==='service' && status==='ready';
+  const available=!!karaoke && (native || (display && lines.length>0));
+  const stage=sing && available;
+  const timed=display && lines[0]?.time!=null;
+  const vk=base==='vk' && embedded;
+  const lookupSetting=vk && setAutoLookup && <label className="cp-auto-lookup">
+    <input type="checkbox" checked={!!autoLookup} onChange={e=>setAutoLookup(e.target.checked)}/>
+    <span>Искать в LRCLIB, если VK не открыл текст
+      <small>Только во вкладке «Текст» до закрытия плеера</small></span>
+  </label>;
+  useEffect(()=>{
+    if (!display) return;
     function follow() {
-      const dt = state.paused ? 0 : Math.min(1.2, Math.max(0,Date.now()-updatedAt)/1000);
-      highlight(lyricIndex(lines, state.currentTime + dt * (state.rate || 1)));
+      highlight(lyricIndex(lines,lyricClock(active,delay)));
     }
     follow();
     if (state.paused) return;
     const timer = setInterval(follow,100);
     return ()=>clearInterval(timer);
-  },[updatedAt, state, lines]);
+  },[updatedAt,state,lines,display,delay]);
   useEffect(()=>{
     const row = scroll.current?.children[index];
     if (row) row.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-  },[index,lines]);
+  },[index,lines,display,stage]);
   async function save(file) {
     const request = ++revision.current;
     fail('');
     try {
-      if (file && (file.size > 262144 || !/\.lrc$/i.test(file.name))) throw Error('Выбери файл LRC до 256 КБ.');
+      if (file && (file.size > 262144 || !/\.(lrc|txt)$/i.test(file.name))) throw Error('Выбери файл LRC или TXT до 256 КБ.');
       const raw = file ? await file.text() : null;
-      const parsed = file ? parseLyrics(raw) : [];
+      const parsed = file ? parseLyrics(raw, /\.txt$/i.test(file.name)) : [];
       if (request !== revision.current) return;
-      await lyricFile(id,raw);
-      if (request === revision.current) setLines(parsed);
+      await lyricFile(id,file && /\.txt$/i.test(file.name) ? {plain:raw} : raw);
+      if (request === revision.current) {
+        setLines(parsed);
+        select(file || !embedded?'file':'service');
+      }
     } catch (e) { fail(e.message || 'Ошибка импорта текста.'); }
   }
   return <>
+    {stage && <KaraokeHeader {...{active,native,timed,delay,change,cover}} close={()=>karaoke(false)}/>}
     <div className="ml-options">
-      <input ref={input} hidden type="file" accept=".lrc" onChange={event=>{
+      {available && <button className="cs-sing" onClick={()=>karaoke(true)}>
+        <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.8">
+          <circle cx="15" cy="8" r="5.5"/><path d="M10 10 3 19l2 2 9-8M12 4l7 7"/></svg>Караоке</button>}
+      <input ref={input} hidden type="file" accept=".lrc,.txt" onChange={event=>{
         const file = event.target.files[0];
         if (file) save(file);
         event.target.value='';
       }}/>
-      <button onClick={()=>input.current.click()}>{lines.length?'Заменить LRC':'Выбрать LRC'}</button>
-      {lines.length>0 && <button onClick={()=>save(null)}>Удалить текст</button>}
+      {provider && <button className="cp-lyrics" disabled={source==='loading' || (source==='service' && (status==='loading' || status==='preparing'))}
+        onClick={()=>{report('loading');select('service');reload(i=>i+1);}}>
+        {source==='service'?'↻ Обновить':embedded?'Текст из сервиса':'Открыть в сервисе ↗'}</button>}
+      {fileLines.length>0 && !local && <button onClick={()=>select('file')}>Мой текст</button>}
+      <button onClick={()=>input.current.click()}>{fileLines.length?'Заменить текст':'Выбрать LRC или TXT'}</button>
+      {local && <button onClick={()=>save(null)}>Удалить текст</button>}
     </div>
     {error && <small role="alert">{error}</small>}
-    {lines.length ? <div ref={scroll} className="ml-lyrics">
-      {lines.map(({time,value},i)=><button key={i} aria-current={index===i} disabled={time>state.duration}
-        onClick={()=>send('seek',{time})}>{value || '···'}</button>)}
+    {source==='search' && <small className="cp-source">LRCLIB · {found[0].time===null?'Текст':'Текст с синхронизацией'}</small>}
+    {source==='search' && !stage && lookupSetting}
+    {provider && !display ? (status==='ready' || status==='preparing') && embedded ?
+      <div className="cp-words-slot" aria-label={'Текст · '+provider.name}/> :
+      <div className="cp-empty cp-words-empty">
+        {status==='missing' || source==='file'?<>
+          <b>{source==='file'?'Трек играет во вкладке '+provider.name:reason==='no-button'?'В меню VK нет кнопки «Текст»':
+            reason==='no-lyrics'?'В VK у этого трека пока нет текста':
+            reason==='timeout'?'VK не открыл текст':'Текст недоступен'}</b>
+          {vk && openSite ? <button className="cp-open-vk" onClick={openSite}>Проверить в VK ↗</button> :
+            <small>{source==='file'?'Открой текст во вкладке или найди его здесь.':
+              'Не удалось открыть слова трека в «'+provider.name+'».'}</small>}
+          <LyricsLookup track={state} automatic={vk && autoLookup && source==='service'}
+            choose={rows=>{setFound(rows);select('search');}}/>
+          {lookupSetting}
+        </>:<><i className="cp-spinner"/><b role="status">Проверяем текст · {provider.name}</b></>}
+      </div> : lines.length ? <div ref={scroll} className="ml-lyrics">
+      {lines.map(({time,value},i)=>time==null ? <p key={i}>{value}</p> : <button key={i} aria-current={index===i} disabled={time+delay>state.duration}
+        onClick={()=>send('seek',{time:Math.max(0,time+delay)})}>
+        {stage && index===i?<Highlight active={active} line={lines[i]} next={lines[i+1]?.time} delay={delay}/>:value || '···'}
+      </button>)}
     </div> : <div className="ml-empty"><b>Текст в такт музыке</b>
-      Добавь свой файл LRC с метками времени. Он останется на компьютере и откроется при следующем прослушивании этого трека.</div>}
+      Добавь текст TXT или файл LRC с метками времени. Он сохранится на этом компьютере для следующего прослушивания.</div>}
   </>;
 }
 

@@ -1,0 +1,63 @@
+.cp-head nav .cl-home {color:#ffc2b8}
+.cp-head nav .cl-home svg {color:var(--salmon)}
+.cp .cp-plus,.cp .cl-edit,.cp .cl-entry>button:not(:first-child) {padding:6px;color:#c8bcca;flex:none}
+.cp .cp-plus:hover,.cp .cl-edit:hover {color:var(--salmon);background:#ffab9d1f}
+.cp .cp-caption .cp-plus {border:1px solid #ffffff23;border-radius:50%;background:#fff1;width:41px;height:41px;color:#fff;margin-left:auto}
+.cp .cp-caption h2 {min-width:0}
+.cp .cp-lib-tools select {max-width:34%;height:41px;font-size:13px}
+.cp .cl-tabs {gap:8px;justify-content:flex-start}
+.cp .cl-tabs button {flex:1;white-space:nowrap}
+.cl-sources,.cl-heading,.cl-editor header,.cl-name,.cl-tones,.cl-target {display:flex;align-items:center;gap:9px}
+.cl-sources {margin:-3px 0 0;gap:7px;flex-wrap:wrap}
+.cp .cl-sources button {background:#ffffff08;border-color:var(--line);padding:6px 9px;gap:6px;min-height:34px;font-size:12px;font-weight:600}
+.cp .cl-sources button[aria-pressed=true] {border-color:#ffab9d75;background:#ffab9d14}
+.cp .cl-sources button[aria-label^="Назад"] {padding:6px;background:none;border:0}
+.cl-sources>b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.cp .cl-search-all {font-size:13px;background:#ffac9417;color:var(--salmon);padding:7px;margin:-3px 0}
+.cl-mark {color:var(--tone);display:grid;place-items:center;flex:none}
+.cp .cl-mark svg {color:var(--tone)}
+.cp .cp-list .cp-row .cl-mark {flex:0 0 34px;height:34px;border:1px solid color-mix(in srgb,var(--tone) 19%,transparent);background:color-mix(in srgb,var(--tone) 11%,transparent);border-radius:11px}
+.cp .cp-list .cl-mix .cl-mark {flex-basis:22px;border:0;background:none}
+.cl-heading {justify-content:space-between}
+.cl-heading b {font-size:16px}
+.cp button.cl-create {color:var(--salmon);background:#ffad9b14;border:1px solid #ffab9d30;padding:8px 12px;font-weight:600;font-size:13px}
+.cp .cp-list .cp-row .cl-cover,.cp .cl-cover {width:44px;height:44px;flex:0 0 44px;position:relative;overflow:hidden;display:grid;place-items:center;border-radius:12px;background:radial-gradient(ellipse at top left,var(--tone),transparent 89%),linear-gradient(120deg,#312337,#100c19);border:1px solid #ffffff28;box-shadow:inset 0 1px #ffffff2b}
+.cp .cl-cover svg {width:87%;height:87%;position:absolute;bottom:-12%;right:-13%;color:#fff9;stroke-width:1.1;margin:0}
+.cl-cover i {font-size:17px;color:white;position:absolute;top:1%;left:13%;font-style:normal}
+.cl-heading>span:not(.cl-cover),.cl-pick span:not(.cl-cover),.cl-target>span:not(.cl-mark) {min-width:0;flex:1;text-align:left}
+.cl-detail b,.cl-editor b,.cl-target small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cp .cl-detail {gap:5px}
+.cp .cl-detail button:first-child {padding:6px;color:var(--salmon)}
+.cl-detail .cl-cover {margin-right:5px}
+.cp .cl-entry>button:disabled {opacity:.34}
+.cp .cl-editor {padding:0;overflow:hidden;width:min(420px,90vw);background:linear-gradient(140deg,#34202c,#1a1622 58%);border:1px solid #ffdbd535;border-radius:21px;box-shadow:0 25px 80px #0c040faa;color:#fff5f5}
+.cl-editor::backdrop {background:#08050cbf;backdrop-filter:blur(10px)}
+.cl-editor>div {display:flex;flex-direction:column;padding:21px;gap:17px}
+.cl-editor header {justify-content:space-between;font-size:20px}
+.cl-editor header button {font-size:14px;background:#fff1;padding:7px}
+.cl-editor form {display:flex;flex-direction:column;gap:15px}
+.cl-editor form .cp-action {margin:0}
+.cl-editor form p {margin:0;color:#efdfed;line-height:1.55;overflow-wrap:anywhere}
+.cl-editor input {flex:1}
+.cl-editor .cl-tones button {border-radius:50%;width:27px;height:27px;color:#231420;padding:0}
+.cl-editor .cl-tones [aria-pressed=true] {outline:1px solid #fffc;outline-offset:2px}
+.cl-tones {justify-content:center;gap:15px;padding:6px}
+.cl-pick {max-height:42vh;overflow:auto}
+.cl-pick button {width:100%;gap:12px}
+.cp .cl-editor small[role=alert]{color:#ffb8a9}
+.cp .cp-foot .cl-queue {padding:5px 10px;background:#ffab9d14;color:var(--salmon);border-color:#ffab9d26;gap:6px;max-width:21%}
+.cl-queue span {font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:1160px) {
+  .cp .cp-head nav button {font-size:13px;gap:6px;padding-inline:8px}
+  .cp-head strong {gap:5px;font-size:14px;letter-spacing:.09em}
+  .cp .cp-head>div {gap:5px}
+  .cl-sources {gap:5px;flex-wrap:wrap}
+  .cp .cl-sources button {padding:5px 7px}
+}
+@media(max-width:1040px) {
+  .cp .cp-head strong {font-size:0;gap:0}
+  .cp .cp-head {gap:6px}
+}
+@media(max-width:870px) {
+  .cp .cp-head nav button:not(.cl-home) {font-size:0;gap:0}
+}

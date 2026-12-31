@@ -18,6 +18,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'src/renderer/index.html'),
+        mini: resolve(__dirname, 'src/renderer/mini.html'),
         game: resolve(__dirname, 'src/renderer/game.html'),
         replay: resolve(__dirname, 'src/renderer/replay.html'),
       },

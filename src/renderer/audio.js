@@ -79,6 +79,7 @@ function apply(view, g) {
     tiktok: originalService(id) === 'tiktok',
     tiktokAutoplay: prefs.tiktokAutoplay !== false,
     mode,
+    musicPlayer: g.musicPlayer,
     notifications: !prefs.dnd && alertsFor(id) !== 'off',
   };
   try {
@@ -131,8 +132,8 @@ export async function outputDevices(id) {
   return {origin, devices};
 }
 
-export function attachAudio(view, id) {
-  const g = { id, mode: 'off', call: false, playing: false, token:crypto.randomUUID() };
+export function attachAudio(view, id, musicPlayer=false) {
+  const g = { id, mode: 'off', musicPlayer, call: false, playing: false, token:crypto.randomUUID() };
   guests.set(view, g);
   function onIpc(e) {
     if (e.channel === 'chinazes:audio-activity') g.playing = !!e.args[0];

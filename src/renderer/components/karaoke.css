@@ -1,0 +1,50 @@
+.cp .cp-panel .ml-options{flex-wrap:wrap}
+.cp .cp-panel .ml-options .cs-sing{background:var(--salmon);color:#32141b;font-weight:650;gap:5px}
+.cp .cp-main:has(.cs-karaoke)>:is(.cp-stage,.cp-onstage){
+  visibility:hidden;opacity:0;pointer-events:none
+}
+.cp .cp-main .cp-panel:has(.cs-karaoke){
+  position:absolute;inset:0;z-index:3;overflow:hidden;isolation:isolate;gap:0;
+  padding:clamp(14px,2.2vh,30px) clamp(20px,2.5vw,48px);
+  background:radial-gradient(75% 120% at 10% 0,#492635,transparent 85%),linear-gradient(145deg,#241723,#151322)
+}
+.cp .cp-main .cp-panel:has(.cs-karaoke)>:is(nav,.ml-options,.cp-source,select,.cp-auto-lookup,small){display:none}
+.cp .cp-main:has(.cs-karaoke) .cp-native {
+  border:0;border-radius:16px;background:transparent;
+  mask-image:linear-gradient(transparent,#000 8% 92%,transparent)
+}
+.cs-karaoke{display:flex;align-items:center;gap:14px;padding:0 0 14px;border-bottom:1px solid #ffffff20}
+.cs-karaoke .cs-label{display:inline-flex;align-items:center;gap:7px;color:var(--salmon);font-size:11px;text-transform:uppercase;letter-spacing:.13em;font-weight:700}
+.cs-label svg{width:18px;height:18px;flex:none}
+.cs-karaoke .cs-title{display:flex;align-items:baseline;gap:9px;min-width:0}
+.cs-karaoke .cs-title small{min-width:0}
+.cs-karaoke .cs-title small::before{content:'· ';color:#ffbbac}
+.cs-karaoke img:not(.cs-haze){width:48px;height:48px;object-fit:cover;border-radius:12px}
+.cs-karaoke .cs-haze {position:absolute;inset:-20%;width:140%;height:140%;object-fit:cover;filter:blur(75px) saturate(1.8);opacity:.3;z-index:-1;pointer-events:none}
+.cs-karaoke>div:first-of-type{flex:1;min-width:0}
+.cs-karaoke strong,.cs-karaoke small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.cs-karaoke strong{font-size:17px}
+.cs-karaoke .cs-sync{display:flex;align-items:center;background:#0d09124a;border-radius:14px}
+.cs-karaoke .cs-sync button{font-variant-numeric:tabular-nums;font-size:16px;padding:8px 13px}
+.cs-karaoke .cs-sync button:nth-child(2){min-width:78px;color:#ffd0c4;font-size:14px}
+.cs-karaoke .cs-exit{background:#ffb2a319;color:#ffccbc;font-weight:600}
+.cs-karaoke kbd{border:1px solid #ffd9cc42;padding:2px 5px;border-radius:5px;font:11px 'Segoe UI'}
+@media(max-width:920px){
+  .cs-karaoke{gap:9px}
+  .cs-karaoke>small,.cs-karaoke kbd,.cs-karaoke .cs-title small{display:none}
+  .cs-karaoke .cs-sync button{padding:7px}
+}
+.cp .cp-panel:has(.cs-karaoke) .ml-lyrics{padding:0 8%;mask-image:linear-gradient(transparent,#000 18% 82%,transparent);text-align:center}
+.cp .cp-panel:has(.cs-karaoke) .ml-lyrics::before,.cp .cp-panel:has(.cs-karaoke) .ml-lyrics::after{height:47%}
+.cp .cp-panel:has(.cs-karaoke) .ml-lyrics :is(button,p){
+  font-size:clamp(25px,min(3.35vw,6vh),64px);font-weight:700;padding:.32em .24em;line-height:1.25;
+  white-space:pre-wrap;letter-spacing:-.025em;text-align:center;overflow-wrap:anywhere
+}
+.cp .cp-panel:has(.cs-karaoke) .ml-lyrics button{color:#ffe5e578;background:none;transition:color .3s,transform .3s}
+.cp .cp-panel:has(.cs-karaoke) .ml-lyrics button:hover{color:#fff}
+.cp .cp-panel:has(.cs-karaoke) .ml-lyrics button[aria-current=true]{color:#fff;transform:scale(1.06)}
+.cs-sung span{background:linear-gradient(90deg,#ffaf9d var(--filled,0%),#fff6f3 var(--filled,0%));background-clip:text;color:transparent}
+@media(prefers-reduced-motion:reduce){
+  .cs-sung span{color:var(--salmon);background:none}
+  .cp .cp-panel:has(.cs-karaoke) .ml-lyrics button[aria-current=true]{transform:none}
+}

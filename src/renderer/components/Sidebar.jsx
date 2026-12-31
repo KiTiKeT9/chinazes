@@ -174,6 +174,7 @@ export default function Sidebar({
   onSelect,
   onOpenSettings,
   onOpenNotes,
+  onOpenPlayer,
   onOpenAI,
   onOpenApps,
   onOpenCoBrowse,
@@ -316,6 +317,12 @@ export default function Sidebar({
             {glass?<svg viewBox="0 0 28 28" width="29" height="29" fill="currentColor"><path d="M14 0C16 11 17 12 28 14C17 16 16 17 14 28C12 17 11 16 0 14C11 12 12 11 14 0"/></svg>:<AIIcon />}
           </button>
         )}
+        {onOpenPlayer && <button className="tab tab--bottom dock-player" onClick={onOpenPlayer}
+          aria-label="Chez Player" title="Chez Player · музыка">
+          <svg viewBox="0 0 24 24" width="27" height="27" stroke="#ffa99e" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" fill="none" aria-hidden="true">
+            <path d="M8 17V6l12-3v12M8 10l12-3"/><ellipse cx="5.4" cy="18" rx="2.7" ry="2.3"/><ellipse cx="17.4" cy="15.6" rx="2.7" ry="2.3"/>
+          </svg>
+        </button>}
         {onOpenNotes && (
           <button
             className="tab tab--bottom"

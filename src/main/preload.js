@@ -124,6 +124,10 @@ contextBridge.exposeInMainWorld('chinazes', {
     },
   },
   window: {
+    playerFullscreen: enabled => ipcRenderer.send('window:player-fullscreen', enabled),
+    playerMini: (action,data) => ipcRenderer.send('window:player-mini',action,data),
+    onPlayerMini: cb => subscribeChez('mini',cb),
+    onPlayerRestored: cb => subscribeChez('player-restored', cb),
     minimize: () => ipcRenderer.send('window:minimize'),
     toggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
     close: () => ipcRenderer.send('window:close'),

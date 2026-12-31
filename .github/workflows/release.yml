@@ -75,7 +75,7 @@ jobs:
           & .\node_modules\.bin\electron.cmd workspace-smoke.cjs --context --remote --packaged
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload verified files and publish the approved 2.2.1 release
+      - name: Upload verified files and publish the approved 2.3.3 release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -87,12 +87,12 @@ jobs:
             exit 0
           }
           $installer = 'release/Chinazes-Setup-' + $tag.Substring(1) + '.exe'
-          if ($tag -cne 'v2.2.1') {
+          if ($tag -cne 'v2.3.3') {
             gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title "Chinazes $tag" --generate-notes
             exit $LASTEXITCODE
           }
           $files = Get-Item -LiteralPath $installer, "$installer.blockmap", 'release/latest.yml'
-          gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title 'Chinazes 2.2.1' --notes-file docs/releases/v2.2.1.md
+          gh release create $tag $installer "$installer.blockmap" release/latest.yml --draft --verify-tag --title 'Chinazes 2.3.3' --notes-file docs/releases/v2.3.3.md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $draft = gh release view $tag --json isDraft,isPrerelease,assets | ConvertFrom-Json
           if (!$draft.isDraft -or $draft.isPrerelease -or $draft.assets.Count -ne 3) {

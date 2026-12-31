@@ -1,8 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {musicItem, listening, changeLibrary, emptyLibrary, parseLyrics, lyricIndex} from './src/renderer/music.mjs';
+import {musicItem, listening, changeLibrary, emptyLibrary, parseLyrics, lyricIndex, lyricProgress, lyricDelay} from './src/renderer/music.mjs';
 
 const state = {kind:'audio',title:'Название',artist:'Автор',hasMetadata:true,artwork:'https://test?secret'};
+test('enhanced LRC word timings, repeated lines, and per-track adjustments',()=>{
+  const lines=parseLyrics('[offset:250]\n[00:02][00:08]<00:02>A <00:03.50>B<00:04>');
+  assert.equal(lines[0].value,'A B');
+  assert.deepEqual(lines[0].parts.map(p=>p.time),[1.75,3.25,3.75]);
+  assert.deepEqual(lines[1].parts.map(p=>p.time),[7.75,9.25,9.75]);
+  assert.equal(lyricProgress(2,3,2.5),.5);
+  assert.equal(lyricProgress(2,3,.1),0);
+  assert.equal(lyricProgress(2,2,3),1);
+  assert.equal(lyricDelay(32),10);
+  assert.equal(lyricDelay(-.49),-.5);
+  assert.equal(lyricDelay('bad'),0);
+  assert.deepEqual(parseLyrics('[00:02]<00:05>A <00:03>B'),[{time:2,value:'A B'}]);
+  assert.deepEqual(parseLyrics('[00:02]A <00:03>B',true),[{time:null,value:'[00:02]A <00:03>B'}]);
+});
 const vk = (publicId,id='vk') => musicItem(id,'VK',{...state,publicId},'https://m.vk.com/im?token=secret');
 const youtube = url => musicItem('youtube','YouTube',{...state,kind:'video'},url);
 

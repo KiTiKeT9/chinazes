@@ -2,6 +2,8 @@ import {TransportIcon, Artwork, Timeline, PlayerVolume, PlayModes, QueueView} fr
 import {controlTrack} from './playIntent.mjs';
 import {useHub} from '../hub.js';
 import {serviceOf} from '../panes.js';
+import {originalService} from '../accounts.mjs';
+import {providers} from '../chez-player.mjs';
 import {mediaViews} from '../guest-media.js';
 import MusicLibrary, {Glow, LibraryActions} from './MusicLibrary.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -19,7 +21,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 export default function MusicBar({ activeServiceId }) {
   // serviceId -> { state, webview, updatedAt, lastPlayingAt }
-  const {priority, mixer}=useHub();
+  const {priority, mixer, streamer}=useHub();
   const [sharing, setSharing] = useState(false);
   const [revision, rescan] = useState(0);
   const sourcesRef = useRef(new Map());
@@ -281,6 +283,11 @@ export default function MusicBar({ activeServiceId }) {
           >
             <PlayModes track={s} send={send} open={queueOpen} toggle={()=>showQueue(!queueOpen)}/>
             {queueOpen && s.queue && <QueueView key={activeId} track={s} send={send} target="bar"/>}
+            {!streamer && providers.some(p=>p.id===originalService(serviceOf(activeId))) &&
+              <button className="btn btn--ghost btn--small" onClick={()=>{
+                setShowList(false);
+                window.dispatchEvent(new CustomEvent('chinazes:open-player',{detail:{id:serviceOf(activeId)}}));
+              }}>Открыть Chez Player ↗</button>}
             <LibraryActions item={active.item} open={tab=>{setShowList(false);openLibrary(tab);}}/>
             <div className="music-bar-popup__title">Все источники</div>
             {sources.map((src) => {

@@ -718,13 +718,19 @@ if (process.isMainFrame) {
   // VK Music can keep new Audio() outside the document or send audio through a
   // Web Audio graph. Detached elements never bubble play/volumechange to document.
   const vkHost = /(^|\.)vk\.(com|ru)$/.test(location.hostname);
+  let musicPlayer=false;
+  const musicHost = vkHost || /^(open\.spotify\.com|music\.yandex\.(ru|com|kz|by)|(?:music|www)\.youtube\.com)$/.test(location.hostname);
   const tracked = new Set(), registered = new WeakSet(), routed = new WeakSet();
   const mediaEvents = ['playing','pause','ended','emptied','volumechange','loadedmetadata','durationchange','seeked','ratechange'];
+  function reportEnd(event) {
+    if(!musicPlayer || event.target!==recent || !recent.ended || recent.loop || !event.isTrusted) return;
+    try {ipcRenderer.sendToHost('chinazes:player-ended',trackSerial);} catch {}
+  }
   function scheduleMediaPoll() {
     clearTimeout(timer);
     timer = setTimeout(poll, 80);
   }
-  function installVkAudio() {
+  function installMusicAudio(vk) {
     // Use a native DOM event target across the two JS worlds. No IPC or page
     // callbacks are exposed. The isolated preload only accepts media elements.
     const report = (media, name = 'chinazes:vk-media') =>
@@ -764,7 +770,7 @@ if (process.isMainFrame) {
     document.addEventListener('chinazes:vk-transport', event => {
       const action = event.detail;
       const method = action === 'nexttrack' ? 'next' : action === 'previoustrack' ? 'prev' : null;
-      if (method) {
+      if (vk && method) {
         try {
           const player = window.playerAdapter?.player || window.audio || window.getAudioPlayer?.();
           if (typeof player?.[method] === 'function' && !player.isAdsPlaying?.()) {
@@ -787,6 +793,103 @@ if (process.isMainFrame) {
     const outputs = new WeakMap(), gains = new Set();
     let level = 1;
     const connect = AudioNode.prototype.connect, disconnect = AudioNode.prototype.disconnect;
+    // One rack per output, after the service's own graph. A flat curve
+    // bypasses the filters without ever creating a second playback path.
+    const racks = new WeakMap();
+    let curve = null, context, visualize=false;
+    // A parallel analyser has no speaker connection. Leave the site's audio
+    // path and the EQ output untouched when the display is switched off.
+    const taps=new Map();
+    function disconnectTap(master,tap) {
+      try {disconnect.call(master,tap.node);}catch{}
+      taps.delete(master);
+    }
+    window.addEventListener('chinazes:spectrum-mode',event=>{
+      visualize=event.detail===true;
+      if(!visualize)for(const [master,tap] of taps)disconnectTap(master,tap);
+    });
+    window.addEventListener('chinazes:spectrum-read',()=>{
+      if(!visualize)return;
+      const bars=Array(48).fill(0);
+      for(const [master,tap] of taps)if(master.context.state!=='running')disconnectTap(master,tap);
+      for(const ref of gains) {
+        const master=ref.deref();
+        if(!master){gains.delete(ref);continue;}
+        const ctx=master.context;
+        if(ctx.state!=='running')continue;
+        let tap=taps.get(master);
+        if(!tap){
+          const node=ctx.createAnalyser();
+          node.fftSize=2048;
+          node.smoothingTimeConstant=.73;
+          node.minDecibels=-88;
+          node.maxDecibels=-16;
+          connect.call(master,node);
+          const hz=ctx.sampleRate/node.fftSize;
+          const edges=Array.from({length:49},(_,i)=>Math.min(node.frequencyBinCount,Math.round(45*340**(i/48)/hz)));
+          tap={node,edges,data:new Uint8Array(node.frequencyBinCount)};
+          taps.set(master,tap);
+        }
+        const {node,data,edges}=tap;
+        node.getByteFrequencyData(data);
+        for(let i=0;i<48;i++){
+          const end=Math.max(edges[i]+1,edges[i+1]);
+          for(let k=edges[i];k<end;k++)bars[i]=Math.max(bars[i],data[k]||0);
+        }
+      }
+      if(taps.size)window.dispatchEvent(new CustomEvent('chinazes:spectrum-bars',{detail:JSON.stringify(bars)}));
+    });
+    function tune(master) {
+      const ctx = master.context;
+      let rack = racks.get(master);
+      if (!rack && !curve) return;
+      if (!rack) {
+        const trim = ctx.createGain();
+        let tail = trim;
+        const filters = [60,120,250,500,1000,2000,4000,8000,16000].map((frequency,i) => {
+          const filter = ctx.createBiquadFilter();
+          filter.type = i === 0 ? 'lowshelf' : i === 8 ? 'highshelf' : 'peaking';
+          filter.frequency.value = Math.min(frequency,ctx.sampleRate*.48);
+          filter.Q.value = 1.2;
+          connect.call(tail,filter);
+          tail = filter;
+          return filter;
+        });
+        disconnect.call(master,ctx.destination);
+        connect.call(master,trim);
+        connect.call(tail,ctx.destination);
+        racks.set(master,rack = {trim,filters});
+      }
+      const now = ctx.currentTime;
+      rack.trim.gain.setTargetAtTime(curve ? 10**(-Math.max(0,...curve)/20) : 1,now,.018);
+      rack.filters.forEach((node,i)=>node.gain.setTargetAtTime(curve?.[i] || 0,now,.018));
+    }
+    window.addEventListener('chinazes:eq-config', event => {
+      let data;
+      try { data = JSON.parse(event.detail); } catch { return; }
+      curve = Array.isArray(data) && data.length === 9 && data.every(v=>Number.isFinite(v) && Math.abs(v)<=9) ? data : null;
+      for (const ref of gains) {
+        const node = ref.deref();
+        if (node && node.context.state !== 'closed') tune(node);
+      }
+    });
+    // A MediaElementSource can't be detached. Never claim a protected
+    // stream, a call, or a cross-origin resource that Web Audio could mute.
+    const pending = new WeakSet();
+    document.addEventListener('chinazes:eq-route', async event => {
+      const media = event.relatedTarget;
+      if ((!curve && !visualize) || !(media instanceof HTMLMediaElement) || pending.has(media)) return;
+      pending.add(media);
+      try {
+        const src = media.currentSrc;
+        context ||= new AudioContext();
+        if (context.state !== 'running') await context.resume();
+        if ((!curve && !visualize) || context.state !== 'running' || media.currentSrc !== src || media.mediaKeys || media.srcObject) return;
+        const url = new URL(src);
+        if (url.protocol !== 'data:' && url.origin !== location.origin && !media.crossOrigin) return;
+        context.createMediaElementSource(media).connect(context.destination);
+      } catch {} finally { pending.delete(media); }
+    });
     function output(dest) {
       let master = outputs.get(dest);
       if (!master) {
@@ -795,6 +898,7 @@ if (process.isMainFrame) {
         connect.call(master, dest);
         outputs.set(dest, master);
         gains.add(new WeakRef(master));
+        tune(master);
       }
       return master;
     }
@@ -832,10 +936,11 @@ if (process.isMainFrame) {
     const media = event.relatedTarget;
     if (!(media instanceof HTMLMediaElement) || media.ownerDocument !== document) return;
     if (event.type === 'chinazes:vk-routed') routed.add(media);
-    if (vkHost && !registered.has(media)) {
+    if (musicHost && !registered.has(media)) {
       registered.add(media);
       tracked.add(new WeakRef(media));
       if (media.tagName === 'AUDIO') {
+        media.addEventListener('ended',event=>{if(!media.isConnected) reportEnd(event);});
         for (const name of mediaEvents) media.addEventListener(name, scheduleMediaPoll);
       }
       for (const name of levelEvents) {
@@ -846,11 +951,59 @@ if (process.isMainFrame) {
     else adjust(media);
   }
   document.addEventListener('chinazes:before-play', track);
-  if (vkHost) {
+  if (musicHost) {
     document.addEventListener('chinazes:vk-media', track);
     document.addEventListener('chinazes:vk-routed', track);
-    webFrame.executeJavaScript('(' + installVkAudio.toString() + ')()').catch(() => {});
+    webFrame.executeJavaScript('(' + installMusicAudio.toString() + ')(' + vkHost + ')').catch(() => {});
   }
+  let eq = null, eqStatus = '', lastAttempt = null, lastSource = '', spectrumTimer=null;
+  if(musicHost){
+    let reading=false;
+    window.addEventListener('chinazes:spectrum-bars',event=>{
+      if(!reading || typeof event.detail!=='string' || event.detail.length>200)return;
+      reading=false;
+      try {
+        const bins=JSON.parse(event.detail);
+        if(Array.isArray(bins) && bins.length===48 && bins.every(n=>Number.isInteger(n) && n>=0 && n<=255))
+          ipcRenderer.sendToHost('chinazes:spectrum-frame',bins);
+      }catch{}
+    });
+    ipcRenderer.on('chinazes:spectrum',(_,enabled)=>{
+      clearInterval(spectrumTimer);spectrumTimer=null;
+      window.dispatchEvent(new CustomEvent('chinazes:spectrum-mode',{detail:enabled===true}));
+      if(enabled===true){
+        lastAttempt=null;
+        spectrumTimer=setInterval(()=>{
+          if(recent && (recent.paused || recent.mediaKeys || recent.srcObject || !routed.has(recent)))return;
+          reading=true;
+          window.dispatchEvent(new Event('chinazes:spectrum-read'));
+          reading=false;
+        },50);
+        scheduleMediaPoll();
+      }
+    });
+  }
+  function applyEq(media) {
+    eqStatus = eq ? 'unavailable':'';
+    if (!eq && !spectrumTimer) return;
+    if (!musicHost || !media || media.mediaKeys || media.srcObject) return;
+    if (!routed.has(media) && (lastAttempt !== media || lastSource !== media.currentSrc)) {
+      if(!media.currentSrc)return;
+      const url = new URL(media.currentSrc);
+      if (url.protocol !== 'data:' && url.origin !== location.origin && !media.crossOrigin) return;
+      lastAttempt = media;
+      lastSource = media.currentSrc;
+      document.dispatchEvent(new FocusEvent('chinazes:eq-route',{relatedTarget:media}));
+    }
+    if (eq && routed.has(media)) eqStatus = 'ready';
+  }
+  ipcRenderer.on('chinazes:equalizer', (_,data) => {
+    eq = data?.enabled && Array.isArray(data.gains) && data.gains.length === 9 &&
+      data.gains.every(v=>Number.isFinite(v) && Math.abs(v)<=9) ? data.gains : null;
+    lastAttempt = null;
+    window.dispatchEvent(new CustomEvent('chinazes:eq-config',{detail:JSON.stringify(eq)}));
+    scheduleMediaPoll();
+  });
   function rememberLevel(kind, level, previous) {
     if (level === 0 && previous > 0) beforeMute.set(kind, previous);
     playerLevels.set(kind, level);
@@ -916,8 +1069,9 @@ if (process.isMainFrame) {
     const changed=options.tiktok || feedHost ? feedAutoplay && !nextAutoplay : options.previews && !blockClips;
     feedAutoplay=nextAutoplay;
     feedMode=options.mode;
+    musicPlayer=musicHost && options.musicPlayer===true;
     gain=options.gain;blockClips=options.previews;tiktok=options.tiktok;
-    if (vkHost) {
+    if (musicHost) {
       updateVkGain();
       for (const ref of tracked) {
         const media = ref.deref();
@@ -952,7 +1106,7 @@ if (process.isMainFrame) {
   let timer;
   // VK's player often lives in new Audio(), outside document.querySelectorAll.
   // Never resurrect removed videos, calls, preloaded files or ended tracks.
-  const vkAudio = m => vkHost && m?.tagName === 'AUDIO' && registered.has(m);
+  const vkAudio = m => musicHost && m?.tagName === 'AUDIO' && registered.has(m);
   function candidates() {
     const items = [...document.querySelectorAll('audio,video')];
     for (const ref of tracked) {
@@ -978,7 +1132,7 @@ if (process.isMainFrame) {
     if (current) return current;
     // Only keep a paused track if it actually played in this document.
     if (usable(recent) && recent.paused && recent.currentSrc === source &&
-        (!pausedAt || Date.now()-pausedAt < (vkAudio(recent) ? 300000 : 12000))) return recent;
+        (musicPlayer || !pausedAt || Date.now()-pausedAt < (vkAudio(recent) ? 300000 : 12000))) return recent;
     return null;
   }
   // Runs in the VK page. Only return display fields for the requested page.
@@ -1047,7 +1201,7 @@ if (process.isMainFrame) {
       title:String(input.title || '').slice(0,200), artist:String(input.artist || '').slice(0,200),
       query:String(input.query || '').slice(0,80), page:Number.isSafeInteger(input.page) ? input.page : -1,
     };
-    const target = input.target === 'panel' ? 'panel' : 'bar';
+    const target = ['panel','player'].includes(input.target) ? input.target : 'bar';
     const version = generation;
     checkedAt = Date.now();
     let result;
@@ -1074,6 +1228,7 @@ if (process.isMainFrame) {
   }
   function snapshot(items) {
     const m = pickMedia(items);
+    applyEq(m);
     if (m && (recent !== m || m.currentSrc !== source)) trackSerial++;
     recent = m;
     const ms = navigator.mediaSession?.metadata;
@@ -1082,7 +1237,7 @@ if (process.isMainFrame) {
     const playback = navigator.mediaSession?.playbackState;
     const sessionOnly = vkHost && !m && ms?.title &&
       !items.some(el => el.readyState >= 2 && (!el.paused || el.ended || el.srcObject)) &&
-      (playback === 'playing' || (sessionPlaying && playback === 'paused' && (!pausedAt || Date.now()-pausedAt < 300000)));
+      (playback === 'playing' || (sessionPlaying && playback === 'paused' && (musicPlayer || !pausedAt || Date.now()-pausedAt < 300000)));
     if (sessionPlaying !== !!sessionOnly) {
       sessionPlaying = !!sessionOnly;
       updateVkGain();
@@ -1118,8 +1273,9 @@ if (process.isMainFrame) {
       paused, currentTime: Math.floor((m?.currentTime || 0)*100)/100, rate:m?.playbackRate || 1,
       live, sessionOnly: !!sessionOnly,
       kind: m?.tagName === 'VIDEO' ? 'video' : 'audio', trackSerial,
+      hasVideo: !!(m?.videoWidth && m.videoHeight),
       duration:live ? 0 : m.duration, muted:!!m?.muted,
-      volume:playerVolume(m),
+      volume:playerVolume(m), eqStatus,
       restoreVolume:beforeMute.get(m?.tagName ?? 'AUDIO'),
     };
   }
@@ -1148,6 +1304,7 @@ if (process.isMainFrame) {
   for(const name of mediaEvents){
     document.addEventListener(name,event=>{
       if(!(event.target instanceof HTMLMediaElement))return;
+      if(name==='ended') reportEnd(event);
       scheduleMediaPoll();
     },true);
   }
@@ -1167,6 +1324,10 @@ if (process.isMainFrame) {
           scheduleMediaPoll();
         }
         return;
+      }
+      if (musicHost && !vkHost && m && ['prev','next'].includes(cmd?.action)) {
+        const detail = cmd.action === 'next' ? 'nexttrack' : 'previoustrack';
+        if (!document.dispatchEvent(new CustomEvent('chinazes:vk-transport',{detail,cancelable:true}))) return;
       }
       if (vkHost && (m?.tagName === 'AUDIO' || sessionPlaying)) {
         const action = {next:'nexttrack',prev:'previoustrack',play:'play',pause:'pause'}[cmd?.action];

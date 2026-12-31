@@ -1,6 +1,6 @@
 {
   "name": "chinazes",
-  "version": "2.2.1",
+  "version": "2.3.3",
   "description": "Desktop hub with Project AIri integration (Live2D/VRM avatars, model store), Zapret 2, AI assistant, notes, games, co-browsing and Xray/v2ray proxy.",
   "main": "src/main/main.js",
   "scripts": {
@@ -21,6 +21,7 @@
     "test:search:live": "electron search-smoke.cjs",
     "test:mixer": "vite build && electron workspace-smoke.cjs --mixer",
     "test:music": "node --test music.test.mjs && vite build && electron workspace-smoke.cjs --music",
+    "test:chez-player": "node --test chez-player.test.mjs clip-search.test.mjs music.test.mjs && vite build && electron workspace-smoke.cjs --chez-player",
     "test:gaming": "node --test gaming.test.cjs && vite build && electron workspace-smoke.cjs --gaming && electron workspace-smoke.cjs --game-panel",
     "test:recovery": "node --test player-profiles.test.mjs && vite build && electron workspace-smoke.cjs --recovery && electron workspace-smoke.cjs --updater",
     "test:updater": "vite build && electron workspace-smoke.cjs --updater",

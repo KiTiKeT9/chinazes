@@ -88,18 +88,36 @@ export function listening() {
   };
 }
 
-export function parseLyrics(raw) {
+export function parseLyrics(raw,plain=false) {
+  if (typeof raw?.plain==='string') return parseLyrics(raw.plain,true);
   if (typeof raw !== 'string' || raw.length > 262144) throw Error('Выбери файл LRC до 256 КБ.');
+  if (plain) {
+    if (!raw.trim()) throw Error('Файл пуст.');
+    const rows=raw.trim().split(/\r\n?|\n/);
+    if (rows.length>3000) throw Error('Слишком много строк. Максимум 3000.');
+    return rows.map(value=>({time:null,value}));
+  }
   const offset = Number(raw.match(/\[offset:\s*([+-]?\d{1,7})\s*\]/i)?.[1] || 0);
   const lines = [];
   for (const row of raw.split(/\r\n?|\n/)) {
     const tags = [...row.matchAll(/\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]/g)];
     if (!tags.length) continue;
     const last = tags.at(-1);
-    const value = row.slice(last.index + last[0].length).trim().slice(0,500);
-    for (const [,min,sec,fraction] of tags) {
-      const ms = (+min*60 + +sec)*1000 + Number((fraction || '').padEnd(3,'0')) - offset;
-      lines.push({time:Math.max(0, ms)/1000, value});
+    const rawLine = row.slice(last.index + last[0].length).trim().slice(0,2000);
+    // Enhanced LRC uses inline absolute timestamps. Keep the plain text
+    // available for the compact lyric view and offset repeated lines together.
+    const markers=[...rawLine.matchAll(/<(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?>/g)];
+    const value=rawLine.replace(/<\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?>/g,'').trim().slice(0,500);
+    const stamp=([,min,sec,fraction])=>(+min*60 + +sec)*1000 + Number((fraction || '').padEnd(3,'0'));
+    const parts=markers.map((m,i)=>({ms:stamp(m)-stamp(tags[0]),value:rawLine.slice(m.index+m[0].length,markers[i+1]?.index)}));
+    if(markers[0]?.index)parts.unshift({ms:0,value:rawLine.slice(0,markers[0].index)});
+    const timed=parts.length>0 && parts.length<=128 && parts.every((part,i)=>part.ms>=0 && (!i || part.ms>=parts[i-1].ms)) &&
+      parts.map(p=>p.value).join('').trim()===value;
+    for (const tag of tags) {
+      const ms=stamp(tag)-offset;
+      const line={time:Math.max(0, ms)/1000,value};
+      if(timed)line.parts=parts.map(p=>({time:Math.max(0,ms+p.ms)/1000,value:p.value}));
+      lines.push(line);
       if (lines.length > 3000) throw Error('Слишком много строк. Максимум 3000.');
     }
   }
@@ -108,6 +126,7 @@ export function parseLyrics(raw) {
 }
 
 export function lyricIndex(lines, time) {
+  if (lines[0]?.time===null) return -1;
   let start = 0, end = lines.length;
   while (start < end) {
     const mid = (start + end) >> 1;
@@ -115,4 +134,13 @@ export function lyricIndex(lines, time) {
     else end = mid;
   }
   return start - 1;
+}
+
+export function lyricProgress(start,next,now) {
+  if(!Number.isFinite(next) || next<=start)return now>=start?1:0;
+  return Math.max(0,Math.min(1,(now-start)/(next-start)));
+}
+
+export function lyricDelay(value) {
+  return Number.isFinite(value)?Math.max(-10,Math.min(10,Math.round(value*4)/4)):0;
 }

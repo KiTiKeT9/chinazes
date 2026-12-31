@@ -119,6 +119,7 @@ function createWindow() {
   });
 
   // Open maximized by default — feels more like a full app and gives webviews room.
+  require('./player-window')(mainWindow);
   mainWindow.remote = require('./remote').installRemote(mainWindow);
   require('./game-overlay').installOverlay(mainWindow, chez.show, detachedPanels, mainWindow.remote);
   getOrchestrator().setMainWindow(mainWindow);

@@ -16,6 +16,7 @@ import TitleBar from './components/TitleBar.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import NotesPanel from './components/NotesPanel.jsx';
 import {RemoteBridge} from './components/Remote.jsx';
+import ChezPlayer from './components/ChezPlayer.jsx';
 import UpdateToast from './components/UpdateToast.jsx';
 import ScreenSharePicker from './components/ScreenSharePicker.jsx';
 import DownloadToast from './components/DownloadToast.jsx';
@@ -182,15 +183,25 @@ export default function App() {
   const [assistantRequest, requestAssistants] = useState(0);
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [appsOpen, setAppsOpen] = useState(false);
+  const [player, setPlayer] = useState(null);
+  useEffect(()=>window.chinazes?.window?.onPlayerRestored?.(()=>{
+    setPlayer(p=>p?.wide ? {...p,wide:false} : p);
+  }),[]);
   const [coBrowseOpen, setCoBrowseOpen] = useState(false);
   const [youtubeMiniPlayerOpen, setYoutubeMiniPlayerOpen] = useState(false);
   const [uiPrefs, setUiPrefs] = useState(loadUIPrefs);
   useLaunchEvents(spaces, picker!=='first' && uiPrefs.features.apps)
   const {streamer} = hubPrefs;
+  useEffect(()=>{
+    const open=e=>{ if (!streamer) setPlayer({open:true,id:e.detail?.id}); };
+    window.addEventListener('chinazes:open-player', open);
+    return ()=>window.removeEventListener('chinazes:open-player', open);
+  },[streamer]);
   const features = streamer ? {...uiPrefs.features, notes:false, ai:false} : uiPrefs.features;
   const overlayAvailable = useGamePanel(features, picker !== 'first');
   useEffect(()=>{
     if (streamer) {
+      setPlayer(p=>p && {open:false});
       setChatWide(false);
       setAiChatOpen(false);
       setNotesOpen(false);
@@ -388,7 +399,7 @@ export default function App() {
       if(key==='restore'&&!quick)restoreClosed();
     }
     const onKey = (e) => {
-      if (center) return;
+      if (center || player?.open) return;
       if(e.ctrlKey&&!e.altKey&&!e.metaKey&&((e.code==='KeyK'&&!e.shiftKey)||(e.code==='KeyT'&&e.shiftKey))){
         e.preventDefault();if(!e.repeat)shortcut(e.shiftKey?'restore':'find');return;
       }
@@ -402,6 +413,12 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     const escape = () => {
+      if (player?.open) {
+        const karaoke=document.querySelector('.cp[open] .cs-exit');
+        if(karaoke){karaoke.click();return;}
+        setPlayer(p=>p?.wide ? {...p,wide:false} : {open:false});
+        return;
+      }
       if (center) return;
       if(quick){setQuick(false);return}
       if (picker || settingsOpen || appsOpen || notesOpen || coBrowseOpen || chatWide) return;
@@ -410,16 +427,29 @@ export default function App() {
       else setFocus(null);
     };
     const onEscape = e => {
-      if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat) escape();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('.cl-editor[open]')) return;
+      if (player?.open) e.preventDefault();
+      if (!e.repeat) escape();
     };
     window.addEventListener('keydown', onEscape);
-    const off = window.chinazes?.app?.onHotkey?.(({ key }) => center ? undefined : key === 'Escape' ? escape() : ['find','restore'].includes(key)?shortcut(key):!quick&&switchTo(key));
+    const off = window.chinazes?.app?.onHotkey?.(({ key }) => {
+      if (player?.open) {
+        if (key==='Escape') escape();
+        return;
+      }
+      if (!center) {
+        if (key==='Escape') escape();
+        else if (['find','restore'].includes(key)) shortcut(key);
+        else if (!quick) switchTo(key);
+      }
+    });
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keydown', onEscape);
       off?.();
     };
-  }, [dockServices, picker, settingsOpen, expanded, drop, appsOpen, notesOpen, coBrowseOpen, chatWide,quick,panes,center]);
+  }, [dockServices, picker, settingsOpen, expanded, drop, appsOpen, notesOpen, coBrowseOpen, chatWide,quick,panes,center,player?.open]);
 
   // Ctrl+Shift+I / F12 — open DevTools for the currently focused webview.
   useEffect(() => {
@@ -705,6 +735,7 @@ export default function App() {
           secondary={slots.slice(1).map(serviceOf)}
           onSelect={onSelectService}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenPlayer={streamer ? null : () => setPlayer({open:true})}
           onOpenNotes={features.notes ? () => setNotesOpen(true) : null}
           onOpenAI={features.ai ? toggleChat : null}
           onOpenApps={uiPrefs.features.apps ? () => setAppsOpen(true) : null}
@@ -772,6 +803,10 @@ export default function App() {
         onRemoveCustom={onRemoveCustom}
       />
       <RemoteBridge ai={features.ai}/>
+      {player && <ChezPlayer open={player.open && !streamer} initial={player.id} services={allServices}
+        streamer={streamer} restore={()=>setPlayer({open:true})} saving={savingPower || !palette.motion}
+        wide={!!player.wide} expand={wide=>setPlayer(p=>p?.open ? {...p,wide} : p)}
+        minimize={()=>setPlayer({open:false})} close={()=>setPlayer(null)}/>}
       <NotesPanel allowAI={features.ai} open={!streamer && notesOpen} onClose={() => setNotesOpen(false)} />
       <AssistantTimers />
       <Schedule/>
